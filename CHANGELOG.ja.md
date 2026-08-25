@@ -145,6 +145,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   variant で表される。([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **破壊的変更:** `record::rerun_export` (`.rrd` の読み書き) を使うには、新しい feature
+  `rerun` が要る (`orts = { version = "…", features = ["rerun"] }`)。有効にしなければ、
+  `orts` の build で Rerun の crate を build しなくなる。`orts` command には影響しない。
+  ([#314](https://github.com/sksat/orts/pull/314))
 - **BREAKING**: `plugin::Command` に、on/off の出力線に設定する値を並べる `discrete_outputs` を追加した。
   `plugin::TickInput` には、入力線の値を並べる `discrete_inputs` を追加した。struct literal ではどちらも
   書く必要がある。空の list を渡せば挙動は変わらない

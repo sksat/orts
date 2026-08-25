@@ -232,6 +232,10 @@ section is subdivided by package.
   ([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **BREAKING**: `record::rerun_export` (writing and reading `.rrd`) needs the new
+  `rerun` feature: `orts = { version = "…", features = ["rerun"] }`. Without it,
+  `orts` no longer builds the Rerun crates. The `orts` command is not affected.
+  ([#314](https://github.com/sksat/orts/pull/314))
 - **BREAKING**: `plugin::Command` has a `discrete_outputs` field, the on-off lines
   to set, and `plugin::TickInput` has `discrete_inputs`, the ones to read. A struct
   literal has to name them; an empty list keeps the previous behaviour.
