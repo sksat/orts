@@ -549,7 +549,7 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 
 - **DuckDB-WASM はローカルキャッシュ**: サーバーへのクエリを減らすための履歴ストア。リアルタイム表示のクリティカルパスには置かない
 - **live 表示は JS バッファが正**: 3D (TrailBuffer) はストリーミングデータを直接表示し、DuckDB を経由しない。チャートは単一衛星の live 表示なら ChartBuffer を直接読み、複数衛星では live 中も DuckDB から読む
-- **ファイル source は全体を持つ**: ファイルは有限で、読み込みを終えれば中身が決まる。そこでファイルを読み込むときは、TrailBuffer を切り詰めず、DuckDB も compaction しない。再生の範囲・3D の位置・点数・チャートは、どれもファイル全体を対象にする。TrailBuffer と ChartBuffer の上限 (5 万点) と DuckDB の compaction は、終わりの無いストリーム (WebSocket) で、メモリと描画の量を抑えるためにある
+- **ファイル source は全体を持つ**: ファイルは有限で、読み込みを終えれば中身が決まる。そこでファイルを読み込むときは、TrailBuffer を切り詰めず、DuckDB も compaction しない。再生の範囲・3D の位置・点数・チャートは、どれもファイル全体を対象にする。TrailBuffer の上限 (75,000 点を超えると 50,000 点に切り詰める)、ChartBuffer の上限 (50,000 点) と DuckDB の compaction は、終わりの無いストリーム (WebSocket) で、メモリと描画の量を抑えるためにある
 - **derived 値の計算元**: WebSocket source では、altitude, energy 等のチャート用 derived 値をサーバーが計算して state メッセージに載せる。`.rrd` の file source は、位置と速度から Kepler 要素と derived 値を arika-wasm で求める (CLI が CSV に書くのと同じ `KeplerianElements::from_state_vector`)。CSV の file source は、Kepler 要素はファイルの列から読み、derived 値だけを同じ関数で求める。どの source も与えなかった値は 0 ではなく NaN にし、チャートでは線を途切れさせる。DuckDB から読むチャートは、altitude, energy 等を SQL の derived 列で求める
 
 ### チャートデータソースの切り替えポリシー
