@@ -163,7 +163,6 @@ pub fn save_as_rrd(
         let store = recording.entity(entity_path).unwrap();
         let rr_path = to_rerun_path(entity_path);
 
-        // Log static data (generic: uses component_registry for field names)
         for (comp_name, scalars) in &store.static_data {
             let fields = recording.lookup_component_fields(comp_name);
             for (k, field) in fields.iter().enumerate() {
@@ -176,9 +175,8 @@ pub fn save_as_rrd(
             }
         }
 
-        // Log temporal data (generic: iterate all component columns). Each field is
-        // sent as whole columns, so the call count scales with the number of fields
-        // rather than with the number of rows.
+        // Send each field as a whole column, so the call count scales with
+        // fields rather than rows.
         let index = EntityIndex::from_store(store);
 
         for (comp_name, column) in &store.columns {
@@ -260,7 +258,6 @@ pub fn save_as_rrd(
         let rr_path = to_rerun_path(entity_path);
 
         let mut schema_entries: Vec<serde_json::Value> = Vec::new();
-        // Temporal components
         let mut comp_names: Vec<_> = store.columns.keys().collect();
         comp_names.sort();
         for comp_name in comp_names {
@@ -272,7 +269,6 @@ pub fn save_as_rrd(
                 "scalars_per_row": col.scalars_per_row,
             }));
         }
-        // Static components
         let mut static_names: Vec<_> = store.static_data.keys().collect();
         static_names.sort();
         for comp_name in static_names {
@@ -293,7 +289,6 @@ pub fn save_as_rrd(
         }
     }
 
-    // Log simulation metadata as static data under meta/sim/
     let meta = &recording.metadata;
     if let Some(epoch_jd) = meta.epoch_jd {
         rec.log_static(
@@ -594,12 +589,9 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
     let file = std::fs::File::open(path)?;
     let reader = std::io::BufReader::new(file);
 
-    // Collect f64 scalars: entity_path -> (time index -> value)
     let mut scalars: BTreeMap<String, Column> = BTreeMap::new();
     let mut repeat_counters: RepeatCounters = BTreeMap::new();
-    // Collect metadata scalars: entity_path -> f64 (static/timeless)
     let mut meta_scalars: BTreeMap<String, f64> = BTreeMap::new();
-    // Collect text metadata
     let mut meta_texts: BTreeMap<String, String> = BTreeMap::new();
 
     // The one timeline of the recording's own naming, settled by the first
@@ -615,12 +607,10 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         let entity_path = chunk.entity_path().to_string();
         let n = chunk.num_rows();
 
-        // Check for metadata entities under meta/sim/
         // Rerun entity paths may or may not have a leading /
         let normalized_path = entity_path.strip_prefix('/').unwrap_or(&entity_path);
         if normalized_path.starts_with("meta/sim/") {
             let entity_path = normalized_path.to_string();
-            // Try to extract scalar value
             for comp_id in chunk.components_identifiers() {
                 let comp_name = comp_id.as_str();
                 if comp_name.contains("Scalar") || comp_name.contains("scalars") {
@@ -707,7 +697,6 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         }
     }
 
-    // Build metadata from extracted values
     let metadata = SimMetadata {
         epoch_jd: meta_scalars.get("meta/sim/epoch_jd").copied(),
         epoch_iso: meta_texts.get("meta/sim/epoch_iso").cloned(),
@@ -889,8 +878,6 @@ pub fn load_as_recording(path: &str) -> Result<Recording, Box<dyn std::error::Er
     let file = std::fs::File::open(path)?;
     let reader = std::io::BufReader::new(file);
 
-    // Collect all data from the rrd file
-    // scalars: "entity_path/field_name" -> Vec<(time_ns, f64)>
     let mut scalars: BTreeMap<String, Column> = BTreeMap::new();
     let mut repeat_counters: RepeatCounters = BTreeMap::new();
     let mut meta_scalars: BTreeMap<String, f64> = BTreeMap::new();
@@ -993,7 +980,6 @@ pub fn load_as_recording(path: &str) -> Result<Recording, Box<dyn std::error::Er
         }
     }
 
-    // Build metadata
     let metadata = SimMetadata {
         epoch_jd: meta_scalars.get("meta/sim/epoch_jd").copied(),
         epoch_iso: meta_texts.get("meta/sim/epoch_iso").cloned(),
@@ -1395,7 +1381,6 @@ mod tests {
         assert!((row0.vy - v0).abs() < 1e-9, "vy[0] = {}", row0.vy);
         assert!(row0.vz.abs() < 1e-9, "vz[0] = {}", row0.vz);
 
-        // Check times are ordered
         for i in 1..rows.len() {
             assert!(
                 rows[i].t >= rows[i - 1].t,
@@ -1503,7 +1488,6 @@ mod tests {
             frame: Some("simple-eci".to_string()),
         };
 
-        // Log 3 rows with all component types
         for i in 0..3u64 {
             let t = i as f64 * 10.0;
             let tp = TimePoint::new().with_sim_time(t).with_step(i);
@@ -1525,12 +1509,10 @@ mod tests {
             rec.log_temporal(&sat, &tp, &RwMomentum3D(Vector3::new(t * 0.01, 0.0, 0.0)));
         }
 
-        // Save to rrd
         let path = std::env::temp_dir().join("test_orts_roundtrip_all.rrd");
         let path_str = path.to_str().unwrap();
         save_as_rrd(&rec, "test-roundtrip", path_str).expect("save failed");
 
-        // Load back as Recording
         let loaded = load_as_recording(path_str).expect("load failed");
 
         // Verify metadata roundtrip
@@ -1545,7 +1527,6 @@ mod tests {
             Some("Initial orbit: circular at 400 km altitude (r = 6778.137 km)")
         );
 
-        // Find the satellite entity
         let sat_path = EntityPath::parse("/world/sat/test");
         let store = loaded.entity(&sat_path).expect("entity not found");
 

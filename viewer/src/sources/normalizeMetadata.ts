@@ -79,7 +79,6 @@ export function rrdMetadataToSimInfo(
   torqueModels?: ReadonlyMap<string, ReadonlySet<string>>,
 ): SimInfo {
   const satellites = entityPaths.map((path) => {
-    // Extract name from entity path (last segment after /sat/)
     const satMatch = path.match(/\/sat\/(.+)/);
     const name = satMatch ? satMatch[1] : path;
     return {
@@ -94,7 +93,6 @@ export function rrdMetadataToSimInfo(
     };
   });
 
-  // If no satellite entities found, create a default one
   if (satellites.length === 0) {
     satellites.push({
       id: "default",
@@ -115,7 +113,6 @@ export function rrdMetadataToSimInfo(
     central_body_radius: centralBody.bodyRadius,
     epoch_jd: metadata.epoch_jd ?? null,
     satellites,
-    // What this recording can chart a torque for, per satellite.
     torqueModels: torqueModels
       ? Object.fromEntries([...torqueModels].map(([id, models]) => [id, [...models]]))
       : undefined,

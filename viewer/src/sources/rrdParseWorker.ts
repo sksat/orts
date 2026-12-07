@@ -31,7 +31,6 @@ self.onmessage = async (e: MessageEvent<RrdWorkerInput>) => {
     // Send metadata first
     post({ type: "metadata", metadata: data.metadata });
 
-    // Convert rows to points and send in chunks
     let chunk: RrdPointOut[] = [];
 
     for (const row of data.rows) {
@@ -43,7 +42,6 @@ self.onmessage = async (e: MessageEvent<RrdWorkerInput>) => {
       }
     }
 
-    // Final chunk
     post({ type: "chunk", points: chunk, done: true });
   } catch (err) {
     post({ type: "error", message: String(err) });

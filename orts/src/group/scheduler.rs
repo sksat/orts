@@ -192,7 +192,6 @@ fn connected_components(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
         return Vec::new();
     }
 
-    // Build adjacency list
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut in_edge = vec![false; n];
     for &(a, b) in edges {
@@ -239,8 +238,6 @@ fn determine_grouping(
     pair_regimes: &[(usize, usize, PairRegime)],
     active: &[bool],
 ) -> Grouping {
-    // Collect Coupled edges for connected components.
-    //
     // Only between satellites that are still being propagated, as the kick
     // pairs and the independent set below are: an edge to one that is done
     // would keep it in a component, and a component is walked as one composite
@@ -254,7 +251,6 @@ fn determine_grouping(
 
     let components = connected_components(n_sats, &coupled_edges);
 
-    // Track which satellites are in a CoupledGroup
     let mut in_coupled = vec![false; n_sats];
     for comp in &components {
         for &idx in comp {
@@ -262,8 +258,7 @@ fn determine_grouping(
         }
     }
 
-    // Collect Synchronized pairs as kick_pairs
-    // These can be intra-independent or cross-group (one coupled, one not)
+    // Synchronized pairs can be intra-independent or cross-group (one coupled, one not).
     let kick_pairs: Vec<KickPair> = pair_regimes
         .iter()
         .enumerate()
@@ -277,7 +272,6 @@ fn determine_grouping(
         })
         .collect();
 
-    // Independent satellites: active, not in any CoupledGroup
     let independent: Vec<usize> = (0..n_sats)
         .filter(|&i| active[i] && !in_coupled[i])
         .collect();

@@ -80,7 +80,6 @@ fn load_replay_data(path: &str) -> ReplayData {
     let body_radius = meta.body_radius.unwrap_or(6378.137);
     let central_body = meta.body_name.as_deref().unwrap_or("earth").to_lowercase();
 
-    // Convert RRD rows to HistoryState, grouped by entity_path
     let mut states_by_entity: BTreeMap<String, Vec<HistoryState>> = BTreeMap::new();
 
     for row in &rrd.rows {
@@ -121,19 +120,16 @@ fn load_replay_data(path: &str) -> ReplayData {
             .push(hs);
     }
 
-    // Sort each entity's states by time
     for states in states_by_entity.values_mut() {
         states.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
     }
 
-    // Merge all states sorted by time
     let mut all_states: Vec<HistoryState> = states_by_entity
         .values()
         .flat_map(|v| v.iter().cloned())
         .collect();
     all_states.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
 
-    // Build info message
     let entity_count = states_by_entity.len();
     let dt = estimate_dt(&states_by_entity);
 
@@ -589,7 +585,6 @@ mod tests {
             central_body: "earth".to_string(),
         };
 
-        // Filter to t=[200, 500]
         let result = handle_query_range(&data, 200.0, 500.0, Some(10), None);
         assert!(result.len() <= 10);
         for s in &result {

@@ -253,8 +253,6 @@ export class ChartDataCore {
     });
   }
 
-  // Serial command queue
-
   private enqueue(task: () => Promise<void>): Promise<void> {
     return new Promise((resolve) => {
       this.commands.push(async () => {

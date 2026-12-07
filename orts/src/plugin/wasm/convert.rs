@@ -342,7 +342,6 @@ pub mod sync {
             assert_eq!(wit_obs.spacecraft.attitude.angular_velocity.x, 0.1);
             let wit_epoch = wit_obs.epoch.expect("epoch must be Some");
             assert_eq!(wit_epoch.julian_date, epoch.jd());
-            // Sensor fields (now lists).
             assert_eq!(wit_obs.sensors.magnetometers.len(), 1);
             assert_eq!(wit_obs.sensors.magnetometers[0].x, 1e-5);
             assert_eq!(wit_obs.sensors.gyroscopes.len(), 1);

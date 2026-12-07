@@ -83,17 +83,14 @@ export interface MultiSeriesData {
 export function computeLegendIsolation(clickedIndex: number, currentShow: boolean[]): boolean[] {
   if (clickedIndex < 1 || clickedIndex >= currentShow.length) return currentShow;
 
-  // Is the clicked series currently the only visible y-series?
   const isAlreadyIsolated = currentShow.every(
     (show, i) => i === 0 || (i === clickedIndex ? show : !show),
   );
 
   if (isAlreadyIsolated) {
-    // Un-isolate: show all
     return currentShow.map(() => true);
   }
 
-  // Isolate: show only clicked, hide others
   return currentShow.map((_, i) => i === 0 || i === clickedIndex);
 }
 
@@ -139,7 +136,6 @@ function attachLegendIsolation(chart: uPlot): void {
 
       const entries = Array.from(legend.querySelectorAll(".u-series"));
       const clickedIdx = entries.indexOf(target as Element);
-      // Ignore x-axis (index 0) or not found
       if (clickedIdx < 1) return;
 
       // Prevent uPlot's default series toggle
@@ -202,7 +198,6 @@ export function TimeSeriesChart({
   // Track series count to detect when chart needs recreation.
   const seriesCountRef = useRef(0);
 
-  /** Resolve the effective data and series config. */
   function resolveData(): {
     plotData: uPlot.AlignedData;
     seriesConfig: uPlot.Series[];
@@ -222,7 +217,6 @@ export function TimeSeriesChart({
     return null;
   }
 
-  /** Build uPlot options. */
   function buildOpts(container: HTMLDivElement, seriesConfig: uPlot.Series[]): uPlot.Options {
     return {
       title,
@@ -267,7 +261,6 @@ export function TimeSeriesChart({
     };
   }
 
-  /** Create or recreate the chart. */
   function createChart(
     container: HTMLDivElement,
     plotData: uPlot.AlignedData,
@@ -288,7 +281,6 @@ export function TimeSeriesChart({
     return chart;
   }
 
-  // Create chart on mount
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -308,7 +300,6 @@ export function TimeSeriesChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [color, createChart, resolveData, yLabel]);
 
-  // Update data
   useEffect(() => {
     if (!chartRef.current || !containerRef.current) return;
 
@@ -337,7 +328,6 @@ export function TimeSeriesChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createChart, resolveData]);
 
-  // Handle resize
   useEffect(() => {
     if (!containerRef.current || !chartRef.current) return;
 
