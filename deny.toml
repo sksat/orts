@@ -22,17 +22,20 @@ yanked = "deny"
 unmaintained = "all"
 unsound = "all"
 ignore = [
-  # wasmtime / wasmtime-wasi 44 sandbox advisories. Both need a major bump
-  # (>=45.0.3 / >=46.0.1 for -0188, >=46.0.2 / >=47.0.3 for -0222) and the
-  # manifest pins `~44.0.0`, so `cargo update` cannot reach the fix — it is a
-  # deliberate upgrade, tracked by the open wasmtime v47 Renovate PR (#181).
-  # Drop both entries when that lands, and note it has to resolve to 47.0.3 or
-  # newer to actually clear -0222.
-  { id = "RUSTSEC-2026-0188", reason = "wasmtime-wasi 44: WASI hard link / rename bypasses FilePerms; fixed by the wasmtime major bump in #181" },
-  { id = "RUSTSEC-2026-0222", reason = "wasmtime 44: stores can mix up type indices between engines; needs >=47.0.3, see #181" },
-  # `paste` is unmaintained with no successor and reaches us transitively, so
-  # there is no upgrade to take. Revisit when a dependent drops it.
-  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, pulled in transitively, no safe upgrade available" },
+  # chrono is unmaintained, and every version is affected. Two dependencies
+  # require it unconditionally: arrow (through the re_* crates behind
+  # `orts::record`) and sgp4 2.4 (arika's `sgp4` feature, pulled with
+  # `default-features = false`, which still keeps chrono). Neither has a
+  # release without it. Drop this entry when both do, or when the record path
+  # leaves the default build and sgp4 is replaced.
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; required by arrow (via rerun) and by sgp4 2.4, neither has a chrono-free release" },
+  # unsafe-libyaml (c2rust translation of libyaml) is archived. It reaches us
+  # only through serde_yaml, which orts-cli uses to read and write YAML config
+  # files the user supplies on the command line.
+  # TODO: replace serde_yaml with a safe-Rust YAML crate (the advisory names
+  # serde-saphyr) and drop this entry. That swap changes the config parser, so
+  # it gets its own change with the YAML config tests.
+  { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is archived; reached only via serde_yaml for local config files; replacing serde_yaml is a separate change" },
 ]
 
 [bans]
