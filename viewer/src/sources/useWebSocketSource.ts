@@ -13,6 +13,7 @@ import {
   type SimInfo,
   useWebSocket,
 } from "../hooks/useWebSocket.js";
+import type { WsConnection } from "../hooks/wsConnection.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { ClientMessage } from "../protocol/generated/ClientMessage.js";
 import type { Pacing } from "../protocol/generated/Pacing.js";
@@ -39,6 +40,7 @@ export interface WebSocketSourceResult {
   connect: () => void;
   disconnect: () => void;
   isConnected: boolean;
+  connection: WsConnection;
   send: (msg: ClientMessage) => void;
   /** `pacing` left out runs at the server's default. */
   handleStartSimulation: (config: SimConfig, pacing?: Pacing) => void;
@@ -156,6 +158,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     connect: openSocket,
     disconnect: closeSocket,
     isConnected,
+    connection,
     send,
   } = useWebSocket({
     url: wsUrl,
@@ -208,6 +211,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     connect,
     disconnect,
     isConnected,
+    connection,
     send,
     handleStartSimulation,
     serverDefaultPacing,
