@@ -55,4 +55,7 @@ test("a refused server info is not redialled by auto-connect", async ({ page }) 
 
   await page.waitForTimeout(RETRY_WINDOW_MS);
   expect(sockets).toHaveLength(1);
+  // The refused connection reads as closed, and the user can dial it again.
+  await expect(page.getByTestId("ws-status-text")).toHaveText("Disconnected");
+  await expect(page.getByTestId("ws-connect-btn")).toBeVisible();
 });
