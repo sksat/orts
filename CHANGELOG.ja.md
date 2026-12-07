@@ -1781,6 +1781,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- 読めない simulation info (使えない `mu` や半径の central body) を送る server に、
+  viewer が接続を繰り返さないようにした。viewer は読めない `info` を受けると socket
+  を閉じるが、自動接続はその close を切断と区別せずに再接続していた。同じ server は
+  同じ `info` を送るので、再接続のたびに読めずに閉じ、受信済みのデータも消していた。
+  すべての `info` が読めない mock server に対して、2 s で 82 回接続していた。open の
+  後に切れた接続は、これまでどおり 1 回だけ再接続する。
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、
   replay 速度が server の速さより遅い (dt = 0.1 s では約 9 sim s/s) と Play 中も
