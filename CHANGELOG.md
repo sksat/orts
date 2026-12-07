@@ -2411,6 +2411,13 @@ section is subdivided by package.
   points, played back from t = 250,010 s and charted from t = 500,000 s. A
   file's trail and DuckDB tables now hold every point, the tables are not
   compacted, and a file with no points empties the previous file's chart. ([#608](https://github.com/sksat/orts/pull/608))
+- The viewer dials a server whose simulation info it refuses (a central body
+  whose `mu` or radius it cannot use) once, instead of redialling it in a loop.
+  It closed the socket over the refused `info`, and auto-connect took the close
+  for a dropped connection: the same server sent the same `info`, so each
+  redial was refused again and cleared the received data. Against a mock
+  server that refuses every `info`, the viewer dialled 82 times in 2 s. A
+  connection lost after it opened still gets its one redial.
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept
   sending, so a paused thumb drifted left, and at a replay speed below the
