@@ -27,6 +27,7 @@ orts is a numerical computation and optimization platform for spacecraft simulat
 
 ## Testing
 
+- TDD-first: verify behavior with unit tests before integrating
 - For behavior-preserving refactors, pin the existing behavior with characterization tests, including boundary inputs; for floating-point code, also non-finite inputs (`NaN`, `±∞`)
 - When changing parts that are hard to mock (WebSocket communication, data flow, UI integration), also run the Playwright E2E tests (use the Playwright CLI, not MCP tools)
 - Before attributing a failure to a "pre-existing issue" or "flakiness", show evidence such as a reproduction
