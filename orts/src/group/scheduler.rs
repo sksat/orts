@@ -238,11 +238,11 @@ fn determine_grouping(
     pair_regimes: &[(usize, usize, PairRegime)],
     active: &[bool],
 ) -> Grouping {
-    // Only between satellites that are still being propagated, as the kick
-    // pairs and the independent set below are: an edge to one that is done
-    // would keep it in a component, and a component is walked as one composite
-    // state — so it would be integrated again, and the satellite it was coupled
-    // to would go no further than the walk that refused it.
+    // Coupled edges only between satellites that are still being propagated,
+    // as the kick pairs and the independent set below are: an edge to one that
+    // is done would keep it in a component, and a component is walked as one
+    // composite state — so it would be integrated again, and the satellite it
+    // was coupled to would go no further than the walk that refused it.
     let coupled_edges: Vec<(usize, usize)> = pair_regimes
         .iter()
         .filter(|&&(i, j, regime)| regime == PairRegime::Coupled && active[i] && active[j])

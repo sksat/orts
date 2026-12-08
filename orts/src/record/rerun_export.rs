@@ -175,8 +175,9 @@ pub fn save_as_rrd(
             }
         }
 
-        // Send each field as a whole column, so the call count scales with
-        // fields rather than rows.
+        // Send each field in columnar chunks (at most `CHUNK_ROWS` rows, split
+        // where the axes change; see `chunk_ranges_by_axes`), so the call count
+        // scales with fields × chunks rather than rows.
         let index = EntityIndex::from_store(store);
 
         for (comp_name, column) in &store.columns {
