@@ -192,7 +192,8 @@ WASI and the Component Model.
 - **World exports** (guest → host): `metadata(config)`, `run(config)`,
   `current-mode()`.
 - **World imports** (host → guest): `host-env` (geomagnetic field, logging),
-  `tick-io` (`wait_tick`, `send_command`).
+  `tick-io` (`wait_tick`, `send_command`), `msg-io` (packets in and out,
+  frozen at each tick) and `stream-io` (named byte streams, e.g. to kble).
 - **Per-tick contract:** the host supplies a `TickInput` (truth state +
   per-device sensor readings + actuator telemetry); the guest replies with
   a `Command` (per-MTQ dipole, per-wheel speed or torque, per-thruster
@@ -235,8 +236,9 @@ sequenceDiagram
   duck->>ui: zoom / downsampled query
 ```
 
-- **Live path (hot):** `ChartBuffer` → uPlot directly. DuckDB is *not* on
-  the live render path.
+- **Live path (hot):** with one satellite, `ChartBuffer` → uPlot directly,
+  and DuckDB is off the live render path. With several satellites the live
+  charts read DuckDB. The 3D trail reads `TrailBuffer` in every case.
 - **History path (cold):** `IngestBuffer` → DuckDB is the cache used for
   zoom, downsampling, and post-hoc queries. Eventually consistent with
   the ring buffer.
@@ -260,8 +262,7 @@ sequenceDiagram
   batteries-included wrapper over a bring-your-own-Canvas scene graph over an
   internal renderer. They share the display-frame transform (`displayFrame.ts`)
   and `SpacecraftVisual` rather than the scene graph — see [DESIGN.md](DESIGN.md) for why.
-  `DirectionArrows` is written to the same contract and drawn today by the
-  attitude view; the orbit view picks it up in a follow-up.
+  Both views draw `DirectionArrows`, which is written to the same contract.
 
 ## 6. Design principles
 

@@ -9,9 +9,12 @@
 - 時刻系（Epoch / Julian Date / ERA / scale 間変換）
 - 天体暦（太陽・月・惑星の位置）
 - 天体の body-fixed 座標系 (IAU rotation model)
+- 軌道要素: Kepler 要素と Cartesian state の相互変換、要素セット (TLE、CCSDS OMM) の parse、SGP4/SDP4 による伝播
+- 食の幾何 (光源・遮蔽天体・観測点の位置と半径から照度比を求める)
 
-**スコープ外**: ケプラー要素（離心率, 軌道傾斜角等）は軌道力学の概念であり orts（orbital モジュール）に所属する。
-arika は「地球と天球の幾何学」を扱い、「軌道の力学」は扱わない。
+Kepler 要素は座標系と epoch の上に定義される基礎量なので arika に置く。
+TLE / OMM の parser が座標系を型に持つ値を直接返せるのもこのためである。
+力のモデルと数値積分による伝播は orts が持つ。
 
 ## 設計判断
 

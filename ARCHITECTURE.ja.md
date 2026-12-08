@@ -181,7 +181,8 @@ classDiagram
 - **World exports** (guest → host): `metadata(config)`, `run(config)`,
   `current-mode()`
 - **World imports** (host → guest): `host-env` (地磁気場取得、log)、
-  `tick-io` (`wait_tick`, `send_command`)
+  `tick-io` (`wait_tick`, `send_command`)、`msg-io` (tick ごとに凍結する
+  packet の送受信)、`stream-io` (kble などとつなぐ名前付き byte stream)
 - **Tick ごとの契約:** host が `TickInput` (真値 state + デバイスごとの
   sensor 読み値 + actuator テレメトリ) を渡し、guest が `Command` (MTQ 毎の
   磁気モーメント、RW 毎の回転速度 or トルク、スラスタ毎のスロットル) を返す。
@@ -221,8 +222,9 @@ sequenceDiagram
   duck->>ui: zoom / downsampled query
 ```
 
-- **Live path (hot):** `ChartBuffer` から uPlot に直結。DuckDB は live
-  レンダ経路に乗っていない。
+- **Live path (hot):** 単一衛星では `ChartBuffer` から uPlot に直結し、DuckDB は
+  live レンダ経路に乗らない。複数衛星の live チャートは DuckDB を読む。3D の軌跡は
+  どちらでも `TrailBuffer` を読む。
 - **History path (cold):** `IngestBuffer` → DuckDB が zoom / downsample /
   事後クエリ用のキャッシュ。ring buffer と eventually consistent。
 - **チャートの列は経路ごとに宣言する:** live の ring buffer は登録された列だけを
@@ -243,8 +245,7 @@ sequenceDiagram
   どちらも「Canvas 込みの wrapper → 利用側の Canvas に配置する scene graph →
   内部レンダラ」の 3 層。共有するのは表示フレーム変換 (`displayFrame.ts`) と
   `SpacecraftVisual` で、scene graph は共有しない。理由は [DESIGN.md](DESIGN.md)
-  を参照。`DirectionArrows` も同じ契約で書いてあるが、現在描いているのは姿勢表示
-  だけで、軌道表示は後続 PR で使う。
+  を参照。`DirectionArrows` も同じ契約で書いてあり、両方の表示が描く。
 
 ## 6. 設計原則
 
