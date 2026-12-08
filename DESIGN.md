@@ -525,7 +525,7 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 
 - **DuckDB-WASM はローカルキャッシュ**: サーバーへのクエリを減らすための履歴ストア。リアルタイム表示のクリティカルパスには置かない
 - **live 表示は JS バッファが正**: 3D (TrailBuffer) はストリーミングデータを直接表示し、DuckDB を経由しない。チャートは単一衛星の live 表示なら ChartBuffer を直接読み、複数衛星では live 中も DuckDB から読む
-- **derived 値の計算元**: WebSocket source では、altitude, energy 等のチャート用 derived 値をサーバーが計算して state メッセージに載せる。`.rrd` は位置と速度しか持たないので、`.rrd` の file source は Kepler 要素と derived 値を arika-wasm で求める (CLI が CSV に書くのと同じ `KeplerianElements::from_state_vector`)。DuckDB から読むチャートは、altitude, energy 等を SQL の derived 列で求める
+- **derived 値の計算元**: WebSocket source では、altitude, energy 等のチャート用 derived 値をサーバーが計算して state メッセージに載せる。`.rrd` の file source は、位置と速度から Kepler 要素と derived 値を arika-wasm で求める (CLI が CSV に書くのと同じ `KeplerianElements::from_state_vector`)。DuckDB から読むチャートは、altitude, energy 等を SQL の derived 列で求める
 
 ### チャートデータソースの切り替えポリシー
 
@@ -533,8 +533,8 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 |---|---|
 | live (単一衛星) | ChartBuffer (JS)。zoom した範囲が ChartBuffer に収まればその窓 |
 | live (複数衛星) | DuckDB |
-| zoom (ChartBuffer の範囲外) | DuckDB (downsampled query)。DuckDB で引けなければサーバーの query_range |
-| paused / seek | DuckDB (現在時刻までで切る) |
+| zoom (ChartBuffer の範囲外) | DuckDB (downsampled query)。query が失敗したらサーバーの query_range。複数衛星では結果が空のときも query_range |
+| paused / seek | DuckDB。単一衛星で zoom していなければ現在時刻までで切る |
 | ファイル source | 読み込み後は live と同じ (ChartBuffer に流し込む) |
 
 ChartBuffer を読むのは live 中だけで、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ常に DuckDB を読む (`viewer/src/hooks/useSimulationData.ts`)。
