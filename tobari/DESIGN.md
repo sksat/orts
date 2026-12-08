@@ -1,11 +1,13 @@
-# tobari — 大気密度モデルライブラリ
+# tobari — 地球環境モデルライブラリ
 
-大気密度モデルと宇宙天気データを提供するライブラリ。
+大気密度、地磁気、重力場のモデルと宇宙天気データを提供するライブラリ。
 
 ## 責務と範囲
 
 - `AtmosphereModel` trait の定義と実装
-- 宇宙天気インフラ（`SpaceWeatherProvider` trait, CSSI パーサ）
+- 地磁気モデル（`MagneticFieldModel` trait, `TiltedDipole`, `Igrf`, `NoField`）
+- 重力場の球面調和係数（ICGEM gfc の読み込み `SphericalHarmonicCoefficients` と評価 `SphericalHarmonicField`）
+- 宇宙天気インフラ（`SpaceWeatherProvider` trait, CSSI / GFZ パーサ）
 
 ## モデル
 
@@ -31,7 +33,8 @@ Ap の与え方は 2 通りあり、`ApMode` で選ぶ。`Daily` は日平均 Ap
 - `SpaceWeatherProvider` trait: 時刻に応じた宇宙天気データを提供する抽象
 - `ConstantWeather`: テスト・簡易計算用の定数値プロバイダ
 - `CssiSpaceWeather`: CelesTrak CSSI フォーマット（SW-Last5Years.txt）のパーサ
-  - `fetch` feature で HTTP ダウンロード + ローカルキャッシュ（24 時間有効）
+  - `fetch-cssi` feature で HTTP ダウンロード + ローカルキャッシュ（24 時間有効）
+- GFZ フォーマット（`Kp_ap_Ap_SN_F107_since_1932.txt`）のパーサ。結果は CSSI と同じ型にして `CssiSpaceWeather` で使う
 
 宇宙天気インフラは NRLMSISE-00 の内部実装ではなく、トップレベルモジュールとして公開。
 将来的に他のモデル（JB2008 等）でも利用可能にするため。

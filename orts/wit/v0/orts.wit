@@ -414,8 +414,9 @@ interface host-env {
     /// このインポートは任意位置/エポックの磁場が必要な場合
     /// （予測・計画等）の "escape hatch"。
     ///
-    /// Earth では `tobari::magnetic::TiltedDipole` に接続（Phase D-5 で IGRF
-    /// 球面調和モデルへ移行予定）。他の中心天体は `tobari::magnetic::NoField`。
+    /// Earth では `tobari::magnetic::TiltedDipole` に接続し、他の中心天体は
+    /// `tobari::magnetic::NoField`。動力学と磁気センサは Earth で IGRF を使うので、
+    /// この import の値は磁気センサが読む磁場と一致しない。
     magnetic-field-eci: func(
         position-eci-km: vec3,
         e: epoch,

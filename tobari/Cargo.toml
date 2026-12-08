@@ -7,7 +7,7 @@ repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "Earth environment models — atmospheric drag density, IGRF geomagnetic field, and space weather integration."
+description = "Earth environment models — atmospheric density, geomagnetic field (IGRF), spherical-harmonic gravity, and space weather."
 keywords = ["atmosphere", "igrf", "magnetic-field", "space-weather", "aerospace"]
 categories = ["science", "aerospace"]
 # Restrict the crate tarball to source + vendored IGRF coefficients +

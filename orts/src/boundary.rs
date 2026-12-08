@@ -421,26 +421,6 @@ pub enum BoundaryWalk<B> {
     Stopped(B),
 }
 
-/// Walk to `t_target`, settling every boundary the walk stops at.
-///
-/// `make` builds a stepper from a state and the time it belongs to; the walk
-/// rebuilds one after each boundary, which is also what drops the stage
-/// derivative an adaptive solver cached on the other side of the mode change.
-///
-/// The order at a boundary is fixed: the state is put on it, the mode moves,
-/// and only then is the state observed and offered to the check. A caller's
-/// observer therefore never sees the state as it was before the mode it just
-/// crossed into was applied.
-///
-/// The observer reports the steps a walk took, which is not the same set as
-/// the states it hands back. It runs as each step is accepted, before the
-/// state the walk returns is offered to
-/// [`HasBoundaries::validate_boundary_walk_start`], so a walk that ends in
-/// [`BoundaryWalkError::ProducedRejected`] has already observed the state that
-/// was refused. The error names that span, and the state a group keeps is the
-/// last one that passed — so what an observer holds beyond the failure is the
-/// evidence for it, not a state to propagate. Filtering the observer instead
-/// would put that check on every step and hide the state the error is about.
 /// Everything a walk looks for boundaries with.
 ///
 /// One value rather than a row of arguments, as
@@ -476,6 +456,26 @@ pub struct Span {
     pub start_is_checked: bool,
 }
 
+/// Walk to `t_target`, settling every boundary the walk stops at.
+///
+/// `make` builds a stepper from a state and the time it belongs to; the walk
+/// rebuilds one after each boundary, which is also what drops the stage
+/// derivative an adaptive solver cached on the other side of the mode change.
+///
+/// The order at a boundary is fixed: the state is put on it, the mode moves,
+/// and only then is the state observed and offered to the check. A caller's
+/// observer therefore never sees the state as it was before the mode it just
+/// crossed into was applied.
+///
+/// The observer reports the steps a walk took, which is not the same set as
+/// the states it hands back. It runs as each step is accepted, before the
+/// state the walk returns is offered to
+/// [`HasBoundaries::validate_boundary_walk_start`], so a walk that ends in
+/// [`BoundaryWalkError::ProducedRejected`] has already observed the state that
+/// was refused. The error names that span, and the state a group keeps is the
+/// last one that passed — so what an observer holds beyond the failure is the
+/// evidence for it, not a state to propagate. Filtering the observer instead
+/// would put that check on every step and hide the state the error is about.
 pub fn walk_to_target<Sys, Mk, W, F, E, B>(
     boundaries: Boundaries<'_, Sys>,
     span: Span,

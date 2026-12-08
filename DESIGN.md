@@ -513,7 +513,7 @@ orts をその harness に組み込むための named byte stream の口が stre
 - **重力場モデルは排他**: `ZonalGravity` (J2/J3/J4) と `SphericalHarmonicGravity` (ICGEM gfc の完全球面調和) はどちらも J2 を含むので、同じ system に両方は登録しない。球面調和場を使うときは中心項 `PointMass` の μ に係数ファイルの GM (`SphericalHarmonicCoefficients::gm()`) を使う (`setup::CentralGravity::Harmonic(field)` は GM を場から取るので、builder の呼び手が二つの GM を書く余地はない): WGS-84 の μ (398600.4418) と EGM2008 の GM (398600.4415) の差は 7.5e-10 で LEO の along-track に ~0.3 m/日効く程度だが、中心項と調和項は一つのモデルなので二つの GM を混ぜない。場の評価 (tobari) は静的係数のみで、時変項 (`gfct` 等) は読み込みを拒否し、tide system は記録するだけで変換しない。絶対 epoch が無い system では経度依存項の地球回転角が定義できないので、J2000 への silent fallback ではなく panic にする
 - **伝播 frame の選択**: 伝播する慣性系は型 (`OrbitalSystem<F>`) だが CLI の指定は値なので、`orts run` は `--frame` / `frame` を一度だけ解決して generic な本体に dispatch する。対応するのは軌道のみの伝播で、`gcrs` は Earth 専用・EOP 必須 (`--eop auto|PATH|zero`) とし、姿勢付き・コントローラ付き・`orts serve` では reject する (姿勢と plugin controller ABI が `SimpleEci` 固定なので、黙って `SimpleEci` に落とすと利用者の指定と実際の力学が食い違う)。どの frame で伝播したかは recording の metadata (`# frame = ...`) に残す
 - **trait object ポリシー**: モデルや環境 trait (`GravityField`, `AtmosphereModel` 等) は `Box<dyn Trait>` で実行時差し替え可能とする。性能クリティカルなパスでは generic パラメータの monomorphization を使う
-- **feature gate**: 重いモデルや I/O (NRLMSISE-00, Rerun, WebSocket, CSSI HTTP, plugin-wasm) は feature flag で分離する
+- **feature gate**: ネットワークからの取得 (CelesTrak CSSI、JPL Horizons) と plugin-wasm は feature flag で分離する。NRLMSISE-00、Rerun、WebSocket は常に build に入る。Rerun を分離するかは、`.rrd` を native format として使い続けるか (#311) と合わせて決める
 
 ## Viewer データフローアーキテクチャ
 
@@ -524,26 +524,27 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 ### 設計原則
 
 - **DuckDB-WASM はローカルキャッシュ**: サーバーへのクエリを減らすための履歴ストア。リアルタイム表示のクリティカルパスには置かない
-- **live 表示は JS バッファが正**: 3D (TrailBuffer) もチャート (ChartBuffer) もストリーミングデータを直接表示し、DuckDB を経由しない
-- **derived 値はサーバーで事前計算**: altitude, energy 等のチャート用 derived 値はサーバーが計算して state メッセージに含め、viewer 側での再計算を排除する
+- **live 表示は JS バッファが正**: 3D (TrailBuffer) はストリーミングデータを直接表示し、DuckDB を経由しない。チャートは単一衛星の live 表示なら ChartBuffer を直接読み、複数衛星では live 中も DuckDB から読む
+- **derived 値の計算元**: WebSocket source では、altitude, energy 等のチャート用 derived 値をサーバーが計算して state メッセージに載せる。`.rrd` の file source は、位置と速度から Kepler 要素と derived 値を arika-wasm で求める (CLI が CSV に書くのと同じ `KeplerianElements::from_state_vector`)。DuckDB から読むチャートは、altitude, energy 等を SQL の derived 列で求める
 
 ### チャートデータソースの切り替えポリシー
 
-| 状態 | データソース | 理由 |
-|---|---|---|
-| live-follow | ChartBuffer (JS) | 最新データを即座に反映 |
-| paused / seek | coverage 内なら JS、外なら DuckDB | ローカルで解決 |
-| zoom (過去方向) | DuckDB (downsampled query) | 長期トレンドを効率的に表示 |
-| ファイル source | DuckDB | 一括投入後はクエリで解決 |
+| 状態 | データソース |
+|---|---|
+| live (単一衛星) | ChartBuffer (JS)。zoom した範囲が ChartBuffer に収まればその窓 |
+| live (複数衛星) | DuckDB |
+| zoom (ChartBuffer の範囲外) | DuckDB (downsampled query)。query が失敗したらサーバーの query_range。複数衛星では結果が空のときも query_range |
+| paused / seek | DuckDB。単一衛星で zoom していなければ現在時刻までで切る |
+| ファイル source | 読み込み後は live と同じ (ChartBuffer に流し込む) |
 
-切り替え条件: `requestedRange ⊆ chartBuffer.coverage` なら JS バッファ、はみ出したら DuckDB にフォールバック。
+ChartBuffer を読むのは live 中だけで、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ常に DuckDB を読む (`viewer/src/hooks/useSimulationData.ts`)。
 
 ### 一貫性の定義
 
 JS バッファと DuckDB の完全一致は求めない。
 「live source が正、DuckDB は eventually consistent cache」と定義する。
 DuckDB は compaction で古いデータが間引かれうる。
-source 切替時は overlap 区間で stitch し、境界の段差を防ぐ。
+チャートは 1 回の描画で ChartBuffer と DuckDB のどちらか一方だけを読み、両者をつなぎ合わせない。
 
 ### 再接続時の履歴転送
 
@@ -551,7 +552,7 @@ source 切替時は overlap 区間で stitch し、境界の段差を防ぐ。
 
 - 接続時の history はダウンサンプル済み overview (per-entity 上限つき) を返し、シム時間に依存しない
 - live state のみ push し、過去データの詳細は client が query_range で pull する。サーバーは client の表示ウィンドウを知らない (必要な範囲は client が必要なタイミングで pull する)
-- 再接続後は client が現在の表示範囲に対して自発的に query_range を投げ、高解像度データを取得する
+- 表示範囲を有限 (`timeRange`) にしているとき、client は接続後に衛星ごとに 1 回 query_range を投げ、その範囲の高解像度データを取得する。全期間表示では overview のまま描き、zoom したときに pull する
 
 ### uneri の責務境界
 
@@ -620,7 +621,7 @@ scene に置く量はすべて 1 つの表示フレーム (慣性 / 天体固定
 
 viewer が手元のデータだけで解ける量 (太陽方向は epoch と時刻、nadir は位置) は viewer で計算する。
 環境モデルを必要とする量 (地磁気) はサーバーが計算して state メッセージに載せる。
-チャートの derived 値と同じ切り方であり、境界は「viewer が持っていないモデルを要するか」で決まる。
+境界は「viewer が持っていないモデルを要するか」で決まる。
 
 ### 方向ベクトルの寸法は機体の見かけの大きさに比例させる
 
