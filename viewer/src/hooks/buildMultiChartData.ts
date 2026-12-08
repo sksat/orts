@@ -42,7 +42,6 @@ export function buildMultiChartData(
   metricNames: string[],
   satelliteConfigs: SatelliteConfig[],
 ): MultiChartDataMap | null {
-  // Filter to configs that have data
   const activeSats = satelliteConfigs.filter((cfg) => perSatelliteData.has(cfg.id));
 
   if (activeSats.length === 0) return null;
@@ -50,7 +49,6 @@ export function buildMultiChartData(
   const result: MultiChartDataMap = {};
 
   for (const metric of metricNames) {
-    // Build per-satellite NamedTimeSeries for this metric
     const inputs: NamedTimeSeries[] = [];
     const seriesConfigs: SeriesConfig[] = [];
 

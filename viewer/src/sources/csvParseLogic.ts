@@ -94,12 +94,10 @@ export function parseCSVChunked(
   // known once the rows have been read, so it goes out with the last chunk.
   emit({ type: "metadata", metadata });
 
-  // Detect multi-satellite mode.
   // When `# satellites = ...` is present, the CSV always has a satellite_id
   // first column, even for single-satellite files (matches orts run output).
   const multiSat = metadata.satellites != null && metadata.satellites.length > 0;
 
-  // Parse data lines in chunks
   for (let i = dataStart; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line === "" || line.startsWith("#")) continue;
@@ -119,7 +117,6 @@ export function parseCSVChunked(
     }
   }
 
-  // Emit remaining points
   if (chunk.length > 0) {
     emit({ type: "chunk", points: chunk });
   }

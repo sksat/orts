@@ -285,7 +285,6 @@ where
         }
     }
 
-    // Atmospheric drag (Earth only)
     if *body == KnownBody::Earth && sat.has_drag {
         let drag = AtmosphericDrag::<F>::for_earth_in_frame(sat.ballistic_coeff, eop());
         let drag = match atmosphere {

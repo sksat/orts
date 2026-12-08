@@ -181,7 +181,6 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
       console.warn("useTimeSeriesStoreWorker: Worker error:", message);
     });
 
-    // Initialize Worker with schema and tick parameters
     client.init(toWorkerSchema(schemaRef.current), {
       tickInterval,
       coldRefreshEveryN,
@@ -189,7 +188,6 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
       duckDB: duckDBRef.current,
     });
 
-    // Send initial configuration
     client.configure(timeRangeRef.current, maxPointsRef.current);
     sentRef.current = {
       schema: schemaRef.current,

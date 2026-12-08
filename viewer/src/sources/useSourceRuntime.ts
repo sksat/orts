@@ -22,7 +22,6 @@ import {
 } from "./eventDispatcher.js";
 import type { SimInfo, SourceConnectionState, SourceEvent, SourceId } from "./types.js";
 
-// Re-export for convenience
 export type { ServerState } from "./eventDispatcher.js";
 
 const CHART_COLUMNS = [
@@ -43,8 +42,6 @@ const CHART_COLUMNS = [
   "accel_perturbation_total",
   ...TORQUE_CHART_METRICS,
 ];
-
-// Initialize factories for eventDispatcher
 
 setTrailBufferFactory(() => new TrailBuffer(50000));
 setIngestBufferFactory(() => new IngestBuffer<OrbitPoint>());
@@ -97,7 +94,6 @@ export function useSourceRuntime() {
         return;
       }
 
-      // Build mutable containers for the pure dispatcher
       const buffers: RuntimeBuffers = {
         trailBuffers: trailBuffersRef.current,
         ingestBuffers: ingestBuffersRef.current,
@@ -115,15 +111,12 @@ export function useSourceRuntime() {
         textureRevision: 0,
       };
 
-      // Dispatch via the pure event dispatcher (eventDispatcher.ts)
       const dispatch = createEventDispatcher(buffers, mutableState, activeSourceIdRef.current);
       dispatch(sourceId, event);
 
-      // Sync back mutable buffer state
       streamingCountRef.current = buffers.streamingCount;
       chunkLoadStartedRef.current = buffers.chunkLoadStarted;
 
-      // Sync React state (only for events that change it)
       switch (event.kind) {
         case "info":
           simInfoRef.current = mutableState.simInfo;

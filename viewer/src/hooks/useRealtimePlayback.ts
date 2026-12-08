@@ -142,7 +142,6 @@ export function useRealtimePlayback(
   });
 
   const syncState = useCallback(() => {
-    // Compute unified timeline across all satellite buffers
     let tMin = Infinity;
     let tMax = -Infinity;
     let totalLength = 0;
@@ -182,7 +181,6 @@ export function useRealtimePlayback(
       mode === "live" ? null : frozenEndRef.current,
     );
 
-    // Compute per-satellite positions and visible counts
     const positions = new Map<string, OrbitPoint | null>();
     const visibleCounts = new Map<string, number>();
 
@@ -196,7 +194,6 @@ export function useRealtimePlayback(
       }
     }
 
-    // Compute per-satellite draw start indices for time-range clipping
     const drawStarts = computeTrailDrawStarts(trailBuffers, currentTime, timeRange);
 
     // Backward compat: first satellite

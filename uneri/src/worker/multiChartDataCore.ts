@@ -230,8 +230,6 @@ export class MultiChartDataCore {
     });
   }
 
-  // Serial command queue
-
   private enqueue(task: () => Promise<void>): Promise<void> {
     return new Promise((resolve) => {
       this.commands.push(async () => {
@@ -278,7 +276,6 @@ export class MultiChartDataCore {
       const db = await this.deps.initDb(msg.duckDB);
       this.conn = await db.connect();
 
-      // Create tables for initial satellite configs
       for (const cfg of this.satelliteConfigs) {
         await this.ensureTable(cfg.id);
       }
@@ -487,7 +484,6 @@ export class MultiChartDataCore {
       const perSatData = new Map<string, ChartDataMap>();
       const tMin = this.computeUnifiedTMin();
 
-      // Compute unified tMax across all satellite tables
       let unifiedTMax: number | undefined;
       if (this.hasData.size > 1) {
         let maxT = -Infinity;
@@ -500,7 +496,6 @@ export class MultiChartDataCore {
         if (Number.isFinite(maxT)) unifiedTMax = maxT;
       }
 
-      // Query each satellite
       for (const satId of this.hasData) {
         const schema = this.toTableSchema(makeSatelliteTableName(satId));
         const result = await queryDerived(this.conn, schema, tMin, this.maxPoints, unifiedTMax);
