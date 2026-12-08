@@ -1,58 +1,31 @@
 # CLAUDE.md
 
-## Project Overview
-
 orts is a numerical computation and optimization platform for spacecraft simulation — orbital and attitude dynamics.
 
 - Design doc (why): [DESIGN.md](DESIGN.md)
 - Architecture map (what): [ARCHITECTURE.md](ARCHITECTURE.md)
 - crate / package inventory and roles: see the Project Structure tables in [README.md](README.md)
+- Release process: see [RELEASING.md](RELEASING.md)
 
-## Development Policy
+## Principles
 
-- Before starting implementation, get a smart-friend review of the plan
-- TDD-first: verify behavior with unit tests before integrating. For numerical-dynamics changes, validate against reference implementations such as Orekit (fixture generators live in tools/)
-- Keep responsibilities strictly separated across crates and modules — that separation is what enables parallel development and independent testing
-- For architecture-level changes, update DESIGN.md first, then implement; keep ARCHITECTURE.md (en/ja) in sync when the structure changes
-- Before committing, run `cargo fmt` / `cargo clippy --workspace -- -D warnings` / the relevant tests / `pnpm lint`
-- Changes touching logic, APIs, or design get an external review via the code-review-gpt skill before commit (typo fixes and mechanical replacements may skip it); after addressing findings, re-review until it passes
-- After pushing, checking the CI result is part of the task
+- **Test first, and trust numerical results only against an independent reference.** Verify behavior with unit tests before integrating (TDD-first). Validate numerical and dynamics changes against an external oracle (Orekit fixtures in tools/, ERFA, or an analytical solution); a test that only re-runs the implementation proves nothing.
+- **Make the wrong thing unwritable.** Encode frames, time scales and units in types, name values for what they actually are (ground truth or noisy, defaulted or explicit), and reject ambiguous input instead of filling in a silent default.
+- **Derive each decision once, then pass it down.** A decision such as which force models a run installs, whether an attitude is usable, or which frame applies is resolved in one place from raw input and consumed everywhere else as a value. Re-deriving it in several places lets them drift apart.
+- **Keep dependencies one-way.** Dependencies flow foundation → environment → simulation → application, and each crate and module owns a single responsibility so it can be developed and tested in isolation.
+
+## Project Rules
+
+- For architecture changes, update DESIGN.md first, then implement; keep ARCHITECTURE.md (en/ja) in sync when the structure changes
+- Get a smart-friend review of the plan before implementing. Changes touching logic, APIs, or design get a code-review-gpt review before commit (typo fixes and mechanical replacements may skip it); re-review after fixes until it passes
 - When changing parts that are hard to mock (WebSocket communication, data flow, UI integration), also run the Playwright E2E tests (use the Playwright CLI, not MCP tools)
-
-## Testing Rules
-
-- Make every test state what it verifies; don't write tautological tests
-- When you find a bug, write a reproducing test first, then fix it (regression prevention)
-- Before attributing a failure to a "pre-existing issue" or "flakiness", show evidence such as a reproduction
-- To delete tests or test modules, first enumerate the targets, reasons, and coverage status for user review
-- For behavior-preserving refactors, pin the existing behavior with characterization tests, including boundary inputs; for floating-point code, also non-finite inputs (`NaN`, `±∞`)
-
-## Working Rules
-
-- For heavy commands (e.g. `cargo test --workspace`), save the full log to a file outside the worktree and extract what you need from it; don't truncate with `| tail` from the start
-- Don't Read large binary artifacts (gifs, images, etc.) yourself — leave judging them to human eyes. Don't commit newly generated large binaries without user approval
-- Name things after what they actually are (e.g. whether a value is ground truth or noisy, whether an implicit default exists — make it readable from the name)
-- Leave a TODO comment when deferring work
-- Define magic numbers as constants, or comment their rationale
-- Python helper scripts (under examples/ and tools/) are managed with uv
-
-## Documentation
-
 - Verify technical claims (CHANGELOG, docs, etc.) against the implementation and tests before writing them down
-- In Japanese documents, don't transliterate English technical terms into katakana (crate, not クレート)
-- Use a negation ("not A, but B") only where it records a rejected alternative or an actual failure mode; decorative contrasts read as filler
+- In Japanese documents, don't transliterate English technical terms into katakana (crate, not クレート), and use a negation ("not A, but B") only where it records a rejected alternative or an actual failure mode
 
-## Build & Test
-
-- `plugin-sdk/examples/` is a standalone workspace (`cargo component build`, target `wasm32-wasip1`); `cargo test --workspace` does not cover it
-- Some crates have no_std / wasm checks in CI (per-feature clippy in the lint job for no_std; wasm32 via the wasm-pack jobs such as viewer-build). `.github/workflows/ci.yml` is the source of truth — when changing such a crate, run the same checks locally
-
-## Dependencies
-
-- When adding a new library, look up the latest stable version first; don't pin an old version
-
-## Footguns
+## Build & Environment Footguns
 
 - `cargo test -p orts-cli` regenerates the TypeScript bindings in `viewer/src/protocol/generated/` (`TS_RS_EXPORT_DIR` in `.cargo/config.toml`), and CI enforces a clean diff — after changing protocol types, regenerate and commit
+- `plugin-sdk/examples/` is a standalone workspace (`cargo component build`, target `wasm32-wasip1`); `cargo test --workspace` does not cover it
+- Some crates have no_std / wasm checks in CI (per-feature clippy in the lint job for no_std; wasm32 via the wasm-pack jobs such as viewer-build). `.github/workflows/ci.yml` is the source of truth — when changing such a crate, run the same checks locally
 - `.cargo/config.toml` configures the mold + clang linker; a non-empty global `RUSTFLAGS` silently disables it
-- Release process: see [RELEASING.md](RELEASING.md)
+- Python helper scripts (under examples/ and tools/) are managed with uv
