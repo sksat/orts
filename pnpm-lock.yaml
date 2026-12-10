@@ -91,7 +91,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.0.0
-        version: 5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
+        version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
 
   starlight-rustdoc:
     dependencies:
@@ -107,7 +107,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.0.0
-        version: 5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
+        version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
 
   tobari/examples/web:
     dependencies:
@@ -147,7 +147,7 @@ importers:
         version: 8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)
       vitest:
         specifier: ^5.0.0
-        version: 5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
+        version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
 
   uneri:
     dependencies:
@@ -174,8 +174,8 @@ importers:
         specifier: ^6.0.0
         version: 6.1.1(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
       happy-dom:
-        specifier: ^20.5.0
-        version: 20.10.6
+        specifier: ^21.0.0
+        version: 21.0.4
       react:
         specifier: ^19.2.4
         version: 19.3.0
@@ -193,7 +193,7 @@ importers:
         version: 8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)
       vitest:
         specifier: ^5.0.0
-        version: 5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
+        version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
       ws:
         specifier: ^8.18.0
         version: 8.21.3
@@ -234,8 +234,8 @@ importers:
         specifier: workspace:*
         version: link:../arika/wasm/pkg
       happy-dom:
-        specifier: ^20.5.0
-        version: 20.10.6
+        specifier: ^21.0.0
+        version: 21.0.4
       react:
         specifier: ^19.2.4
         version: 19.3.0
@@ -259,7 +259,7 @@ importers:
         version: 8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)
       vitest:
         specifier: ^5.0.0
-        version: 5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
+        version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
       ws:
         specifier: ^8.19.0
         version: 8.21.3
@@ -1693,9 +1693,6 @@ packages:
   '@types/node@20.19.43':
     resolution: {integrity: sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA==}
 
-  '@types/node@24.13.2':
-    resolution: {integrity: sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA==}
-
   '@types/node@24.13.3':
     resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
 
@@ -1738,9 +1735,6 @@ packages:
 
   '@types/whatwg-mimetype@3.0.2':
     resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
-
-  '@types/ws@8.18.1':
-    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
@@ -2555,8 +2549,8 @@ packages:
   hachure-fill@0.5.2:
     resolution: {integrity: sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==}
 
-  happy-dom@20.10.6:
-    resolution: {integrity: sha512-6QD0ilzDDt93tX44y8tbmZdAcdTRYDhUP+Asgi6pC8Pp5IA3cvaZGyoVN/EGtlq9ziT65iPuBBn3ASLr6hCgVw==}
+  happy-dom@21.0.4:
+    resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
 
   has-flag@4.0.0:
@@ -5538,10 +5532,6 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/node@24.13.2':
-    dependencies:
-      undici-types: 7.18.2
-
   '@types/node@24.13.3':
     dependencies:
       undici-types: 7.18.2
@@ -5585,10 +5575,6 @@ snapshots:
   '@types/webxr@0.5.24': {}
 
   '@types/whatwg-mimetype@3.0.2': {}
-
-  '@types/ws@8.18.1':
-    dependencies:
-      '@types/node': 24.13.2
 
   '@types/ws@8.18.2':
     dependencies:
@@ -6492,11 +6478,11 @@ snapshots:
 
   hachure-fill@0.5.2: {}
 
-  happy-dom@20.10.6:
+  happy-dom@21.0.4:
     dependencies:
       '@types/node': 24.13.3
       '@types/whatwg-mimetype': 3.0.2
-      '@types/ws': 8.18.1
+      '@types/ws': 8.18.2
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
@@ -8392,7 +8378,7 @@ snapshots:
     optionalDependencies:
       vite: 8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)
 
-  vitest@5.0.1(@types/node@24.13.3)(happy-dom@20.10.6)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)):
+  vitest@5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.0.1(vite@8.3.0(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))
@@ -8410,7 +8396,7 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.13.3
-      happy-dom: 20.10.6
+      happy-dom: 21.0.4
     transitivePeerDependencies:
       - msw
 
