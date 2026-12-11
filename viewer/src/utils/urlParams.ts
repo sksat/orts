@@ -1,5 +1,6 @@
 import type { TimeRange } from "@sksat/uneri";
-import { encodeCenterKey, type FrameCenter } from "../referenceFrame.js";
+import type { CameraFrom } from "../cameraFrom.js";
+import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
 import { DEFAULT_MODEL_DISPLAY_SPAN, type SatelliteModelOverride } from "../satelliteModels.js";
 
 /**
@@ -70,6 +71,87 @@ export function writeCenterParam(center: FrameCenter): void {
     "",
     qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
   );
+}
+
+/**
+ * Read the satellite-centred frame the URL asks for: the `center` satellite, in
+ * the orientation `frame` names.
+ *
+ * - `frame=lvlh` (the default) — the orbit frame, as choosing the satellite in
+ *   the Center selector gives
+ * - `frame=eci` — the central body's inertial axes (the toggle's ECI, or
+ *   Inertial around another body), in which the Sun stays put over hours
+ *
+ * Returns null when `center` names no satellite. Any other `frame` value, or a
+ * `frame` without a satellite centre, is ignored with a warning: the central
+ * body's own orientations are not offered here.
+ */
+export function readSatelliteFrameParam(): ReferenceFrame | null {
+  const raw = new URLSearchParams(window.location.search).get("frame");
+  const center = readCenterParam();
+  if (center.type !== "satellite") {
+    if (raw != null) {
+      console.warn(
+        "[frame] ignoring `frame`: it applies to a satellite centre (center=satellite:<id>)",
+      );
+    }
+    return null;
+  }
+  if (raw == null || raw === "lvlh") return { center, orientation: "local_orbital" };
+  if (raw === "eci") return { center, orientation: "inertial" };
+  console.warn(`[frame] ignoring frame=${raw}: expected eci or lvlh`);
+  return { center, orientation: "local_orbital" };
+}
+
+/**
+ * Write the satellite-centred frame's orientation into the URL: `frame=eci` for
+ * a satellite centre in inertial axes, and no parameter for the orbit frame (the
+ * default) or a central-body centre. Uses `history.replaceState`, like the other
+ * view params.
+ */
+export function writeFrameParam(frame: ReferenceFrame): void {
+  const params = new URLSearchParams(window.location.search);
+  if (frame.center.type === "satellite" && frame.orientation === "inertial") {
+    params.set("frame", "eci");
+  } else {
+    params.delete("frame");
+  }
+  const qs = params.toString();
+  history.replaceState(
+    null,
+    "",
+    qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+  );
+}
+
+/**
+ * Read the `cameraFrom` query parameter: where the orbit camera starts.
+ *
+ * - `cameraFrom=sun` — from the scene centre toward the Sun
+ * - `cameraFrom=sun:<elev>,<az>` — the same, raised by `<elev>` degrees toward
+ *   the display frame's +Z and turned by `<az>` degrees about it
+ *
+ * Returns null when absent. A value that cannot be used also returns null, with
+ * a warning, and the camera starts where it would have.
+ */
+export function readCameraFromParam(): CameraFrom | null {
+  const raw = new URLSearchParams(window.location.search).get("cameraFrom");
+  if (raw == null) return null;
+  if (raw === "sun") return { direction: "sun" };
+  const prefix = "sun:";
+  if (raw.startsWith(prefix)) {
+    const parts = raw
+      .slice(prefix.length)
+      .split(",")
+      .map((p) => (p.trim() === "" ? Number.NaN : Number(p)));
+    if (parts.length === 2 && parts.every(Number.isFinite) && Math.abs(parts[0]) <= 90) {
+      return { direction: "sun", elevationDeg: parts[0], azimuthDeg: parts[1] };
+    }
+  }
+  console.warn(
+    `[cameraFrom] ignoring cameraFrom=${raw}: expected sun or sun:<elev>,<az> (degrees, |elev| <= 90)`,
+  );
+  return null;
 }
 
 /**

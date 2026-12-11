@@ -25,6 +25,8 @@ export {
   type BodyTexture,
   DEFAULT_BODIES,
 } from "../bodies.js";
+// Where the orbit camera starts (OrbitScene.cameraFrom).
+export type { CameraFrom } from "../cameraFrom.js";
 // Which reference-direction arrows a scene draws (AttitudeScene.directionVectors).
 export type { DirectionVectorOptions } from "../directionVectors.js";
 // Streaming trail buffer (SatelliteState.trailBuffer): the built-in buffer, its

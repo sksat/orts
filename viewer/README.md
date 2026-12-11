@@ -106,6 +106,17 @@ picture already shows, and a pair of arrows on every satellite fills the screen.
 The Sun arrow needs `epochJd`; without it the arrow is dropped rather than
 pointed at a fixed direction.
 
+### Starting from the Sun side
+
+`cameraFrom={{ direction: "sun" }}` places the camera from the scene centre
+toward the Sun, so the view opens on what the Sun lights. `elevationDeg` raises
+it toward the display frame's +Z and `azimuthDeg` turns it about +Z, both in
+degrees. The camera is placed when the centre or the orientation changes, once
+`epochJd` gives the Sun a direction and a centred satellite has a position, and
+is left to the controls in between. In the orbit frame the Sun goes round once
+per orbit, so for a view that stays on the Sun side, use
+`orientation: "inertial"`.
+
 ### Trails
 
 Pass `trail` (an array of points) per satellite. Trails are uploaded
