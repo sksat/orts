@@ -288,9 +288,21 @@ describe("readCameraFromParam", () => {
     expect(readCameraFromParam()).toEqual({ direction: "sun", elevationDeg: -90, azimuthDeg: 0.5 });
   });
 
+  it("reads a direction in the display frame", () => {
+    history.replaceState(null, "", "/?cameraFrom=dir:-1,0.6,0.3");
+    expect(readCameraFromParam()).toEqual({ direction: [-1, 0.6, 0.3] });
+  });
+
   it("refuses values it cannot use, with a warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const raw of [
+      "dir:",
+      "dir:1,0",
+      "dir:0,0,0",
+      "dir:1,x,0",
+      "dir:1,,0",
+      "dir:1,2,3,4",
+      "dir",
       "",
       "Sun",
       "earth",
@@ -304,7 +316,7 @@ describe("readCameraFromParam", () => {
       history.replaceState(null, "", `/?cameraFrom=${encodeURIComponent(raw)}`);
       expect(readCameraFromParam(), raw).toBeNull();
     }
-    expect(warn).toHaveBeenCalledTimes(9);
+    expect(warn).toHaveBeenCalledTimes(16);
   });
 });
 

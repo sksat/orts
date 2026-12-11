@@ -171,3 +171,39 @@ test("?cameraFrom=sun starts the camera on the Sun side of the centred satellite
     )
     .toBeGreaterThan(Math.cos(1 * deg));
 });
+
+test("?cameraFrom=dir:<x>,<y>,<z> starts the camera along that orbit-frame direction", async ({
+  page,
+}) => {
+  await page.goto("/?noAutoConnect=1&center=satellite:default&cameraFrom=dir:-1,0.6,0.3");
+  await loadCsv(page);
+  await expect(page.locator(centerSelect)).toHaveValue("satellite:default");
+  await expect(page.locator('[data-testid="frame-orientation-lvlh"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // The orbit frame is drawn in the data (+X in-track, +Y cross-track, +Z
+  // radial), so the camera's scene position is the requested direction.
+  const len = Math.hypot(-1, 0.6, 0.3);
+  const want = [-1 / len, 0.6 / len, 0.3 / len];
+  await expect
+    .poll(
+      async () => {
+        const dir = await page.evaluate(() => {
+          const view = (
+            window as unknown as {
+              __debug_get_camera_view?: () => { position: [number, number, number] } | null;
+            }
+          ).__debug_get_camera_view?.();
+          if (!view) return null;
+          const [x, y, z] = view.position;
+          const n = Math.hypot(x, y, z);
+          return [x / n, y / n, z / n];
+        });
+        return dir == null ? -1 : dir[0] * want[0] + dir[1] * want[1] + dir[2] * want[2];
+      },
+      { timeout: 15000 },
+    )
+    .toBeGreaterThan(Math.cos((0.5 * Math.PI) / 180));
+});

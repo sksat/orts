@@ -38,6 +38,31 @@ describe("cameraDirectionFrom", () => {
     expect(Math.hypot(...(dir ?? []))).toBeCloseTo(1, 12);
   });
 
+  it("places the camera along a given direction, normalised, ignoring the Sun", () => {
+    expectClose(cameraDirectionFrom([1, 0, 0], { direction: [-3, 0, 4] }), [-0.6, 0, 0.8]);
+    expectClose(cameraDirectionFrom([Number.NaN, 0, 0], { direction: [0, 2, 0] }), [0, 1, 0]);
+  });
+
+  it("offsets a given direction as it does the Sun's", () => {
+    expectClose(
+      cameraDirectionFrom([0, 0, 0], { direction: [1, 0, 0], azimuthDeg: 90 }),
+      [0, 1, 0],
+    );
+  });
+
+  it("normalises a direction of any finite non-zero length", () => {
+    expectClose(cameraDirectionFrom([1, 0, 0], { direction: [1e-300, 0, 0] }), [1, 0, 0]);
+    expectClose(cameraDirectionFrom([1, 0, 0], { direction: [0, 1e308, 1e308] }), [
+      0,
+      Math.SQRT1_2,
+      Math.SQRT1_2,
+    ]);
+  });
+
+  it("returns null for a zero direction", () => {
+    expect(cameraDirectionFrom([1, 0, 0], { direction: [0, 0, 0] })).toBeNull();
+  });
+
   it("returns null when there is no Sun direction to aim at", () => {
     expect(cameraDirectionFrom([0, 0, 0], { direction: "sun" })).toBeNull();
     expect(cameraDirectionFrom([Number.NaN, 0, 1], { direction: "sun" })).toBeNull();
