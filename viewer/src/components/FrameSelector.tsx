@@ -1,5 +1,11 @@
 import type { SatelliteInfo } from "../hooks/useWebSocket.js";
-import type { FrameCenter, FrameOrientation, ReferenceFrame } from "../referenceFrame.js";
+import {
+  encodeCenterKey,
+  type FrameCenter,
+  type FrameOrientation,
+  frameWithCenter,
+  type ReferenceFrame,
+} from "../referenceFrame.js";
 import styles from "./FrameSelector.module.css";
 import { type SegmentedOption, SegmentedToggle } from "./SegmentedToggle.js";
 
@@ -38,12 +44,6 @@ const ORIENTATION_LABELS: Record<string, { inertial: string; body_fixed: string 
   earth: { inertial: "ECI", body_fixed: "ECEF" },
 };
 
-/** Encode a FrameCenter to a string key for the <select> value. */
-function encodeCenterKey(center: FrameCenter): string {
-  if (center.type === "satellite") return `satellite:${center.id}`;
-  return center.type;
-}
-
 /** Decode a select key back to a FrameCenter. */
 function decodeCenterKey(key: string): FrameCenter {
   if (key.startsWith("satellite:")) {
@@ -72,17 +72,7 @@ export function FrameSelector({
   };
 
   function handleCenterChange(e: React.ChangeEvent<HTMLSelectElement>) {
-    const newCenter = decodeCenterKey(e.target.value);
-    // Satellite centre defaults to LVLH (the classic "Earth below" view);
-    // body_fixed / local_orbital don't carry across centre kinds.
-    let newOrientation: FrameOrientation = referenceFrame.orientation;
-    if (newCenter.type === "satellite") {
-      if (newOrientation === "body_fixed") newOrientation = "local_orbital";
-      if (referenceFrame.center.type !== "satellite") newOrientation = "local_orbital";
-    } else if (newOrientation === "local_orbital") {
-      newOrientation = "inertial";
-    }
-    onChange({ center: newCenter, orientation: newOrientation });
+    onChange(frameWithCenter(referenceFrame, decodeCenterKey(e.target.value)));
   }
 
   function handleOrientationChange(orientation: FrameOrientation) {

@@ -62,6 +62,33 @@ cargo run --bin orts -- serve --config mission.toml
 `orts --help` lists every subcommand (`run`, `serve`, `replay`, `convert`,
 `config`), and `orts <subcommand> --help` lists its options.
 
+### Viewer URL Parameters
+
+The viewer's starting state can be set in its URL, which suits a display that
+nobody clicks:
+
+| Parameter | Value |
+|-----------|-------|
+| `center` | `central_body` (default) or `satellite:<id>`. The orbit view centres on that satellite, in its orbit frame (LVLH), once the satellite arrives from the source; an id that never arrives leaves the central body centred. Choosing a centre in the viewer writes it back to the URL. |
+| `frame` | `lvlh` (default) or `eci`: the orientation of the `center` satellite's view, as the ECI / LVLH toggle sets it. In `eci` the axes are the central body's inertial axes, in which the Sun stays put over hours; in `lvlh` it goes round once per orbit. Choosing an orientation in the viewer writes it back to the URL. |
+| `cameraFrom` | Where the camera starts, from the centre. `sun`: toward the Sun, showing the side the Sun lights; `sun:<elev>,<az>` offsets that by degrees, raised toward the view's +Z (north in `eci`, radial in `lvlh`) and turned about it. `dir:<x>,<y>,<z>`: along that direction in the view's axes; in `lvlh` +X is in-track, +Y cross-track (the orbit normal) and +Z radial, so `dir:-1,0.6,0.3` is behind the satellite, with its direction of travel into the screen, on the +cross-track side. Applied once the centred satellite has a position (and, for `sun`, an epoch gives the Sun's direction), and again when the centre or the orientation changes; the camera is the reader's in between. |
+| `satModel` | URL of a glTF / GLB model to draw the satellite with, in place of the built-in models. Another origin works when it serves CORS headers. If the model cannot be loaded, the satellite keeps its marker. |
+| `satModelFor` | Satellite id the model is for (default: every satellite). |
+| `satModelNativeSpan` | Required with `satModel`: the model's largest extent in its own units (e.g. `1200` for a 1.2 m model in millimetres). |
+| `satModelSpanKm` | The real spacecraft's largest extent in km, for true proportions in a satellite-centred view (default `0.01`). |
+| `satModelScale` | Scene units (central-body radii) per model unit for the enlarged display (default: drawn about 0.034 radii across). |
+| `satModelRotation` | `rx,ry,rz` in degrees (XYZ Euler order), from the model's axes to the spacecraft body axes (default `0,0,0`). |
+
+A satellite id is its entity path as the Center selector lists it: `orts serve`
+names a satellite `/world/sat/<id>`, so
+`http://localhost:9001/?center=satellite:/world/sat/sat-0` opens centred on the
+first `--sat` satellite (`--sat id=<id>,…` names it). Adding
+`&frame=eci&cameraFrom=sun` opens it seen from the Sun side, where the Sun stays
+behind the camera. In the orbit frame the Sun goes round once per orbit, but in
+a Sun-synchronous orbit it stays on one side of the orbit plane:
+`&cameraFrom=dir:-1,0.6,0.3` follows the satellite from behind on that side
+when the Sun is on +cross-track.
+
 ## Project Structure
 
 | Crate | Description |
