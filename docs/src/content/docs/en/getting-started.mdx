@@ -70,6 +70,8 @@ nobody clicks:
 | Parameter | Value |
 |-----------|-------|
 | `center` | `central_body` (default) or `satellite:<id>`. The orbit view centres on that satellite, in its orbit frame (LVLH), once the satellite arrives from the source; an id that never arrives leaves the central body centred. Choosing a centre in the viewer writes it back to the URL. |
+| `frame` | `lvlh` (default) or `eci`: the orientation of the `center` satellite's view, as the ECI / LVLH toggle sets it. In `eci` the axes are the central body's inertial axes, in which the Sun stays put over hours; in `lvlh` it goes round once per orbit. Choosing an orientation in the viewer writes it back to the URL. |
+| `cameraFrom` | `sun`: the camera starts from the centre toward the Sun, showing the side the Sun lights. `sun:<elev>,<az>` offsets it by degrees: raised toward the view's +Z (north in `eci`, radial in `lvlh`) and turned about it. Applied once the Sun direction is known (it needs an epoch) and again when the centre or the orientation changes; the camera is the reader's in between. |
 | `satModel` | URL of a glTF / GLB model to draw the satellite with, in place of the built-in models. Another origin works when it serves CORS headers. If the model cannot be loaded, the satellite keeps its marker. |
 | `satModelFor` | Satellite id the model is for (default: every satellite). |
 | `satModelNativeSpan` | Required with `satModel`: the model's largest extent in its own units (e.g. `1200` for a 1.2 m model in millimetres). |
@@ -80,7 +82,8 @@ nobody clicks:
 A satellite id is its entity path as the Center selector lists it: `orts serve`
 names a satellite `/world/sat/<id>`, so
 `http://localhost:9001/?center=satellite:/world/sat/sat-0` opens centred on the
-first `--sat` satellite (`--sat id=<id>,…` names it).
+first `--sat` satellite (`--sat id=<id>,…` names it), and adding
+`&frame=eci&cameraFrom=sun` opens it seen from the Sun side.
 
 ## Project Structure
 

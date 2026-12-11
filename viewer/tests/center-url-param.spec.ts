@@ -1,6 +1,7 @@
 /**
- * E2E test for the `center` URL parameter, which opens the orbit view centred on
- * a satellite without a click (a kiosk display has no pointer).
+ * E2E test for the `center`, `frame` and `cameraFrom` URL parameters, which open
+ * the orbit view centred on a satellite, in the orientation and from the side
+ * asked for, without a click (a kiosk display has no pointer).
  *
  * The satellite list arrives from the source after load, so the parameter waits
  * for it: these tests load a CSV after the page is up, which is the same order a
@@ -95,4 +96,78 @@ test("a centre picked before the satellite arrives replaces the URL's request", 
 
   await loadCsv(page);
   await expect(page.locator(centerSelect)).toHaveValue("central_body");
+});
+
+test("?frame=eci opens the satellite centre in inertial axes and is written back", async ({
+  page,
+}) => {
+  await page.goto("/?noAutoConnect=1&center=satellite:default&frame=eci");
+  // Kept in the URL while the satellite has not arrived.
+  expect(new URL(page.url()).searchParams.get("frame")).toBe("eci");
+
+  await loadCsv(page);
+  await expect(page.locator(centerSelect)).toHaveValue("satellite:default");
+  await expect(page.locator('[data-testid="frame-orientation-inertial"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __debug_scene_frame?: { lvlhActive: boolean } })
+            .__debug_scene_frame?.lvlhActive,
+      ),
+    )
+    .toBe(false);
+
+  // The orbit frame is the default, and is written as no parameter.
+  await page.locator('[data-testid="frame-orientation-lvlh"]').click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("frame")).toBeNull();
+  await page.locator('[data-testid="frame-orientation-inertial"]').click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("frame")).toBe("eci");
+});
+
+test("?cameraFrom=sun starts the camera on the Sun side of the centred satellite", async ({
+  page,
+}) => {
+  await page.goto("/?noAutoConnect=1&center=satellite:default&frame=eci&cameraFrom=sun");
+  await loadCsv(page);
+  await expect(page.locator(centerSelect)).toHaveValue("satellite:default");
+
+  // The Sun at the CSV's epoch, J2000.0, from the low-precision solar
+  // coordinates (Astronomical Almanac): ecliptic longitude 280.46° + 1.915°·sin g
+  // with mean anomaly g = 357.53°, obliquity 23.439°. Rotated into the
+  // equatorial frame, which the satellite-centred ECI view draws in. The hour of
+  // sim time the CSV spans moves it by under 0.05°.
+  const deg = Math.PI / 180;
+  const lambda = (280.46 + 1.915 * Math.sin(357.53 * deg)) * deg;
+  const eps = 23.439 * deg;
+  const sun = [
+    Math.cos(lambda),
+    Math.sin(lambda) * Math.cos(eps),
+    Math.sin(lambda) * Math.sin(eps),
+  ];
+
+  const cameraDirection = () =>
+    page.evaluate(() => {
+      const view = (
+        window as unknown as {
+          __debug_get_camera_view?: () => { position: [number, number, number] } | null;
+        }
+      ).__debug_get_camera_view?.();
+      if (!view) return null;
+      const [x, y, z] = view.position;
+      const len = Math.hypot(x, y, z);
+      return [x / len, y / len, z / len];
+    });
+  await expect
+    .poll(
+      async () => {
+        const dir = await cameraDirection();
+        return dir == null ? -1 : dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2];
+      },
+      { timeout: 15000 },
+    )
+    .toBeGreaterThan(Math.cos(1 * deg));
 });

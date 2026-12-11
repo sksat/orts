@@ -19,6 +19,7 @@ import type { OrbitControlsProps } from "@react-three/drei";
 import type { CSSProperties } from "react";
 import type { WebGLRendererParameters } from "three";
 import type { BodyDefinitions } from "../bodies.js";
+import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
@@ -281,6 +282,17 @@ export type ControlsProp = boolean | Partial<OrbitControlsProps>;
 export interface OrbitSceneProps extends OrbitSceneDataProps {
   /** Default orbit camera/controls. `true` (default) | `false` | an OrbitControls config. */
   controls?: ControlsProp;
+  /**
+   * Start the camera on the Sun side of the scene centre: placed from the centre
+   * toward the Sun (optionally offset), each time the centre or the frame's
+   * orientation changes, and left to the reader's controls in between. Waits
+   * until the Sun direction is known (an epoch, and a central body arika can
+   * place) and the centred satellite has a position. In the orbit frame the Sun
+   * goes round once per orbit, so the camera stays on the Sun side only in an
+   * inertial frame. Omitted keeps the default placement. Needs the default camera
+   * package (`controls` not `false`).
+   */
+  cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
 }
@@ -316,6 +328,8 @@ export interface OrbitViewerProps extends OrbitSceneDataProps {
   };
   /** See {@link OrbitSceneProps.controls}. */
   controls?: ControlsProp;
+  /** See {@link OrbitSceneProps.cameraFrom}. */
+  cameraFrom?: CameraFrom;
   /** See {@link OrbitSceneProps.axes}. */
   axes?: boolean;
 }

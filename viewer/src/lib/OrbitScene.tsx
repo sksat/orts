@@ -54,6 +54,7 @@ export function OrbitScene({
   atmosphereScale,
   directionVectors,
   controls = true,
+  cameraFrom,
   axes = true,
 }: OrbitSceneProps) {
   // The epoch, brought to a number the WASM can be called with.
@@ -216,6 +217,7 @@ export function OrbitScene({
       textureRevision={textureVersion}
       directionVectors={directionVectors}
       controls={controls}
+      cameraFrom={cameraFrom}
       axes={axes}
     />
   );

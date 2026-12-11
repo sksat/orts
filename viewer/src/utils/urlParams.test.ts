@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL_DISPLAY_SPAN } from "../satelliteModels.js";
 import {
+  readCameraFromParam,
   readCenterParam,
+  readSatelliteFrameParam,
   readSatModelParam,
   readTimeRangeParam,
   readViewParam,
   writeCenterParam,
+  writeFrameParam,
   writeTimeRangeParam,
   writeViewParam,
 } from "./urlParams.js";
@@ -204,6 +207,104 @@ describe("readCenterParam / writeCenterParam", () => {
     writeCenterParam({ type: "central_body" });
     expect(readViewParam()).toBe("attitude");
     expect(readTimeRangeParam()).toBe(300);
+  });
+});
+
+describe("readSatelliteFrameParam / writeFrameParam", () => {
+  const leo = { type: "satellite", id: "leo" } as const;
+
+  beforeEach(() => {
+    history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+  });
+
+  it("returns null without a satellite centre", () => {
+    expect(readSatelliteFrameParam()).toBeNull();
+  });
+
+  it("defaults a satellite centre to the orbit frame, as the Center selector does", () => {
+    history.replaceState(null, "", "/?center=satellite:leo");
+    expect(readSatelliteFrameParam()).toEqual({ center: leo, orientation: "local_orbital" });
+    history.replaceState(null, "", "/?center=satellite:leo&frame=lvlh");
+    expect(readSatelliteFrameParam()).toEqual({ center: leo, orientation: "local_orbital" });
+  });
+
+  it("reads frame=eci as the inertial axes", () => {
+    history.replaceState(null, "", "/?center=satellite:leo&frame=eci");
+    expect(readSatelliteFrameParam()).toEqual({ center: leo, orientation: "inertial" });
+  });
+
+  it("ignores a frame it does not recognise, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const raw of ["", "ECI", "ecef", "inertial"]) {
+      history.replaceState(null, "", `/?center=satellite:leo&frame=${raw}`);
+      expect(readSatelliteFrameParam(), raw).toEqual({ center: leo, orientation: "local_orbital" });
+    }
+    expect(warn).toHaveBeenCalledTimes(4);
+  });
+
+  it("ignores a frame without a satellite centre, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    history.replaceState(null, "", "/?frame=eci");
+    expect(readSatelliteFrameParam()).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("writes eci for an inertial satellite centre and nothing otherwise", () => {
+    history.replaceState(null, "", "/?center=satellite:leo&view=orbit");
+    writeFrameParam({ center: leo, orientation: "inertial" });
+    expect(new URLSearchParams(window.location.search).get("frame")).toBe("eci");
+    expect(readSatelliteFrameParam()).toEqual({ center: leo, orientation: "inertial" });
+
+    writeFrameParam({ center: leo, orientation: "local_orbital" });
+    expect(new URLSearchParams(window.location.search).has("frame")).toBe(false);
+
+    writeFrameParam({ center: leo, orientation: "inertial" });
+    writeFrameParam({ center: { type: "central_body" }, orientation: "inertial" });
+    expect(new URLSearchParams(window.location.search).has("frame")).toBe(false);
+    expect(window.location.search).toBe("?center=satellite%3Aleo&view=orbit");
+  });
+});
+
+describe("readCameraFromParam", () => {
+  beforeEach(() => {
+    history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+  });
+
+  it("returns null when absent", () => {
+    expect(readCameraFromParam()).toBeNull();
+  });
+
+  it("reads the Sun side", () => {
+    history.replaceState(null, "", "/?cameraFrom=sun");
+    expect(readCameraFromParam()).toEqual({ direction: "sun" });
+  });
+
+  it("reads an elevation and azimuth offset in degrees", () => {
+    history.replaceState(null, "", "/?cameraFrom=sun:20,-30");
+    expect(readCameraFromParam()).toEqual({ direction: "sun", elevationDeg: 20, azimuthDeg: -30 });
+    history.replaceState(null, "", "/?cameraFrom=sun:-90,0.5");
+    expect(readCameraFromParam()).toEqual({ direction: "sun", elevationDeg: -90, azimuthDeg: 0.5 });
+  });
+
+  it("refuses values it cannot use, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const raw of [
+      "",
+      "Sun",
+      "earth",
+      "sun:",
+      "sun:10",
+      "sun:10,",
+      "sun:10,x",
+      "sun:91,0",
+      "sun:1,2,3",
+    ]) {
+      history.replaceState(null, "", `/?cameraFrom=${encodeURIComponent(raw)}`);
+      expect(readCameraFromParam(), raw).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(9);
   });
 });
 
