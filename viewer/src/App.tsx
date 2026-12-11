@@ -41,7 +41,13 @@ import {
   type SatelliteState,
 } from "./lib/index.js";
 import type { ClientMessage } from "./protocol/generated/ClientMessage.js";
-import { DEFAULT_FRAME, type FrameOrientation, type ReferenceFrame } from "./referenceFrame.js";
+import {
+  DEFAULT_FRAME,
+  type FrameCenter,
+  type FrameOrientation,
+  frameWithCenter,
+  type ReferenceFrame,
+} from "./referenceFrame.js";
 import { type MarkerShape, readSatShapeParam, writeSatShapeParam } from "./satelliteShapes.js";
 import { computeLvlhAxes, DEFAULT_CAMERA_POSITION, SCENE_UP } from "./sceneFrame.js";
 import { useSourceRuntime } from "./sources/useSourceRuntime.js";
@@ -52,8 +58,10 @@ import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
 import { planInitialRangeQuery } from "./utils/initialRangeQuery.js";
 import {
+  readCenterParam,
   readTimeRangeParam,
   readViewParam,
+  writeCenterParam,
   writeTimeRangeParam,
   writeViewParam,
 } from "./utils/urlParams.js";
@@ -105,6 +113,24 @@ export function App() {
   }, []);
 
   const [referenceFrame, setReferenceFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
+
+  // A satellite centre the `center` URL parameter asked for, until that satellite
+  // is in the source's list. Satellites arrive after load, so the frame stays on
+  // the central body meanwhile, and an id that never appears leaves it there. The
+  // request is kept in the URL while it waits, so a reload (a kiosk restarting
+  // with the server) still asks for it. Any frame the reader picks replaces it.
+  const [pendingUrlCenter, setPendingUrlCenter] = useState<FrameCenter | null>(() => {
+    const center = readCenterParam();
+    return center.type === "satellite" ? center : null;
+  });
+  const handleReferenceFrameChange = useCallback((frame: ReferenceFrame) => {
+    setPendingUrlCenter(null);
+    setReferenceFrame(frame);
+  }, []);
+  const urlCenter = pendingUrlCenter ?? referenceFrame.center;
+  useEffect(() => {
+    writeCenterParam(urlCenter);
+  }, [urlCenter]);
 
   // Which presentation is showing, persisted to the URL. Each view keeps its own
   // display state: the orbit view's frame pairs a centre with an orientation, the
@@ -165,6 +191,15 @@ export function App() {
     setActiveSourceId,
     resetBuffers,
   } = runtime;
+
+  // Apply the URL's centre once its satellite is one the Center selector offers.
+  useEffect(() => {
+    if (pendingUrlCenter?.type !== "satellite") return;
+    const id = pendingUrlCenter.id;
+    if (!simInfo?.satellites.some((s) => s.id === id)) return;
+    setReferenceFrame((prev) => frameWithCenter(prev, pendingUrlCenter));
+    setPendingUrlCenter(null);
+  }, [pendingUrlCenter, simInfo]);
 
   // File source
   const fileSource = useFileSource({ handleEvent });
@@ -828,7 +863,7 @@ export function App() {
           {view === "orbit" ? (
             <OrbitOverlay
               referenceFrame={referenceFrame}
-              onReferenceFrameChange={setReferenceFrame}
+              onReferenceFrameChange={handleReferenceFrameChange}
               satellites={simInfo?.satellites}
               centralBody={centralBody}
               epochJd={epoch ?? undefined}
