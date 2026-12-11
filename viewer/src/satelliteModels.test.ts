@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { computeTrueModelScale, getSatelliteModelConfig } from "./satelliteModels.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  computeTrueModelScale,
+  getSatelliteModelConfig,
+  reportSatelliteModelFailure,
+  type SatelliteModelConfig,
+  setSatelliteModelOverride,
+} from "./satelliteModels.js";
 
 const EARTH_RADIUS_KM = 6378.137;
 
@@ -86,5 +92,67 @@ describe("computeTrueModelScale", () => {
     // Larger body radius → smaller true scale (satellite is smaller relative to body)
     expect(scaleEarth).toBeLessThan(scaleMars);
     expect(scaleEarth / scaleMars).toBeCloseTo(3396.2 / EARTH_RADIUS_KM, 5);
+  });
+});
+
+describe("setSatelliteModelOverride", () => {
+  const config: SatelliteModelConfig = {
+    modelUrl: "http://127.0.0.1:8772/model.glb",
+    scale: 0.00003,
+    rotation: [0, 0, 0],
+    nativeSpanUnits: 1000,
+  };
+
+  afterEach(() => setSatelliteModelOverride(null));
+
+  it("draws the model for every satellite when it names none", () => {
+    setSatelliteModelOverride({ satId: null, config });
+    expect(getSatelliteModelConfig("leo")).toBe(config);
+    expect(getSatelliteModelConfig("12345", "NOAA 19")).toBe(config);
+  });
+
+  it("takes precedence over the registry and the name patterns", () => {
+    setSatelliteModelOverride({ satId: null, config });
+    expect(getSatelliteModelConfig("iss")).toBe(config);
+    expect(getSatelliteModelConfig("25544", "ISS (ZARYA)")).toBe(config);
+  });
+
+  it("leaves other satellites to the registry when it names one", () => {
+    setSatelliteModelOverride({ satId: "leo", config });
+    expect(getSatelliteModelConfig("leo")).toBe(config);
+    expect(getSatelliteModelConfig("other")).toBeNull();
+    expect(getSatelliteModelConfig("iss")?.physicalSpanKm).toBe(0.109);
+  });
+
+  it("is removed with null", () => {
+    setSatelliteModelOverride({ satId: null, config });
+    setSatelliteModelOverride(null);
+    expect(getSatelliteModelConfig("leo")).toBeNull();
+  });
+});
+
+describe("reportSatelliteModelFailure", () => {
+  afterEach(() => {
+    setSatelliteModelOverride(null);
+    vi.restoreAllMocks();
+  });
+
+  it("makes the lookup answer no model, and reports each URL once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const config: SatelliteModelConfig = {
+      modelUrl: "http://127.0.0.1:8772/unreachable.glb",
+      scale: 0.00003,
+      rotation: [0, 0, 0],
+      nativeSpanUnits: 1000,
+    };
+    setSatelliteModelOverride({ satId: "leo", config });
+    expect(getSatelliteModelConfig("leo")).toBe(config);
+
+    reportSatelliteModelFailure(config.modelUrl, new Error("404"));
+    reportSatelliteModelFailure(config.modelUrl, new Error("404"));
+    expect(getSatelliteModelConfig("leo")).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Other models are unaffected.
+    expect(getSatelliteModelConfig("iss")?.physicalSpanKm).toBe(0.109);
   });
 });

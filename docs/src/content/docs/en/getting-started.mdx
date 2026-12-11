@@ -62,6 +62,26 @@ cargo run --bin orts -- serve --config mission.toml
 `orts --help` lists every subcommand (`run`, `serve`, `replay`, `convert`,
 `config`), and `orts <subcommand> --help` lists its options.
 
+### Viewer URL Parameters
+
+The viewer's starting state can be set in its URL, which suits a display that
+nobody clicks:
+
+| Parameter | Value |
+|-----------|-------|
+| `center` | `central_body` (default) or `satellite:<id>`. The orbit view centres on that satellite, in its orbit frame (LVLH), once the satellite arrives from the source; an id that never arrives leaves the central body centred. Choosing a centre in the viewer writes it back to the URL. |
+| `satModel` | URL of a glTF / GLB model to draw the satellite with, in place of the built-in models. Another origin works when it serves CORS headers. If the model cannot be loaded, the satellite keeps its marker. |
+| `satModelFor` | Satellite id the model is for (default: every satellite). |
+| `satModelNativeSpan` | Required with `satModel`: the model's largest extent in its own units (e.g. `1200` for a 1.2 m model in millimetres). |
+| `satModelSpanKm` | The real spacecraft's largest extent in km, for true proportions in a satellite-centred view (default `0.01`). |
+| `satModelScale` | Scene units (central-body radii) per model unit for the enlarged display (default: drawn about 0.034 radii across). |
+| `satModelRotation` | `rx,ry,rz` in degrees (XYZ Euler order), from the model's axes to the spacecraft body axes (default `0,0,0`). |
+
+A satellite id is its entity path as the Center selector lists it: `orts serve`
+names a satellite `/world/sat/<id>`, so
+`http://localhost:9001/?center=satellite:/world/sat/sat-0` opens centred on the
+first `--sat` satellite (`--sat id=<id>,…` names it).
+
 ## Project Structure
 
 | Crate | Description |

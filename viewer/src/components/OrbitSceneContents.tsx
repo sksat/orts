@@ -16,7 +16,7 @@ import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
 import type { OrbitPoint } from "../orbit.js";
 import { DEFAULT_FRAME, isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import { getSatelliteModelConfig, useSatelliteModelFailures } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import { computeCameraUp, computeLvlhAxes, type LvlhAxes, SCENE_UP } from "../sceneFrame.js";
 import {
@@ -479,8 +479,13 @@ export function OrbitSceneContents({
         })()
       : false;
 
+  // A model that fails to load is looked up as absent from then on, which changes
+  // the amplification below and the arrows' sizes; this renders again when one does.
+  const modelFailures = useSatelliteModelFailures();
+
   // Scene amplification: scale up environment to show correct proportions
   // relative to the satellite's exaggerated model at origin.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `modelFailures` is not read, but a failure changes what `getSatelliteModelConfig` answers.
   const sceneAmplification = useMemo(() => {
     if (!isSatCentered || centeredSatId == null) return 1;
     // Body entities (Moon, Sun, etc.) don't need satellite amplification
@@ -500,6 +505,7 @@ export function OrbitSceneContents({
     satelliteNames,
     centralBodyRadius,
     centredAttitudeRefused,
+    modelFailures,
   ]);
 
   // Effective scale radius: smaller when amplified, so positions appear larger

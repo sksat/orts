@@ -1,4 +1,6 @@
 import type { TimeRange } from "@sksat/uneri";
+import { encodeCenterKey, type FrameCenter } from "../referenceFrame.js";
+import { DEFAULT_MODEL_DISPLAY_SPAN, type SatelliteModelOverride } from "../satelliteModels.js";
 
 /**
  * Read the `timeRange` query parameter from the current URL.
@@ -37,6 +39,40 @@ export function writeViewParam(view: "orbit" | "attitude"): void {
 }
 
 /**
+ * Read the `center` query parameter: the orbit view's centre.
+ *
+ * Accepts the two centres the Center selector offers, `central_body` and
+ * `satellite:<id>`. Anything else, including an empty id, means the central
+ * body. Whether the satellite exists is not known here: satellites arrive from
+ * the source after load, so the caller applies the centre once it appears.
+ */
+export function readCenterParam(): FrameCenter {
+  const raw = new URLSearchParams(window.location.search).get("center");
+  const prefix = "satellite:";
+  if (raw?.startsWith(prefix) && raw.length > prefix.length) {
+    return { type: "satellite", id: raw.slice(prefix.length) };
+  }
+  return { type: "central_body" };
+}
+
+/**
+ * Write the orbit view's centre into the URL query string, so a link or a reload
+ * keeps it. The central body is the default and is written as no parameter.
+ * Uses `history.replaceState`, like the other view params.
+ */
+export function writeCenterParam(center: FrameCenter): void {
+  const params = new URLSearchParams(window.location.search);
+  if (center.type === "central_body") params.delete("center");
+  else params.set("center", encodeCenterKey(center));
+  const qs = params.toString();
+  history.replaceState(
+    null,
+    "",
+    qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+  );
+}
+
+/**
  * Write the `timeRange` value into the URL query string.
  * Uses `history.replaceState` so no browser history entry is created.
  * When `timeRange` is `null`, the parameter is removed.
@@ -51,4 +87,82 @@ export function writeTimeRangeParam(timeRange: TimeRange): void {
   const qs = params.toString();
   const url = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
   history.replaceState(null, "", url);
+}
+
+/** A positive finite number, or null for anything else. */
+function positiveNumber(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Read the satellite model given in the URL, which draws a model the registry
+ * does not hold (an asset kept outside this repository) for one satellite or all:
+ *
+ * - `satModel=<url>` — glTF / GLB to load; another origin works if it sends CORS
+ *   headers
+ * - `satModelFor=<satId>` — the satellite it draws (default: every satellite)
+ * - `satModelNativeSpan=<n>` — required: the model's largest extent in its own
+ *   units (e.g. millimetres), which every view sizes the model from
+ * - `satModelSpanKm=<km>` — the real spacecraft's largest extent, for the true
+ *   proportions of a satellite-centred view (default 10 m)
+ * - `satModelScale=<s>` — scene units (central-body radii) per model unit for
+ *   the exaggerated display (default: drawn {@link DEFAULT_MODEL_DISPLAY_SPAN}
+ *   radii across)
+ * - `satModelRotation=rx,ry,rz` — degrees, XYZ Euler order, from the model's
+ *   axes to the body axes (default 0,0,0)
+ *
+ * Returns null when `satModel` is absent. A value that cannot be used — a
+ * malformed number or rotation, or no native span — also returns null, with a
+ * warning: the satellite then keeps the
+ * visual it would have had, rather than a model drawn at a size or orientation
+ * nobody asked for.
+ */
+export function readSatModelParam(): SatelliteModelOverride | null {
+  const params = new URLSearchParams(window.location.search);
+  const modelUrl = params.get("satModel");
+  if (modelUrl == null || modelUrl === "") return null;
+  const reject = (why: string): null => {
+    console.warn(`[satModel] ignoring the model URL parameters: ${why}`);
+    return null;
+  };
+
+  const optional = (name: string): number | null | "invalid" => {
+    const raw = params.get(name);
+    if (raw == null) return null;
+    return positiveNumber(raw) ?? "invalid";
+  };
+  const nativeSpan = optional("satModelNativeSpan");
+  if (nativeSpan === "invalid") return reject("satModelNativeSpan must be a positive number");
+  const spanKm = optional("satModelSpanKm");
+  if (spanKm === "invalid") return reject("satModelSpanKm must be a positive number");
+  const scale = optional("satModelScale");
+  if (scale === "invalid") return reject("satModelScale must be a positive number");
+  // Required rather than measured from the loaded model: the scene's
+  // amplification and the attitude view's scale are needed before it loads.
+  if (nativeSpan == null) return reject("satModelNativeSpan is required to size the model");
+
+  let rotation: [number, number, number] = [0, 0, 0];
+  const rawRotation = params.get("satModelRotation");
+  if (rawRotation != null) {
+    const parts = rawRotation.split(",").map((p) => (p.trim() === "" ? Number.NaN : Number(p)));
+    if (parts.length !== 3 || !parts.every(Number.isFinite)) {
+      return reject("satModelRotation must be three numbers in degrees, rx,ry,rz");
+    }
+    const rad = parts.map((d) => (d * Math.PI) / 180);
+    rotation = [rad[0], rad[1], rad[2]];
+  }
+
+  const satId = params.get("satModelFor");
+  return {
+    satId: satId == null || satId === "" ? null : satId,
+    config: {
+      modelUrl,
+      scale: scale ?? DEFAULT_MODEL_DISPLAY_SPAN / nativeSpan,
+      rotation,
+      nativeSpanUnits: nativeSpan,
+      ...(spanKm != null ? { physicalSpanKm: spanKm } : {}),
+    },
+  };
 }
