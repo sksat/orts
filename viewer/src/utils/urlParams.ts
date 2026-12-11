@@ -130,6 +130,9 @@ export function writeFrameParam(frame: ReferenceFrame): void {
  * - `cameraFrom=sun` — from the scene centre toward the Sun
  * - `cameraFrom=sun:<elev>,<az>` — the same, raised by `<elev>` degrees toward
  *   the display frame's +Z and turned by `<az>` degrees about it
+ * - `cameraFrom=dir:<x>,<y>,<z>` — along that direction in the display frame
+ *   (in the orbit frame +X in-track, +Y cross-track, +Z radial), of any
+ *   non-zero length
  *
  * Returns null when absent. A value that cannot be used also returns null, with
  * a warning, and the camera starts where it would have.
@@ -138,18 +141,24 @@ export function readCameraFromParam(): CameraFrom | null {
   const raw = new URLSearchParams(window.location.search).get("cameraFrom");
   if (raw == null) return null;
   if (raw === "sun") return { direction: "sun" };
-  const prefix = "sun:";
-  if (raw.startsWith(prefix)) {
+  const numbers = (prefix: string): number[] | null => {
+    if (!raw.startsWith(prefix)) return null;
     const parts = raw
       .slice(prefix.length)
       .split(",")
       .map((p) => (p.trim() === "" ? Number.NaN : Number(p)));
-    if (parts.length === 2 && parts.every(Number.isFinite) && Math.abs(parts[0]) <= 90) {
-      return { direction: "sun", elevationDeg: parts[0], azimuthDeg: parts[1] };
-    }
+    return parts.every(Number.isFinite) ? parts : null;
+  };
+  const sun = numbers("sun:");
+  if (sun?.length === 2 && Math.abs(sun[0]) <= 90) {
+    return { direction: "sun", elevationDeg: sun[0], azimuthDeg: sun[1] };
+  }
+  const dir = numbers("dir:");
+  if (dir?.length === 3 && Math.hypot(dir[0], dir[1], dir[2]) > 0) {
+    return { direction: [dir[0], dir[1], dir[2]] };
   }
   console.warn(
-    `[cameraFrom] ignoring cameraFrom=${raw}: expected sun or sun:<elev>,<az> (degrees, |elev| <= 90)`,
+    `[cameraFrom] ignoring cameraFrom=${raw}: expected sun, sun:<elev>,<az> (degrees, |elev| <= 90) or dir:<x>,<y>,<z> (not all zero)`,
   );
   return null;
 }

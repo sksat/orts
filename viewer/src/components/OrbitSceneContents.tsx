@@ -619,15 +619,17 @@ export function OrbitSceneContents({
     sceneAmplification,
   });
 
-  // The camera's starting direction when `cameraFrom` asks for the Sun side. Held
-  // back until the Sun direction comes from an ephemeris and, around a satellite,
-  // until the satellite has a position: before then the display frame is not the
-  // one the view settles in, and a placement made in it would be kept. The key
-  // is the centre and the display frame's orientation, so the camera is placed
-  // again when either changes and not when the Sun direction drifts.
+  // The camera's starting direction when `cameraFrom` asks for one. Held back,
+  // around a satellite, until the satellite has a position, and for the Sun side
+  // until the Sun direction comes from an ephemeris: before then the display
+  // frame is not the one the view settles in, or the Sun is a guess, and a
+  // placement made then would be kept. The key is the centre and the display
+  // frame's orientation, so the camera is placed again when either changes and
+  // not when the Sun direction drifts.
   const hasOrigin = originPosition != null;
   const cameraAim = useMemo<CameraAim | null>(() => {
-    if (cameraFrom == null || !sunDirectionIsComputed) return null;
+    if (cameraFrom == null) return null;
+    if (cameraFrom.direction === "sun" && !sunDirectionIsComputed) return null;
     if (isSatCentered && !hasOrigin) return null;
     const direction = cameraDirectionFrom(
       [sunDirection.x, sunDirection.y, sunDirection.z],
