@@ -1871,7 +1871,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `DuckDBInitOptions` と `DuckDBBundleUrls` を追加。アプリが自分の bundler で
   解決した DuckDB-wasm の worker と wasm の URL を渡す (Vite での例は README)。
   `getJsDelivrBundles()` は、uneri が build に使った版の DuckDB-wasm の jsDelivr
-  CDN の URL を返す。([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
+  CDN の URL を返す。([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 - 堅牢な init: `initDuckDB` は linear backoff でリトライし、死んだ worker は
   `error` listener で即 fail (ハングしない)、terminal failure 後はキャッシュ
   された reject promise を破棄して次回呼び出しでリトライする。([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
@@ -1888,7 +1888,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `useTimeSeriesStoreWorker` の `duckDB`、`ChartDataWorkerClient` と
   `MultiChartDataWorkerClient` の `init` の options。URL が無いと fetch の前に
   失敗する。CDN から読み込み続けるには `{ bundles: getJsDelivrBundles() }` を
-  渡す。([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
+  渡す。([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 
 #### Fixed
 - chart data Worker が init 時の schema で derived 列を計算し続けるため、後から

@@ -2430,7 +2430,7 @@ section is subdivided by package.
 - `DuckDBInitOptions` and `DuckDBBundleUrls`: the DuckDB-wasm worker and wasm
   URLs the app passes in, resolved by its own bundler (the README shows Vite).
   `getJsDelivrBundles()` gives the jsDelivr CDN URLs for the DuckDB-wasm
-  version uneri is built against. ([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
+  version uneri is built against. ([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 - Resilient init: `initDuckDB` retries with linear backoff, fast-fails on a dead
   worker via an `error` listener instead of hanging, and drops the cached
   rejected promise after terminal failure so a later call retries. ([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
@@ -2447,7 +2447,7 @@ section is subdivided by package.
   the `duckDB` option of `useTimeSeriesStoreWorker`, and the `init` options of
   `ChartDataWorkerClient` and `MultiChartDataWorkerClient`. Missing bundles
   fail before any fetch. To keep loading from the CDN, pass
-  `{ bundles: getJsDelivrBundles() }`. ([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
+  `{ bundles: getJsDelivrBundles() }`. ([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 
 #### Fixed
 - The chart data Worker computed derived columns with the schema it was
