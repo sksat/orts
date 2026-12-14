@@ -51,6 +51,33 @@ describe("checkDuckDBInitOptions", () => {
   });
 });
 
+describe("checkDuckDBInitOptions with optional variants", () => {
+  // DuckDB may pick eh or coi over mvp on a capable browser, so an incomplete
+  // one would be fetched as `/undefined` instead of failing up front.
+  it.each([
+    [
+      "eh",
+      "mainModule",
+      { ...LOCAL_BUNDLES, eh: { mainWorker: "/assets/duckdb-browser-eh.worker.js" } },
+    ],
+    [
+      "coi",
+      "pthreadWorker",
+      {
+        ...LOCAL_BUNDLES,
+        coi: {
+          mainModule: "/assets/duckdb-coi.wasm",
+          mainWorker: "/assets/duckdb-browser-coi.worker.js",
+        },
+      },
+    ],
+  ])("rejects a %s bundle without its %s", (variant, field, bundles) => {
+    expect(() => checkDuckDBInitOptions({ bundles } as unknown as DuckDBInitOptions)).toThrow(
+      `DuckDB bundle "${variant}" is missing ${field}`,
+    );
+  });
+});
+
 describe("initDuckDB", () => {
   const RealWorker = globalThis.Worker;
   afterEach(() => {

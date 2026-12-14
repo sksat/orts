@@ -53,11 +53,25 @@ const MISSING_BUNDLES_MESSAGE =
  * a hand-built worker message can omit them despite the types. Pure.
  */
 export function checkDuckDBInitOptions(options: DuckDBInitOptions): DuckDBBundleUrls {
-  const mvp = options?.bundles?.mvp;
+  const bundles = options?.bundles;
+  const mvp = bundles?.mvp;
   if (!mvp?.mainModule || !mvp?.mainWorker) {
     throw new Error(MISSING_BUNDLES_MESSAGE);
   }
-  return options.bundles;
+  // `selectBundle` may pick eh or coi over mvp, so each one passed in must be
+  // complete too.
+  const optional: [string, Record<string, string | undefined> | undefined, string[]][] = [
+    ["eh", bundles.eh, ["mainModule", "mainWorker"]],
+    ["coi", bundles.coi, ["mainModule", "mainWorker", "pthreadWorker"]],
+  ];
+  for (const [variant, urls, fields] of optional) {
+    if (urls == null) continue;
+    const missing = fields.find((f) => !urls[f]);
+    if (missing) {
+      throw new Error(`[uneri] DuckDB bundle "${variant}" is missing ${missing}.`);
+    }
+  }
+  return bundles;
 }
 
 /**
