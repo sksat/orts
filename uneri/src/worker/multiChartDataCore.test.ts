@@ -1,6 +1,6 @@
 import type { AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeDuckDBConn } from "../testing/fakeDuckDB.js";
+import { FakeDuckDBConn, TEST_DUCKDB } from "../testing/fakeDuckDB.js";
 import { MultiChartDataCore, makeSatelliteTableName } from "./multiChartDataCore.js";
 import type { MultiWorkerToMainMessage, RowTuple, WorkerTableSchema } from "./protocol.js";
 
@@ -52,6 +52,7 @@ async function init(core: MultiChartDataCore, baseSchema = EARTH_SCHEMA) {
     metricNames: ["altitude"],
     tickInterval: 1_000_000,
     queryEveryN: 1,
+    duckDB: TEST_DUCKDB,
   });
   core.handle({ type: "multi-configure", timeRange: null, maxPoints: 2000 });
   await core.whenIdle();
@@ -72,6 +73,7 @@ async function initTwo(core: MultiChartDataCore) {
     metricNames: ["altitude"],
     tickInterval: 1_000_000,
     queryEveryN: 1,
+    duckDB: TEST_DUCKDB,
   });
   core.handle({ type: "multi-configure", timeRange: null, maxPoints: 2000 });
   await core.whenIdle();
@@ -134,6 +136,7 @@ describe("MultiChartDataCore", () => {
       metricNames: ["altitude"],
       tickInterval: 1_000_000,
       queryEveryN: 1,
+      duckDB: TEST_DUCKDB,
     });
     await flush();
     expect(conn.stalledCount).toBe(1);

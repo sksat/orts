@@ -12,7 +12,7 @@ export {
 } from "./components/TimeSeriesChart.js";
 // DB
 export type { DuckDBBundleUrls, DuckDBInitOptions } from "./db/duckdb.js";
-export { initDuckDB, resolveBundleSource } from "./db/duckdb.js";
+export { getJsDelivrBundles, initDuckDB } from "./db/duckdb.js";
 export { IngestBuffer } from "./db/IngestBuffer.js";
 export type { CompactOptions } from "./db/store.js";
 export {

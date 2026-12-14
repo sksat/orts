@@ -7,6 +7,7 @@ import {
   TimeSeriesChart,
   useTimeSeriesStoreWorker,
 } from "../../src/index.js";
+import { duckDB } from "../duckdbBundles.js";
 
 interface MixedPoint {
   t: number;
@@ -93,6 +94,7 @@ export function App() {
     tickInterval: 100,
     coldRefreshEveryN: 1,
     clientRef: workerClientRef,
+    duckDB,
   });
 
   // Expose debug data on window for Playwright tests
