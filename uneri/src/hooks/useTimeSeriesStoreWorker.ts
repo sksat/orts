@@ -178,6 +178,8 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
     });
 
     client.onError((message) => {
+      // TODO: surface init failures (e.g. unreachable DuckDB bundles) as an
+      // `error` return value; today `isLoading` stays true after one.
       console.warn("useTimeSeriesStoreWorker: Worker error:", message);
     });
 

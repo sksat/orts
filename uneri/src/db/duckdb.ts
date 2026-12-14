@@ -157,6 +157,8 @@ async function instantiateWithRetry(bundles: duckdb.DuckDBBundles): Promise<duck
  * caller's `options` win.
  */
 export function initDuckDB(options: DuckDBInitOptions): Promise<duckdb.AsyncDuckDB> {
+  // TODO: a later call with different bundles silently gets the first
+  // caller's instance; reject that as a configuration conflict instead.
   if (dbPromise) return dbPromise;
 
   let bundles: DuckDBBundleUrls;
