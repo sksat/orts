@@ -1,6 +1,6 @@
 import type { AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeDuckDBConn } from "../testing/fakeDuckDB.js";
+import { FakeDuckDBConn, TEST_DUCKDB } from "../testing/fakeDuckDB.js";
 import { ChartDataCore } from "./chartDataCore.js";
 import type { RowTuple, WorkerTableSchema, WorkerToMainMessage } from "./protocol.js";
 
@@ -38,7 +38,13 @@ function setup() {
 }
 
 async function init(core: ChartDataCore, schema = EARTH_SCHEMA, coldRefreshEveryN?: number) {
-  core.handle({ type: "init", schema, tickInterval: 1_000_000, coldRefreshEveryN });
+  core.handle({
+    type: "init",
+    schema,
+    tickInterval: 1_000_000,
+    coldRefreshEveryN,
+    duckDB: TEST_DUCKDB,
+  });
   core.handle({ type: "configure", timeRange: null, maxPoints: 2000 });
   await core.whenIdle();
 }
@@ -56,6 +62,20 @@ function chartRowCounts(posted: WorkerToMainMessage[]): number[] {
     )
     .map((m) => new Float64Array(m.buffers[0]).length);
 }
+
+describe("ChartDataCore init", () => {
+  // The bundle URLs cross the postMessage boundary inside the `init` message;
+  // the worker must start DuckDB from exactly those, since it has no default.
+  it("starts DuckDB from the bundles in the init message", async () => {
+    const conn = new FakeDuckDBConn();
+    const initDb = vi.fn(async () => ({
+      connect: async () => conn as unknown as AsyncDuckDBConnection,
+    }));
+    const core = new ChartDataCore({ post: () => {}, initDb });
+    await init(core);
+    expect(initDb).toHaveBeenCalledWith(TEST_DUCKDB);
+  });
+});
 
 describe("ChartDataCore schema updates", () => {
   beforeEach(() => {

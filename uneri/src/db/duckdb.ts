@@ -22,46 +22,42 @@ export interface DuckDBBundleUrls {
 }
 
 /**
- * How `initDuckDB` should source the DuckDB-wasm worker/wasm assets.
+ * Where `initDuckDB` loads the DuckDB-wasm worker and wasm from.
  *
- * The app (which owns a bundler) resolves the self-hosted asset URLs and
- * passes them in via `bundles`; uneri itself stays bundler-neutral and never
- * references `?url`/`new URL(..., import.meta.url)`. When `bundles` is omitted
- * the legacy jsDelivr CDN path is used so existing consumers keep working.
+ * Required: uneri has no default source, so it never reaches the network
+ * unless the app says so. The app resolves the URLs with its own bundler
+ * (for Vite, `?url` imports of `@duckdb/duckdb-wasm/dist/*`) and passes them
+ * in; to load from the jsDelivr CDN instead, pass `getJsDelivrBundles()`.
  */
 export interface DuckDBInitOptions {
-  /** Pre-resolved self-hosted bundle URLs. Omit to use the jsDelivr CDN. */
-  bundles?: DuckDBBundleUrls;
-  /**
-   * When `bundles` is set, permit a last-ditch jsDelivr CDN attempt if every
-   * local attempt fails. Defaults to `false`: an explicitly self-hosted setup
-   * should fail loudly rather than silently reaching the network, which is the
-   * whole point of going hermetic. Ignored when `bundles` is omitted.
-   */
-  fallbackToJsDelivr?: boolean;
+  bundles: DuckDBBundleUrls;
 }
 
 /**
- * Decide which bundle set to load and whether a jsDelivr fallback is allowed.
- * Pure (no I/O) so the policy is unit-testable without instantiating DuckDB.
- *
- * - Injected `bundles` are returned verbatim — jsDelivr is never consulted,
- *   and a fallback is only allowed when explicitly opted into.
- * - With no options, the jsDelivr CDN bundles are the primary source; there is
- *   no secondary fallback because we are already on the CDN (the retry loop in
- *   `initDuckDB` handles transient CDN hiccups).
+ * The jsDelivr CDN bundle URLs for the `@duckdb/duckdb-wasm` version uneri is
+ * built against. Loading from these needs internet access; pass them as
+ * `{ bundles: getJsDelivrBundles() }` only when that is intended.
  */
-export function resolveBundleSource(options?: DuckDBInitOptions): {
-  bundles: duckdb.DuckDBBundles;
-  allowJsDelivrFallback: boolean;
-} {
-  if (options?.bundles) {
-    return {
-      bundles: options.bundles as duckdb.DuckDBBundles,
-      allowJsDelivrFallback: options.fallbackToJsDelivr ?? false,
-    };
+export function getJsDelivrBundles(): DuckDBBundleUrls {
+  return duckdb.getJsDelivrBundles();
+}
+
+const MISSING_BUNDLES_MESSAGE =
+  "[uneri] DuckDB bundles are required: pass { bundles } with at least " +
+  "mvp.mainModule and mvp.mainWorker. uneri has no default CDN; pass " +
+  "getJsDelivrBundles() to load from jsDelivr on purpose.";
+
+/**
+ * Check that `options` names the bundle URLs to load, and return them.
+ * Throws before any fetch when they are missing, since a JavaScript caller or
+ * a hand-built worker message can omit them despite the types. Pure.
+ */
+export function checkDuckDBInitOptions(options: DuckDBInitOptions): DuckDBBundleUrls {
+  const mvp = options?.bundles?.mvp;
+  if (!mvp?.mainModule || !mvp?.mainWorker) {
+    throw new Error(MISSING_BUNDLES_MESSAGE);
   }
-  return { bundles: duckdb.getJsDelivrBundles(), allowJsDelivrFallback: false };
+  return options.bundles;
 }
 
 /**
@@ -154,30 +150,24 @@ async function instantiateWithRetry(bundles: duckdb.DuckDBBundles): Promise<duck
 }
 
 /**
- * Initialize DuckDB-wasm (singleton). When `options.bundles` is provided, the
- * worker/wasm are loaded from those (self-hosted) URLs; with no options it
- * falls back to the jsDelivr CDN (legacy behavior). Retries a few times so a
- * transient hiccup doesn't fail the whole session — historically a source of
- * viewer E2E flakiness (see #70/#65). Safe to call multiple times — returns the
- * same promise, so the first caller's `options` win.
+ * Initialize DuckDB-wasm (singleton) from the bundle URLs in `options`.
+ * Retries a few times so a transient load hiccup doesn't fail the whole
+ * session — historically a source of viewer E2E flakiness (see #70/#65).
+ * Safe to call multiple times — returns the same promise, so the first
+ * caller's `options` win.
  */
-export function initDuckDB(options?: DuckDBInitOptions): Promise<duckdb.AsyncDuckDB> {
+export function initDuckDB(options: DuckDBInitOptions): Promise<duckdb.AsyncDuckDB> {
   if (dbPromise) return dbPromise;
 
-  const { bundles, allowJsDelivrFallback } = resolveBundleSource(options);
+  let bundles: DuckDBBundleUrls;
+  try {
+    bundles = checkDuckDBInitOptions(options);
+  } catch (e) {
+    // Not cached: a later call with valid options should still succeed.
+    return Promise.reject(e);
+  }
 
-  dbPromise = (async () => {
-    try {
-      return await instantiateWithRetry(bundles);
-    } catch (e) {
-      // Only reachable when the caller injected local bundles AND opted into a
-      // CDN fallback; the default hermetic path rethrows here.
-      if (allowJsDelivrFallback) {
-        return await instantiateWithRetry(duckdb.getJsDelivrBundles());
-      }
-      throw e;
-    }
-  })();
+  dbPromise = instantiateWithRetry(bundles as duckdb.DuckDBBundles);
 
   // If every attempt failed, drop the cached rejected promise so a later call
   // (e.g. after the user reconnects) retries from scratch instead of replaying

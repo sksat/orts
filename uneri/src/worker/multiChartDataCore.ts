@@ -40,7 +40,7 @@ export interface MultiChartDataDatabase {
 
 export interface MultiChartDataCoreDeps {
   post(msg: MultiWorkerToMainMessage, transfer?: Transferable[]): void;
-  initDb(options?: DuckDBInitOptions): Promise<MultiChartDataDatabase>;
+  initDb(options: DuckDBInitOptions): Promise<MultiChartDataDatabase>;
 }
 
 /** A full-table replacement for one satellite, handed over by the main thread. */

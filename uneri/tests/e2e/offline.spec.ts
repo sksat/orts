@@ -67,19 +67,25 @@ test("main-thread path: useDuckDB connects and queries with the internet blocked
   const external = await blockInternet(page);
   await page.goto("http://localhost:5177");
 
-  await page.waitForFunction(
-    () => {
-      const debug = (window as any).__multiTableDebug;
-      return debug?.conn != null && debug.alphaCount > 0;
-    },
-    undefined,
-    { timeout: 45000 },
-  );
-  const alphaRows = await page.evaluate(async () => {
-    const result = await (window as any).__multiTableDebug.queryAlignment();
-    return result.alphaT.length as number;
-  });
-  expect(alphaRows).toBeGreaterThan(0);
+  // `queryAlignment` runs SQL on the main-thread DuckDB. It throws until the
+  // connection exists and the first rows are flushed into the tables, so poll
+  // until it returns rows.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const debug = (window as any).__multiTableDebug;
+          if (debug?.conn == null) return 0;
+          try {
+            const result = await debug.queryAlignment();
+            return result.alphaT.length as number;
+          } catch {
+            return 0;
+          }
+        }),
+      { timeout: 45000 },
+    )
+    .toBeGreaterThan(0);
 
   expect(external).toEqual([]);
 });
