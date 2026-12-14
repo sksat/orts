@@ -2427,11 +2427,10 @@ section is subdivided by package.
   so a schema change reaches the Worker after it was initialized. ([#341](https://github.com/sksat/orts/pull/341))
 - `withTransaction`, `insertRows`, `replaceRows` and `replacePoints` in the store:
   atomic writes that either land completely or not at all. ([#341](https://github.com/sksat/orts/pull/341))
-- `initDuckDB` can load the DuckDB-wasm worker / wasm from caller-injected,
-  self-hosted bundle URLs instead of the jsDelivr CDN. New `DuckDBInitOptions`
-  (`bundles?`, `fallbackToJsDelivr?`) and `DuckDBBundleUrls` types, plus a pure
-  `resolveBundleSource(options?)`. uneri stays bundler-neutral; the app resolves
-  and passes the URLs. ([#171](https://github.com/sksat/orts/pull/171))
+- `DuckDBInitOptions` and `DuckDBBundleUrls`: the DuckDB-wasm worker and wasm
+  URLs the app passes in, resolved by its own bundler (the README shows Vite).
+  `getJsDelivrBundles()` gives the jsDelivr CDN URLs for the DuckDB-wasm
+  version uneri is built against. ([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
 - Resilient init: `initDuckDB` retries with linear backoff, fast-fails on a dead
   worker via an `error` listener instead of hanging, and drops the cached
   rejected promise after terminal failure so a later call retries. ([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
@@ -2441,9 +2440,14 @@ section is subdivided by package.
   rows behind instead of keeping the batches that succeeded. It opens its own
   transaction, so two concurrent calls on one connection now fail (DuckDB has
   no nested transactions); calls must be sequential. ([#341](https://github.com/sksat/orts/pull/341))
-- Calling `initDuckDB()` with no options is unchanged — it still sources bundles
-  from the jsDelivr CDN — so existing consumers keep working; self-hosting is
-  opt-in via `options.bundles`. ([#171](https://github.com/sksat/orts/pull/171))
+- **Breaking:** DuckDB-wasm loads only from the bundle URLs the caller passes,
+  so uneri runs without internet access; it no longer loads from the jsDelivr
+  CDN when none are given. Every API that starts DuckDB requires them:
+  `initDuckDB(options)`, `useDuckDB(schema, options)` (new second argument),
+  the `duckDB` option of `useTimeSeriesStoreWorker`, and the `init` options of
+  `ChartDataWorkerClient` and `MultiChartDataWorkerClient`. Missing bundles
+  fail before any fetch. To keep loading from the CDN, pass
+  `{ bundles: getJsDelivrBundles() }`. ([#171](https://github.com/sksat/orts/pull/171), PR_LINK)
 
 #### Fixed
 - The chart data Worker computed derived columns with the schema it was
