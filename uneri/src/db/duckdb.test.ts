@@ -67,6 +67,34 @@ describe("initDuckDB", () => {
   });
 });
 
+describe("initDuckDB after a successful start", () => {
+  const RealWorker = globalThis.Worker;
+  afterEach(() => {
+    globalThis.Worker = RealWorker;
+    vi.useRealTimers();
+  });
+
+  // The shared instance must not let a later call skip the bundle check: a
+  // second worker `init` without `duckDB` would otherwise start silently.
+  it("still rejects missing bundles once an instance is cached", async () => {
+    vi.useFakeTimers();
+    // A worker that never answers keeps the first start pending, so the
+    // instance stays cached without a real DuckDB.
+    globalThis.Worker = class {
+      addEventListener() {}
+      removeEventListener() {}
+      postMessage() {}
+      terminate() {}
+    } as unknown as typeof Worker;
+    vi.resetModules();
+    const fresh = await import("./duckdb.js");
+    void fresh.initDuckDB({ bundles: LOCAL_BUNDLES });
+    await expect(fresh.initDuckDB(undefined as unknown as DuckDBInitOptions)).rejects.toThrow(
+      /DuckDB bundles are required/,
+    );
+  });
+});
+
 describe("getJsDelivrBundles", () => {
   // The CDN is reachable only by passing these explicitly, so a search for
   // `getJsDelivrBundles` finds every place that needs internet access.

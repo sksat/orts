@@ -157,10 +157,8 @@ async function instantiateWithRetry(bundles: duckdb.DuckDBBundles): Promise<duck
  * caller's `options` win.
  */
 export function initDuckDB(options: DuckDBInitOptions): Promise<duckdb.AsyncDuckDB> {
-  // TODO: a later call with different bundles silently gets the first
-  // caller's instance; reject that as a configuration conflict instead.
-  if (dbPromise) return dbPromise;
-
+  // Checked on every call, before the cached instance is returned, so a call
+  // without bundles fails even after another caller has started DuckDB.
   let bundles: DuckDBBundleUrls;
   try {
     bundles = checkDuckDBInitOptions(options);
@@ -168,6 +166,10 @@ export function initDuckDB(options: DuckDBInitOptions): Promise<duckdb.AsyncDuck
     // Not cached: a later call with valid options should still succeed.
     return Promise.reject(e);
   }
+
+  // TODO: a later call with different bundles silently gets the first
+  // caller's instance; reject that as a configuration conflict instead.
+  if (dbPromise) return dbPromise;
 
   dbPromise = instantiateWithRetry(bundles as duckdb.DuckDBBundles);
 
