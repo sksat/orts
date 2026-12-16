@@ -2321,6 +2321,14 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- The viewer dials a server whose simulation info it refuses (a central body
+  whose `mu` or radius it cannot use) once, instead of redialling it in a loop.
+  It closed the socket over the refused `info`, and auto-connect took the close
+  for a dropped connection: the same server sent the same `info`, so each
+  redial was refused again and cleared the received data. Against a mock
+  server that refuses every `info`, the viewer dialled 82 times in 2 s. A
+  connection lost after it opened still gets its one redial.
+  ([#627](https://github.com/sksat/orts/pull/627))
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept
   sending, so a paused thumb drifted left, and at a replay speed below the

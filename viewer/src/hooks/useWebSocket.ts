@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "../chartMetrics.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { AttitudePayload } from "../protocol/generated/AttitudePayload.js";
@@ -10,6 +10,7 @@ import type { SatelliteInfo as WireSatelliteInfo } from "../protocol/generated/S
 import type { WsMessage } from "../protocol/generated/WsMessage.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { describeCentralBodyError, resolveCentralBody } from "../sources/centralBody.js";
+import { nextWsConnection, type WsConnection } from "./wsConnection.js";
 
 /** Per-satellite info from the server, normalized for app use. */
 export interface SatelliteInfo {
@@ -287,6 +288,8 @@ export interface UseWebSocketReturn {
   disconnect: () => void;
   /** Whether a WebSocket connection is currently open. */
   isConnected: boolean;
+  /** The connection's state, including why a closed socket closed. */
+  connection: WsConnection;
   /** Send a client→server message (typed against the generated wire contract). */
   send: (msg: ClientMessage) => void;
 }
@@ -300,7 +303,7 @@ export interface UseWebSocketReturn {
  * The connection is automatically cleaned up when the component unmounts.
  */
 export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
-  const [isConnected, setIsConnected] = useState(false);
+  const [connection, dispatchConnection] = useReducer(nextWsConnection, { status: "idle" });
   const wsRef = useRef<WebSocket | null>(null);
 
   // Keep callbacks in refs so we don't need to reconnect when they change.
@@ -335,7 +338,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       wsRef.current.close();
       wsRef.current = null;
     }
-    setIsConnected(false);
+    dispatchConnection({ type: "disconnect" });
   }, []);
 
   const connect = useCallback(() => {
@@ -345,14 +348,23 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       wsRef.current = null;
     }
 
-    const ws = new WebSocket(urlRef.current);
+    const url = urlRef.current;
+    dispatchConnection({ type: "connect", url });
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      // A malformed URL throws here instead of closing a socket.
+      dispatchConnection({ type: "close" });
+      return;
+    }
     wsRef.current = ws;
 
     ws.addEventListener("open", () => {
       // Only set connected if this is still the active WebSocket.
       // If connect() was called again, wsRef.current points to the new one.
       if (wsRef.current === ws) {
-        setIsConnected(true);
+        dispatchConnection({ type: "open" });
       }
     });
 
@@ -361,7 +373,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       // A stale close handler from a previous connection must not
       // corrupt the new connection's state.
       if (wsRef.current === ws) {
-        setIsConnected(false);
+        dispatchConnection({ type: "close" });
         wsRef.current = null;
       }
     });
@@ -376,7 +388,12 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
         const msg = JSON.parse(event.data as string) as ServerMessage;
         if (dispatchServerMessage(msg, callbacksRef.current) === "reject") {
           // The error is already reported. Closing stops the states that would
-          // otherwise follow it, and the close handler resets the rest.
+          // otherwise follow it. The socket stops being the active one first,
+          // so its close is not taken for a lost connection.
+          if (wsRef.current === ws) {
+            dispatchConnection({ type: "reject" });
+            wsRef.current = null;
+          }
           ws.close();
         }
       } catch {
@@ -401,5 +418,6 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
     };
   }, []);
 
-  return { connect, disconnect, isConnected, send };
+  const isConnected = connection.status === "open";
+  return { connect, disconnect, isConnected, connection, send };
 }
