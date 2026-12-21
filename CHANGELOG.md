@@ -2146,6 +2146,7 @@ section is subdivided by package.
   from 0.58% to 0.0013% against pymsis over the 1152-point grid, and from
   0.31% to 0.0068% against Orekit over 216 points. `species_densities` now
   checks anomalous oxygen.
+  ([#640](https://github.com/sksat/orts/pull/640))
 - The NRLMSISE-00 fixture covers the 72.5 km split. The lower band stopped at
   72.4 km and the thermosphere grid starts at 100 km, so the altitude where the
   two formulations meet — and the 72.5-100 km stretch above it, where the
