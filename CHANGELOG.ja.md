@@ -1627,6 +1627,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `ap_array` は死んだ入力だった。([#361](https://github.com/sksat/orts/pull/361))
 
 #### Fixed
+- NRLMSISE-00 の anomalous oxygen が 550 km 未満で補正係数を落としていた。`gts7` は
+  zmho = 550 km 未満で exp{-(zsht/zsho)[exp(-(z - zmho)/zsht) - 1]} を掛けていなかった。
+  NRL の Fortran、NRLMSISE-00 C package、Orekit はすべての高度でこの係数を掛ける。
+  anomalous oxygen は参照値の 400 km で 6.5 倍、500 km で 1.3 倍、300 km で 2490 倍だった。
+  最大全質量密度誤差は pymsis の 1152 点 grid で 0.58% → 0.0013%、Orekit の 216 点で
+  0.31% → 0.0068%。`species_densities` が anomalous oxygen も検証するようになった。
 - NRLMSISE-00 の fixture が 72.5 km の分岐点を覆うようになった。下層は 72.4 km で
   止まり熱圏 grid は 100 km から始まるため、2 つの定式化が接する高度と、その上の
   72.5〜100 km (温度 spline を 72.5 km での `gts7` 評価に接続する帯) には突き合わせる
