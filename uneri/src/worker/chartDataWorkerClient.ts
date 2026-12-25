@@ -40,14 +40,14 @@ export class ChartDataWorkerClient {
     };
   }
 
-  /** Initialize the Worker with a table schema and optional tick parameters. */
+  /** Initialize the Worker with a table schema, DuckDB bundles, and tick parameters. */
   init(
     schema: WorkerTableSchema,
-    opts?: {
+    opts: {
       tickInterval?: number;
       coldRefreshEveryN?: number;
       hotRowBudget?: number;
-      duckDB?: DuckDBInitOptions;
+      duckDB: DuckDBInitOptions;
     },
   ): void {
     this.send({ type: "init", schema, ...opts });

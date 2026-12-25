@@ -44,7 +44,7 @@ export interface ChartDataCoreDeps {
   /** Send a message to the main thread (Worker `postMessage`). */
   post(msg: WorkerToMainMessage, transfer?: Transferable[]): void;
   /** Open the database. Called once per `init`. */
-  initDb(options?: DuckDBInitOptions): Promise<ChartDataDatabase>;
+  initDb(options: DuckDBInitOptions): Promise<ChartDataDatabase>;
 }
 
 /** A full-table replacement handed over by the main thread. */
