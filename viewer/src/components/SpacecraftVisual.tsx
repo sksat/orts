@@ -1,7 +1,11 @@
-import { Suspense, useEffect } from "react";
+import { Component, type ReactNode, Suspense, useEffect } from "react";
 import { recordSpacecraftVisual } from "../debug/spacecraftVisual.js";
 import type { Quat } from "../displayFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import {
+  getSatelliteModelConfig,
+  reportSatelliteModelFailure,
+  useSatelliteModelFailures,
+} from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import { DEFAULT_SPHERE_RADIUS } from "../spacecraftScale.js";
 import { BodyAxes } from "./BodyAxes.js";
@@ -25,6 +29,31 @@ export function SphereMarker({
       <meshBasicMaterial color={color} />
     </mesh>
   );
+}
+
+interface ModelLoadBoundaryProps {
+  modelUrl: string;
+  children: ReactNode;
+}
+
+/**
+ * Catches a model that cannot be loaded and reports it, after which the lookup
+ * answers "no model" and the marker stands in.
+ */
+class ModelLoadBoundary extends Component<ModelLoadBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    reportSatelliteModelFailure(this.props.modelUrl, error);
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 interface SpacecraftVisualProps {
@@ -102,6 +131,8 @@ export function SpacecraftVisual({
   visualSpan,
   attitudeRefused = false,
 }: SpacecraftVisualProps) {
+  // Renders again when a model fails, so the marker takes its place.
+  useSatelliteModelFailures();
   const modelConfig = !attitudeRefused && satId ? getSatelliteModelConfig(satId, satName) : null;
   // (dev/E2E only) Which of the two visuals this component selected.
   useEffect(() => {
@@ -129,14 +160,18 @@ export function SpacecraftVisual({
   if (modelConfig) {
     return (
       <>
-        <Suspense fallback={<SphereMarker position={position} color={color} radius={markerSize} />}>
-          <SatelliteModel
-            position={position}
-            config={modelConfig}
-            scale={modelScale}
-            quaternion={quaternion}
-          />
-        </Suspense>
+        <ModelLoadBoundary modelUrl={modelConfig.modelUrl}>
+          <Suspense
+            fallback={<SphereMarker position={position} color={color} radius={markerSize} />}
+          >
+            <SatelliteModel
+              position={position}
+              config={modelConfig}
+              scale={modelScale}
+              quaternion={quaternion}
+            />
+          </Suspense>
+        </ModelLoadBoundary>
         {bodyAxes}
       </>
     );

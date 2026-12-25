@@ -19,6 +19,7 @@ import type { OrbitControlsProps } from "@react-three/drei";
 import type { CSSProperties } from "react";
 import type { WebGLRendererParameters } from "three";
 import type { BodyDefinitions } from "../bodies.js";
+import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
@@ -281,6 +282,20 @@ export type ControlsProp = boolean | Partial<OrbitControlsProps>;
 export interface OrbitSceneProps extends OrbitSceneDataProps {
   /** Default orbit camera/controls. `true` (default) | `false` | an OrbitControls config. */
   controls?: ControlsProp;
+  /**
+   * Where the camera starts: from the scene centre toward the Sun
+   * (`{ direction: "sun" }`), or along a direction in the display frame
+   * (`{ direction: [x, y, z] }`; in the orbit frame +X in-track, +Y cross-track,
+   * +Z radial), optionally offset by `elevationDeg` / `azimuthDeg`. Placed each
+   * time the centre or the frame's orientation changes, and left to the reader's
+   * controls in between. Waits until the centred satellite has a position, and
+   * for the Sun until its direction is known (an epoch, and a central body arika
+   * can place). In the orbit frame the Sun goes round once per orbit, so a Sun
+   * placement stays on the Sun side only in an inertial frame. Omitted keeps the
+   * default placement. Needs the default camera package (`controls` not
+   * `false`).
+   */
+  cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
 }
@@ -316,6 +331,8 @@ export interface OrbitViewerProps extends OrbitSceneDataProps {
   };
   /** See {@link OrbitSceneProps.controls}. */
   controls?: ControlsProp;
+  /** See {@link OrbitSceneProps.cameraFrom}. */
+  cameraFrom?: CameraFrom;
   /** See {@link OrbitSceneProps.axes}. */
   axes?: boolean;
 }

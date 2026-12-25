@@ -9,6 +9,7 @@ import {
   entityPathToBodyId,
   getBodyRadius,
 } from "../bodies.js";
+import { type CameraFrom, cameraDirectionFrom } from "../cameraFrom.js";
 import { type DirectionVectorOptions, resolveDirectionVectors } from "../directionVectors.js";
 import { displayPosition, displayRotation, resolveDisplayFrame } from "../displayFrame.js";
 import {
@@ -19,8 +20,13 @@ import {
 import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
 import type { OrbitPoint } from "../orbit.js";
-import { DEFAULT_FRAME, isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import {
+  DEFAULT_FRAME,
+  encodeCenterKey,
+  isLegacyEcef,
+  type ReferenceFrame,
+} from "../referenceFrame.js";
+import { getSatelliteModelConfig, useSatelliteModelFailures } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import { computeCameraUp, computeLvlhAxes, type LvlhAxes, SCENE_UP } from "../sceneFrame.js";
 import {
@@ -202,16 +208,30 @@ function CameraConfigurator({ profile }: { profile: DisplayScaleProfile }) {
 }
 
 /**
+ * A direction the camera is placed along when a frame is entered, in place of
+ * the profile's default. `key` names the frame it was resolved in: the camera is
+ * placed again when the key changes, and not when only `direction` does.
+ */
+interface CameraAim {
+  key: string;
+  direction: [number, number, number];
+}
+
+/**
  * Snaps camera position when transitioning between display scale profiles.
- * Uses the profile's default direction if specified, otherwise keeps current direction.
+ * Uses the aim if one is given, else the profile's default direction if
+ * specified, otherwise keeps current direction. An aim also snaps when it first
+ * arrives and whenever its key changes.
  * Runs at useFrame priority -2 (before CameraLvlhTracker at -1).
  */
 function CameraDistanceTransition({
   profile,
   overrideDistance,
+  aim,
 }: {
   profile: DisplayScaleProfile;
   overrideDistance?: number;
+  aim?: CameraAim | null;
 }) {
   const { camera } = useThree();
   // Empty sentinel so the first frame also snaps to the active profile's default
@@ -221,13 +241,24 @@ function CameraDistanceTransition({
   // profile's framing. (Body-centred uses defaultCameraDirection=null, so the
   // initial snap only normalises distance and leaves the app's view unchanged.)
   const prevKeyRef = useRef("");
+  // The key of the aim last placed along, so an aim snaps once per frame entered
+  // rather than every time the Sun direction it follows is recomputed. Cleared
+  // while there is no aim, so an aim that returns (a source that lost its epoch
+  // or the centre's position and got it back) places the camera again.
+  const prevAimKeyRef = useRef<string | null>(null);
 
   useFrame(() => {
     const key = `${profile.name}:${overrideDistance ?? ""}`;
-    if (key !== prevKeyRef.current) {
+    const aimKey = aim?.key ?? null;
+    if (aimKey == null) prevAimKeyRef.current = null;
+    if (key !== prevKeyRef.current || (aim != null && aimKey !== prevAimKeyRef.current)) {
       prevKeyRef.current = key;
+      prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
-      if (profile.defaultCameraDirection) {
+      if (aim) {
+        const [dx, dy, dz] = aim.direction;
+        camera.position.set(dx * d, dy * d, dz * d);
+      } else if (profile.defaultCameraDirection) {
         const [dx, dy, dz] = profile.defaultCameraDirection;
         camera.position.set(dx * d, dy * d, dz * d);
       } else {
@@ -387,6 +418,8 @@ export interface OrbitSceneContentsProps {
    * caller is responsible for camera placement, near/far, and `camera.up`.
    */
   controls?: boolean | Partial<OrbitControlsProps>;
+  /** Where the camera starts; see `OrbitSceneProps.cameraFrom`. Omitted keeps the profile's default. */
+  cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
   /**
@@ -439,6 +472,7 @@ export function OrbitSceneContents({
   textureRevision,
   textureBaseUrl,
   controls = true,
+  cameraFrom,
   axes = true,
   directionVectors,
 }: OrbitSceneContentsProps) {
@@ -484,8 +518,13 @@ export function OrbitSceneContents({
         })()
       : false;
 
+  // A model that fails to load is looked up as absent from then on, which changes
+  // the amplification below and the arrows' sizes; this renders again when one does.
+  const modelFailures = useSatelliteModelFailures();
+
   // Scene amplification: scale up environment to show correct proportions
   // relative to the satellite's exaggerated model at origin.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `modelFailures` is not read, but a failure changes what `getSatelliteModelConfig` answers.
   const sceneAmplification = useMemo(() => {
     if (!isSatCentered || centeredSatId == null) return 1;
     // Body entities (Moon, Sun, etc.) don't need satellite amplification
@@ -505,6 +544,7 @@ export function OrbitSceneContents({
     satelliteNames,
     centralBodyRadius,
     centredAttitudeRefused,
+    modelFailures,
   ]);
 
   // Effective scale radius: smaller when amplified, so positions appear larger
@@ -579,6 +619,37 @@ export function OrbitSceneContents({
     sceneAmplification,
   });
 
+  // The camera's starting direction when `cameraFrom` asks for one. Held back,
+  // around a satellite, until the satellite has a position, and for the Sun side
+  // until the Sun direction comes from an ephemeris: before then the display
+  // frame is not the one the view settles in, or the Sun is a guess, and a
+  // placement made then would be kept. The key is the centre and the display
+  // frame's orientation, so the camera is placed again when either changes and
+  // not when the Sun direction drifts.
+  const hasOrigin = originPosition != null;
+  const cameraAim = useMemo<CameraAim | null>(() => {
+    if (cameraFrom == null) return null;
+    if (cameraFrom.direction === "sun" && !sunDirectionIsComputed) return null;
+    if (isSatCentered && !hasOrigin) return null;
+    const direction = cameraDirectionFrom(
+      [sunDirection.x, sunDirection.y, sunDirection.z],
+      cameraFrom,
+    );
+    if (direction == null) return null;
+    return {
+      key: `${encodeCenterKey(referenceFrame.center)}:${sceneDisplayFrame.kind}`,
+      direction,
+    };
+  }, [
+    cameraFrom,
+    sunDirectionIsComputed,
+    isSatCentered,
+    hasOrigin,
+    sunDirection,
+    referenceFrame.center,
+    sceneDisplayFrame.kind,
+  ]);
+
   // Earth rotation angle for the mesh: ERA in ECI, 0 in ECEF (Earth is static)
   const earthRotation = isEcef ? 0 : era;
 
@@ -650,6 +721,7 @@ export function OrbitSceneContents({
           <CameraDistanceTransition
             profile={displayProfile}
             overrideDistance={cameraDistanceOverride}
+            aim={cameraAim}
           />
           <OrbitControls
             enableDamping

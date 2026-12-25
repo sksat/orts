@@ -33,6 +33,11 @@
           "target": "@components/orbit-viewer/bodies.ts"
         },
         {
+          "path": "src/cameraFrom.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/cameraFrom.ts"
+        },
+        {
           "path": "src/cameraProps.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/cameraProps.ts"

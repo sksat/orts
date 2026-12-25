@@ -48,3 +48,33 @@ export function frameCenterEquals(a: FrameCenter, b: FrameCenter): boolean {
   }
   return true;
 }
+
+/**
+ * Encode a FrameCenter as a string key: `satellite:<id>` for a satellite, the
+ * centre's type otherwise. The Center `<select>` and the `center` URL parameter
+ * both use this spelling.
+ */
+export function encodeCenterKey(center: FrameCenter): string {
+  if (center.type === "satellite") return `satellite:${center.id}`;
+  return center.type;
+}
+
+/**
+ * The frame that results from moving `current` to a new centre.
+ *
+ * A satellite centre reached from a body centre starts in the orbit frame (LVLH,
+ * the classic "body below" view). Body-fixed has no meaning around a satellite
+ * and local-orbital none around a body, so each falls back when the centre kind
+ * changes; any other orientation carries over.
+ */
+export function frameWithCenter(current: ReferenceFrame, center: FrameCenter): ReferenceFrame {
+  let orientation: FrameOrientation = current.orientation;
+  if (center.type === "satellite") {
+    if (orientation === "body_fixed" || current.center.type !== "satellite") {
+      orientation = "local_orbital";
+    }
+  } else if (orientation === "local_orbital") {
+    orientation = "inertial";
+  }
+  return { center, orientation };
+}
