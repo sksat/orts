@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ORBIT_DERIVED_STRIDE } from "./rrdOrbitDerived.js";
+import { ORBIT_DERIVED_STRIDE } from "./orbitDerived.js";
 import type { RrdWorkerMessage } from "./rrdParseLogic.js";
 import type { SourceEvent, SourceId } from "./types.js";
 

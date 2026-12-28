@@ -1,7 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CSVFileAdapter } from "./CSVFileAdapter.js";
 import type { CSVWorkerMessage } from "./csvParseLogic.js";
+import { ORBIT_DERIVED_STRIDE } from "./orbitDerived.js";
 import type { SourceEvent, SourceId } from "./types.js";
+
+/// Records what the derived batch was asked to compute against.
+const derivedCalls: { mu: number; bodyRadius: number }[] = [];
+
+/// Lets a test hold `initArika()` pending, or fail it.
+const pendingInits: (() => void)[] = [];
+let holdInit = false;
+let failBatch = false;
+
+vi.mock("../wasm/arikaInit.js", () => ({
+  initArika: () =>
+    holdInit ? new Promise<void>((resolve) => pendingInits.push(resolve)) : Promise.resolve(),
+  // The value at each position of the batch's output is its index in it, so a
+  // field reading the wrong one shows.
+  orbit_derived_batch: (states: Float64Array, mu: number, bodyRadius: number) => {
+    if (failBatch) throw new Error("wasm not initialised");
+    derivedCalls.push({ mu, bodyRadius });
+    return Float64Array.from({ length: (states.length / 6) * ORBIT_DERIVED_STRIDE }, (_, i) => i);
+  },
+}));
+
+const { CSVFileAdapter } = await import("./CSVFileAdapter.js");
 
 // Mock Worker
 class MockWorker {
@@ -50,6 +72,10 @@ class MockFileReader {
 }
 
 beforeEach(() => {
+  derivedCalls.length = 0;
+  pendingInits.length = 0;
+  holdInit = false;
+  failBatch = false;
   MockWorker.instances = [];
   MockFileReader.instances = [];
   vi.stubGlobal("Worker", function MockWorkerConstructor() {
@@ -62,6 +88,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/// The worker is started from a promise chain, so it exists a microtask later.
+async function latestWorker(): Promise<MockWorker> {
+  await Promise.resolve();
+  await Promise.resolve();
+  const worker = MockWorker.instances.at(-1);
+  expect(worker).toBeDefined();
+  return worker as MockWorker;
+}
+
 function collectEvents(sourceId: SourceId) {
   const events: SourceEvent[] = [];
   const handler = (id: SourceId, e: SourceEvent) => {
@@ -72,14 +107,13 @@ function collectEvents(sourceId: SourceId) {
 }
 
 describe("CSVFileAdapter", () => {
-  it("defers info event until complete (dt needs the full file)", () => {
+  it("defers info event until complete (dt needs the full file)", async () => {
     const { events, handler } = collectEvents("csv-0");
     const file = new File(["0,7000,0,0,0,7.5,0"], "test.csv");
     const adapter = new CSVFileAdapter("csv-0", file, handler);
     adapter.start();
 
-    expect(MockWorker.instances).toHaveLength(1);
-    const worker = MockWorker.instances[0];
+    const worker = await latestWorker();
 
     // Metadata alone should NOT emit info yet
     worker.simulateMessage({
@@ -138,8 +172,7 @@ describe("CSVFileAdapter", () => {
     const adapter = new CSVFileAdapter("csv-0", file, handler);
     adapter.start();
 
-    expect(MockWorker.instances).toHaveLength(1);
-    const worker = MockWorker.instances[0];
+    const worker = await latestWorker();
 
     const point = {
       t: 0,
@@ -162,6 +195,17 @@ describe("CSVFileAdapter", () => {
       accel_third_body_moon: 0,
     };
 
+    worker.simulateMessage({
+      type: "metadata",
+      metadata: {
+        epochJd: null,
+        mu: null,
+        centralBody: null,
+        centralBodyRadius: null,
+        satelliteName: null,
+        satellites: null,
+      },
+    });
     worker.simulateMessage({ type: "chunk", points: [point] });
     expect(events).toHaveLength(1);
     expect(events[0].kind).toBe("history-chunk");
@@ -177,8 +221,7 @@ describe("CSVFileAdapter", () => {
     const adapter = new CSVFileAdapter("csv-0", file, handler);
     adapter.start();
 
-    expect(MockWorker.instances).toHaveLength(1);
-    const worker = MockWorker.instances[0];
+    const worker = await latestWorker();
 
     worker.simulateMessage({ type: "complete", totalPoints: 100 });
     expect(events.some((e) => e.kind === "history-chunk" && e.done === true)).toBe(true);
@@ -191,9 +234,81 @@ describe("CSVFileAdapter", () => {
     const adapter = new CSVFileAdapter("csv-0", file, handler);
     adapter.start();
 
-    expect(MockWorker.instances).toHaveLength(1);
+    const worker = await latestWorker();
     adapter.stop();
-    expect(MockWorker.instances[0].terminated).toBe(true);
+    expect(worker.terminated).toBe(true);
+  });
+
+  describe("chart scalars", () => {
+    const row = {
+      t: 0,
+      x: 7000,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 7.5,
+      vz: 0,
+      a: 6920,
+      e: 0.01,
+      inc: 0.1,
+      raan: 0.2,
+      omega: 0.3,
+      nu: 0.4,
+    };
+    const metadata = {
+      epochJd: null,
+      mu: 42_000,
+      centralBody: null,
+      centralBodyRadius: 1234,
+      satelliteName: null,
+      satellites: null,
+    };
+
+    async function pointsOf(rows: (typeof row)[]) {
+      const { events, handler } = collectEvents("csv-0");
+      new CSVFileAdapter("csv-0", new File(["data"], "test.csv"), handler).start();
+      const worker = await latestWorker();
+      worker.simulateMessage({ type: "metadata", metadata });
+      worker.simulateMessage({ type: "chunk", points: rows });
+      const chunk = events.find((e) => e.kind === "history-chunk");
+      return chunk?.kind === "history-chunk" ? chunk.points : [];
+    }
+
+    it("derives them against the file's central body, and keeps its elements", async () => {
+      const points = await pointsOf([row, { ...row, t: 10 }]);
+
+      expect(derivedCalls).toEqual([{ mu: 42_000, bodyRadius: 1234 }]);
+      expect(points[0]).toMatchObject({
+        ...row,
+        altitude: 6,
+        specific_energy: 7,
+        angular_momentum: 8,
+        velocity_mag: 9,
+      });
+      expect(points[1]).toMatchObject({ t: 10, a: 6920, altitude: 16, velocity_mag: 19 });
+    });
+
+    it("leaves a gap, and keeps the states, where the batch cannot run", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      failBatch = true;
+      const [p] = await pointsOf([row]);
+
+      expect(p).toMatchObject(row);
+      expect(p.altitude).toBeNaN();
+      expect(p.velocity_mag).toBeNaN();
+    });
+  });
+
+  it("starts one worker when restarted while the wasm is loading", async () => {
+    holdInit = true;
+    const { handler } = collectEvents("csv-0");
+    const adapter = new CSVFileAdapter("csv-0", new File(["data"], "test.csv"), handler);
+    adapter.start();
+    adapter.start();
+    for (const resolve of pendingInits) resolve();
+    await latestWorker();
+
+    expect(MockWorker.instances).toHaveLength(1);
   });
 
   // dt estimation must compare timestamps of the SAME entity. Multi-sat CSVs
@@ -233,12 +348,12 @@ describe("CSVFileAdapter", () => {
       };
     }
 
-    function startAdapter() {
+    async function startAdapter() {
       const { events, handler } = collectEvents("csv-0");
       const file = new File(["data"], "multi.csv");
       const adapter = new CSVFileAdapter("csv-0", file, handler);
       adapter.start();
-      const worker = MockWorker.instances[0];
+      const worker = await latestWorker();
       worker.simulateMessage({ type: "metadata", metadata });
       return { events, worker };
     }
@@ -249,8 +364,8 @@ describe("CSVFileAdapter", () => {
       return info?.kind === "info" ? info.info.dt : undefined;
     }
 
-    it("does not latch dt=0 on equal-timestamp interleaved rows", () => {
-      const { events, worker } = startAdapter();
+    it("does not latch dt=0 on equal-timestamp interleaved rows", async () => {
+      const { events, worker } = await startAdapter();
       // sat1@0, sat2@0 (same t, different entities), then sat1@5
       worker.simulateMessage({
         type: "chunk",
@@ -259,8 +374,8 @@ describe("CSVFileAdapter", () => {
       expect(completeAndGetDt(worker, events)).toBe(5);
     });
 
-    it("persists last-seen timestamps across chunk boundaries", () => {
-      const { events, worker } = startAdapter();
+    it("persists last-seen timestamps across chunk boundaries", async () => {
+      const { events, worker } = await startAdapter();
       // First chunk has one point per entity — no same-entity pair yet.
       worker.simulateMessage({
         type: "chunk",
@@ -275,8 +390,8 @@ describe("CSVFileAdapter", () => {
       expect(completeAndGetDt(worker, events)).toBe(7);
     });
 
-    it("estimates dt from consecutive same-entity points in one chunk", () => {
-      const { events, worker } = startAdapter();
+    it("estimates dt from consecutive same-entity points in one chunk", async () => {
+      const { events, worker } = await startAdapter();
       worker.simulateMessage({
         type: "chunk",
         points: [

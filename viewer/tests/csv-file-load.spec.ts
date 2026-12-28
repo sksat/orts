@@ -98,6 +98,33 @@ test("CSV file load populates trail and charts", async ({ page }) => {
   expect(bufferCheck.bufferCount).toBe(1); // single satellite
   expect(bufferCheck.latestT).toBe(EXPECTED_DURATION); // last point t = 490
 
+  // The chart scalars are not CSV columns, so the viewer derives them. The rows
+  // are a circle of 6778 km flown at 7.669 km/s, which makes each a constant.
+  const scalars = await page.waitForFunction(() => {
+    const data = (window as unknown as Record<string, unknown>).__debug_chart_data as Record<
+      string,
+      Float64Array
+    > | null;
+    if (!data?.altitude?.length) return null;
+    return Object.fromEntries(
+      ["altitude", "energy", "angular_momentum", "velocity"].map((metric) => [
+        metric,
+        [Math.min(...data[metric]), Math.max(...data[metric])],
+      ]),
+    );
+  });
+  const expected = {
+    altitude: 6778 - 6378.137,
+    energy: 7.669 ** 2 / 2 - 398600.4418 / 6778,
+    angular_momentum: 6778 * 7.669,
+    velocity: 7.669,
+  };
+  const measured = (await scalars.jsonValue()) as Record<string, number[]>;
+  for (const [metric, value] of Object.entries(expected)) {
+    expect(measured[metric][0], `lowest ${metric}`).toBeCloseTo(value, 6);
+    expect(measured[metric][1], `highest ${metric}`).toBeCloseTo(value, 6);
+  }
+
   // Verify no React/runtime errors during loading
   const criticalErrors = consoleErrors.filter(
     (e) => e.includes("Maximum update depth") || e.includes("Uncaught") || e.includes("unhandled"),

@@ -9,10 +9,12 @@
  */
 
 import type { CSVMetadata } from "../orbit.js";
+import { initArika } from "../wasm/arikaInit.js";
 import type { BodyCatalog } from "./bodyCatalog.js";
 import { type CentralBody, describeCentralBodyError, resolveCentralBody } from "./centralBody.js";
 import type { CSVWorkerMessage } from "./csvParseLogic.js";
 import { csvMetadataToSimInfo } from "./normalizeMetadata.js";
+import { withChartScalars } from "./orbitDerived.js";
 import type { SourceAdapter, SourceEventHandler, SourceId } from "./types.js";
 
 export class CSVFileAdapter implements SourceAdapter {
@@ -23,6 +25,11 @@ export class CSVFileAdapter implements SourceAdapter {
   private onEvent: SourceEventHandler;
   private file: File;
   private stopped = false;
+  /**
+   * Which load is current. `stopped` cannot stand in for this: a restart clears
+   * it, so a callback of the load before would read it as its own go-ahead.
+   */
+  private loadGeneration = 0;
 
   /**
    * `bodyCatalog` extends the bodies whose constants a recording may leave
@@ -56,15 +63,27 @@ export class CSVFileAdapter implements SourceAdapter {
     this.infoEmitted = false;
     this.stopped = false;
 
+    const generation = ++this.loadGeneration;
+    const isCurrent = () => !this.stopped && this.loadGeneration === generation;
+
     const reader = new FileReader();
     this.reader = reader;
     reader.onload = () => {
-      if (this.stopped) return; // Cancelled while reading
+      if (!isCurrent()) return; // Cancelled while reading
       const text = reader.result as string;
-      this.startWorker(text);
+      // The chart scalars need `arika-wasm`, and the file input is usable
+      // before the app has finished loading it.
+      initArika()
+        .catch((e) => {
+          console.warn("CSVFileAdapter: arika WASM failed to load:", e);
+        })
+        .then(() => {
+          if (!isCurrent()) return; // Cancelled or restarted while loading
+          this.startWorker(text);
+        });
     };
     reader.onerror = () => {
-      if (this.stopped) return;
+      if (!isCurrent()) return;
       this.onEvent(this.sourceId, {
         kind: "error",
         message: `Failed to read file: ${this.file.name}`,
@@ -143,6 +162,17 @@ export class CSVFileAdapter implements SourceAdapter {
       }
 
       case "chunk": {
+        const body = this.centralBody;
+        if (body == null) {
+          // The Worker posts metadata first, so there is no body to measure
+          // these points against.
+          this.onEvent(id, {
+            kind: "error",
+            message: `${this.file.name}: the rows arrived before the file said which body they are around`,
+          });
+          this.stop();
+          return;
+        }
         // Estimate dt from consecutive points of the SAME entity. Multi-sat
         // CSVs interleave entities row by row (sat1@t0, sat2@t0, sat1@t1, …),
         // so naive points[1].t - points[0].t would latch dt = 0. Last-seen
@@ -166,7 +196,7 @@ export class CSVFileAdapter implements SourceAdapter {
         // fallback dt.
         this.onEvent(id, {
           kind: "history-chunk",
-          points: msg.points,
+          points: withChartScalars(msg.points, body),
           done: false,
         });
         break;

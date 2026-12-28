@@ -1794,6 +1794,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- 衛星が 1 機の CSV を開いたとき、高度・比エネルギー・角運動量・速さのチャートが正しい値を
+  示すようにした。これまでは、一時停止するまで 0 のままだった。CSV にはこれらの
+  列が無いので、`.rrd` と同じように位置と速度から計算する。
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、
   replay 速度が server の速さより遅い (dt = 0.1 s では約 9 sim s/s) と Play 中も

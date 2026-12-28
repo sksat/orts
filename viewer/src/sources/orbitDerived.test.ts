@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TORQUE_CHART_METRICS } from "../chartMetrics.js";
 import { orbitPointToChartRow } from "./eventDispatcher.js";
-import { ORBIT_DERIVED_STRIDE, packStates, toOrbitPoints } from "./rrdOrbitDerived.js";
+import { ORBIT_DERIVED_STRIDE, packStates, toOrbitPoints } from "./orbitDerived.js";
 import type { RrdPointOut } from "./rrdParseLogic.js";
 
 function point(overrides: Partial<RrdPointOut> = {}): RrdPointOut {
@@ -113,7 +113,7 @@ describe("toOrbitPoints", () => {
  * A chart whose every value is `NaN` still renders its title and legend, so
  * the browser test cannot tell a dropped value from a plotted one. These can.
  */
-describe("orbitPointToChartRow torque columns", () => {
+describe("orbitPointToChartRow gaps", () => {
   const base = {
     t: 10,
     x: 6778,
@@ -147,6 +147,15 @@ describe("orbitPointToChartRow torque columns", () => {
     const row = orbitPointToChartRow({ ...base, torque_panel_drag_x: 0 });
 
     expect(row.torque_panel_drag_x).toBe(0);
+  });
+
+  it("leaves a scalar the source did not give as a gap", () => {
+    const row = orbitPointToChartRow(base);
+
+    expect(row.altitude).toBeNaN();
+    expect(row.energy).toBeNaN();
+    expect(row.angular_momentum).toBeNaN();
+    expect(row.velocity).toBeNaN();
   });
 
   it("leaves a model the run does not have as a gap", () => {
