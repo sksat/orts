@@ -97,7 +97,7 @@ static EARTH_DAY: DownloadGroup = DownloadGroup {
     label: "Blue Marble day (21600×10800)",
     source: Source {
         size: (21600, 10800),
-        // eoimages.gsfc.nasa.gov has been unreachable since 2026-12.
+        // eoimages.gsfc.nasa.gov has been unreachable since 2026-11.
         urls: &[
             "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg",
             "https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/world.topo.bathy.200412.3x21600x10800.jpg",
