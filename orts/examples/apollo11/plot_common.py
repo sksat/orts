@@ -13,8 +13,8 @@ import numpy as np
 R_EARTH = 6378.137
 R_MOON = 1737.4
 EPOCH_UTC = datetime(1969, 7, 16, 13, 43, 49)
-# J2000 epoch as Julian Date
-EPOCH_JD = 2440423.0 + (13 + 43 / 60 + 49 / 3600) / 24  # 1969-07-16T13:43:49 UTC
+# EPOCH_UTC as a Julian Date, counted from J2000.0 (JD 2451545.0)
+EPOCH_JD = 2451545.0 + (EPOCH_UTC - datetime(2000, 1, 1, 12)).total_seconds() / 86400
 
 SCRIPT_DIR = Path(__file__).parent
 CACHE_DIR = SCRIPT_DIR / ".cache"
