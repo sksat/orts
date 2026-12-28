@@ -169,3 +169,5 @@ Apollo 11, Artemis 1, and orbital lifetime analysis demos.
 ## License
 
 MIT
+
+Earth textures: NASA Earth Observatory (Blue Marble: Next Generation, Black Marble 2016).
