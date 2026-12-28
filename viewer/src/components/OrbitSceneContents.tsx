@@ -238,12 +238,15 @@ function CameraDistanceTransition({
   overrideDistance,
   aim,
   controlsRef,
+  keepTarget,
 }: {
   profile: DisplayScaleProfile;
   overrideDistance?: number;
   aim?: CameraAim | null;
-  /** The controls to point back at the scene centre when an aim is applied. */
-  controlsRef?: React.RefObject<OrbitControlsHandle | null>;
+  /** The controls to still, and point back at the scene centre, when an aim is applied. */
+  controlsRef: React.RefObject<OrbitControlsHandle | null>;
+  /** Leave the point the controls look at alone: the caller chose it. */
+  keepTarget: boolean;
 }) {
   const { camera } = useThree();
   // Empty sentinel so the first frame also snaps to the active profile's default
@@ -268,12 +271,12 @@ function CameraDistanceTransition({
       prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
       if (aim) {
-        // A pan moved the point the controls look at, and the aim is measured
-        // from the centre.
-        const controls = controlsRef?.current;
+        const controls = controlsRef.current;
         if (controls) {
           stopDamping(controls);
-          controls.target.set(0, 0, 0);
+          // A pan moved the point the controls look at, and the aim is measured
+          // from the centre.
+          if (!keepTarget) controls.target.set(0, 0, 0);
         }
         const [dx, dy, dz] = aim.direction;
         camera.position.set(dx * d, dy * d, dz * d);
@@ -767,8 +770,8 @@ export function OrbitSceneContents({
             profile={displayProfile}
             overrideDistance={cameraDistanceOverride}
             aim={cameraAim}
-            // A `target` of the caller's is where they want the camera to look.
-            controlsRef={controlsProps?.target == null ? controlsRef : undefined}
+            controlsRef={controlsRef}
+            keepTarget={controlsProps?.target != null}
           />
           <OrbitControls
             ref={controlsRef}

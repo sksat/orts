@@ -849,3 +849,34 @@ test("another central body moves a Sun-side camera to that body's Sun", async ({
     .poll(async () => alignment(await cameraDirection(page), fromMars), { timeout: 15000 })
     .toBeGreaterThan(0.9999);
 });
+
+test("a drag still easing out does not carry a newly placed camera away", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // The app says where the controls look; the camera is still the one to place.
+  await page.evaluate(() =>
+    window.__fixture_set_props?.({
+      controls: { target: [0, 0, 0] },
+      cameraFrom: { direction: [1, 0, 0] },
+    }),
+  );
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [1, 0, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("the canvas has no box");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 300, cy);
+  await page.evaluate(() => window.__fixture_set_props?.({ cameraFrom: { direction: [0, 1, 0] } }));
+  await page.mouse.up();
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [0, 1, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9);
+  // Long enough for the damping, which takes a tenth off per frame, to play out.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 60; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  expect(alignment(await cameraDirection(page), [0, 1, 0])).toBeGreaterThan(0.9999);
+});
