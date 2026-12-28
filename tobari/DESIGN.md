@@ -41,10 +41,10 @@ Ap の与え方は 2 通りあり、`ApMode` で選ぶ。`Daily` は日平均 Ap
 
 ## 検証戦略
 
-- pymsis（C リファレンス実装の Python バインディング）による密度 oracle テスト
+- pymsis（NRL の Fortran 実装の Python バインディング）による密度 oracle テスト
 - Orekit による Harris-Priester / NRLMSISE-00 のクロスバリデーション
-- 密度精度: NRLMSISE-00 で max 0.58%, mean 0.016%（100–1000 km, vs pymsis）
-- 72.5 km 未満（中間圏・成層圏・対流圏）は max 0.0003%、3 時間 Ap モードは max 0.087%
+- 密度精度: NRLMSISE-00 で max 0.0013%, mean 0.0003%（100–1000 km, vs pymsis 0.12.0）
+- 72.5 km 未満（中間圏・成層圏・対流圏）は max 0.0003%、3 時間 Ap モードは max 0.0071%
 
 ## データ帰属
 

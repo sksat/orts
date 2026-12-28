@@ -1524,10 +1524,10 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
         let zmho = DENSITY_BOUNDARY[7][4];
         let zsht = DENSITY_BOUNDARY[7][5];
         let zsho = GAS_CONSTANT * tho / (gsurf / (1.0 + zmho / re).powi(2) * 16.0);
+        // Applied at every altitude, as in NRL's GTS7 (Picone et al. 2002,
+        // Appendix A1.1). The paper's printed equation has the opposite sign,
+        // which gives a factor of ~4e37 at 120 km: keep the reference codes' sign.
         d[8] = dd * (-zsht / zsho * ((-(alt - zmho) / zsht).exp() - 1.0)).exp();
-        if alt < zmho {
-            d[8] = dd;
-        }
     }
 
     // Total mass density [g/cm³] → convert to d[5]

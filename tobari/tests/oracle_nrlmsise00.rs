@@ -70,7 +70,6 @@ struct DensityPoint {
     h_m3: Option<f64>,
     ar_m3: Option<f64>,
     n_m3: Option<f64>,
-    #[allow(dead_code)]
     anomalous_o_m3: Option<f64>,
     temperature_k: Option<f64>,
 }
@@ -150,7 +149,8 @@ fn rel_error(computed: f64, expected: f64) -> f64 {
 
 /// Test total mass density across all 1152 fixture points.
 ///
-/// Tolerance: 1% relative error for densities > 1e-15 kg/m³.
+/// Tolerance: 0.01% relative error for densities > 1e-15 kg/m³
+/// (measured 2026-12-21: max 0.0013%, mean 0.0003%).
 /// Very low densities (< 1e-15) may have larger relative errors
 /// and are checked with looser tolerance.
 #[test]
@@ -179,7 +179,7 @@ fn total_mass_density_all_points() {
         total_error += err;
         count += 1;
 
-        let tol = if expected > 1e-15 { 0.01 } else { 0.10 };
+        let tol = if expected > 1e-15 { 1e-4 } else { 0.10 };
         if err > tol {
             failures.push(format!(
                 "  alt={:.0}km lat={:.0} lon={:.0} {}/{}: err={:.2}% (got={:.4e}, want={:.4e})",
@@ -302,6 +302,7 @@ fn species_densities() {
         ("H", 10),
         ("Ar", 10),
         ("N", 10),
+        ("anomalous O", 10),
     ];
 
     // Test a subset: solar moderate, equinox, equator
@@ -320,6 +321,11 @@ fn species_densities() {
             ("H", output.density_h * cm3_to_m3, p.h_m3),
             ("Ar", output.density_ar * cm3_to_m3, p.ar_m3),
             ("N", output.density_n * cm3_to_m3, p.n_m3),
+            (
+                "anomalous O",
+                output.density_anomalous_o * cm3_to_m3,
+                p.anomalous_o_m3,
+            ),
         ];
 
         for (name, computed, expected_opt) in &computed_species {

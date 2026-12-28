@@ -2138,6 +2138,15 @@ section is subdivided by package.
   ([#361](https://github.com/sksat/orts/pull/361))
 
 #### Fixed
+- NRLMSISE-00 anomalous oxygen below 550 km. `gts7` dropped the factor
+  exp{-(zsht/zsho)[exp(-(z - zmho)/zsht) - 1]} below zmho = 550 km, while
+  NRL's Fortran, the NRLMSISE-00 C package and Orekit apply it at every
+  altitude. Anomalous oxygen was 6.5 times the reference at 400 km, 1.3 times
+  at 500 km and 2490 times at 300 km. The max total mass density error drops
+  from 0.58% to 0.0013% against pymsis over the 1152-point grid, and from
+  0.31% to 0.0068% against Orekit over 216 points. `species_densities` now
+  checks anomalous oxygen.
+  ([#640](https://github.com/sksat/orts/pull/640))
 - The NRLMSISE-00 fixture covers the 72.5 km split. The lower band stopped at
   72.4 km and the thermosphere grid starts at 100 km, so the altitude where the
   two formulations meet — and the 72.5-100 km stretch above it, where the

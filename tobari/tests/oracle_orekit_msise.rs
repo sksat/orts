@@ -159,15 +159,15 @@ fn orekit_msise_density_all_points() {
     println!("  points > 5% error: {n_exceed_5pct}");
     println!("  worst: {worst_point}");
 
-    // Measured: max 0.31%, mean 0.023% (after EoT correction)
+    // Measured 2026-12-21: max 0.0068%, mean 0.0016%
     assert!(
-        max_rel_err < 0.005,
-        "max relative error {:.4}% exceeds 0.5% threshold\n  worst: {worst_point}",
+        max_rel_err < 5e-4,
+        "max relative error {:.4}% exceeds 0.05% threshold\n  worst: {worst_point}",
         max_rel_err * 100.0,
     );
     assert!(
-        mean_rel_err < 0.001,
-        "mean relative error {:.4}% exceeds 0.1% threshold",
+        mean_rel_err < 1e-4,
+        "mean relative error {:.4}% exceeds 0.01% threshold",
         mean_rel_err * 100.0,
     );
 }
@@ -212,10 +212,10 @@ fn orekit_msise_density_equatorial_tight() {
     );
 
     // Equatorial should be tighter (no latitude conversion issue)
-    // Measured: max 0.07% (after EoT correction)
+    // Measured 2026-12-21: max 0.0068%
     assert!(
-        max_rel_err < 0.002,
-        "equatorial max error {:.4}% exceeds 0.2%",
+        max_rel_err < 2e-4,
+        "equatorial max error {:.4}% exceeds 0.02%",
         max_rel_err * 100.0,
     );
 }
@@ -315,7 +315,7 @@ fn orekit_msise_cssi_density_all_points() {
     println!("  worst: {worst_point}");
 
     // CSSI has additional parser/interpolation differences on top of LST residual.
-    // Measured: max 2.84%, mean 0.51% (after EoT correction)
+    // Measured 2026-12-21: max 2.84%, mean 0.50%
     assert!(
         max_rel_err < 0.035,
         "max relative error {:.4}% exceeds 3.5% threshold\n  worst: {worst_point}",
