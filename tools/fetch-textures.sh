@@ -39,7 +39,7 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 # Blue Marble Next Generation w/ Topography and Bathymetry – cloud-free (Visible Earth 73909)
 # December 2004, 21600x10800 equirectangular
 # Source: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/
-# Tried in order. eoimages.gsfc.nasa.gov has been unreachable since 2026-12.
+# Tried in order. eoimages.gsfc.nasa.gov has been unreachable since 2026-11.
 DAY_SOURCE_URLS=(
   "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg"
   "https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/world.topo.bathy.200412.3x21600x10800.jpg"
