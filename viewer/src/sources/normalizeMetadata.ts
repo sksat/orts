@@ -5,10 +5,23 @@
  * provides, so we fill in sensible defaults for missing fields.
  */
 
+import { isSatellite } from "../entityKind.js";
 import type { CSVMetadata } from "../orbit.js";
 import type { RrdMetadata } from "../wasm/rrdWasmInit.js";
 import type { CentralBody } from "./centralBody.js";
-import type { SimInfo } from "./types.js";
+import type { SatelliteInfo, SimInfo } from "./types.js";
+
+/** A satellite a file names; the orbit figures are the server's to compute. */
+function fileSatellite(id: string, name: string, altitude = 0, period = 0): SatelliteInfo {
+  // A recording has no acceleration columns, so it reports no perturbation
+  // models: the torques it does carry are reported through `torqueModels`.
+  return { id, name, altitude, period, perturbations: [], shape: null };
+}
+
+/** What to call a satellite: its path below `/world/sat/`, or the id as it is. */
+function satelliteDisplayName(id: string): string {
+  return id.replace(/^\/world\/sat\//, "");
+}
 
 /**
  * Build a SimInfo from CSV metadata.
@@ -26,27 +39,17 @@ export function csvMetadataToSimInfo(
    * acceleration columns, so these are reported here rather than as
    * `perturbations`, which would turn on acceleration charts with no values. */
   torqueModels?: Record<string, string[]>,
+  /** Every entity the rows name. The satellites are picked out of them; the
+   * bodies and bare trajectories are drawn from their rows alone. */
+  entityPaths: readonly string[] = [],
 ): SimInfo {
+  // Rows of an older file name no entity path: its satellites are the ones the
+  // `# satellites` header lists, or the single unnamed one.
+  const ids = entityPaths.length > 0 ? entityPaths : (metadata.satellites ?? []);
   const satellites =
-    metadata.satellites && metadata.satellites.length > 0
-      ? metadata.satellites.map((id) => ({
-          id,
-          name: id,
-          altitude: 0,
-          period: 0,
-          perturbations: [] as string[],
-          shape: null,
-        }))
-      : [
-          {
-            id: "default",
-            name: metadata.satelliteName ?? fileName,
-            altitude: 0,
-            period: 0,
-            perturbations: [] as string[],
-            shape: null,
-          },
-        ];
+    ids.length > 0
+      ? ids.filter(isSatellite).map((id) => fileSatellite(id, satelliteDisplayName(id)))
+      : [fileSatellite("default", metadata.satelliteName ?? fileName)];
 
   return {
     mu: centralBody.mu,
@@ -78,31 +81,19 @@ export function rrdMetadataToSimInfo(
   /** Models whose torque was decoded, per entity — see `torqueModelsOf`. */
   torqueModels?: ReadonlyMap<string, ReadonlySet<string>>,
 ): SimInfo {
-  const satellites = entityPaths.map((path) => {
-    const satMatch = path.match(/\/sat\/(.+)/);
-    const name = satMatch ? satMatch[1] : path;
-    return {
-      id: path,
-      name,
-      altitude: metadata.altitude ?? 0,
-      period: metadata.period ?? 0,
-      // A recording has no acceleration columns, so it reports no models
-      // here: the torques it does carry are reported as such below.
-      perturbations: [] as string[],
-      shape: null,
-    };
-  });
-
-  if (satellites.length === 0) {
-    satellites.push({
-      id: "default",
-      name: fileName,
-      altitude: 0,
-      period: 0,
-      perturbations: [],
-      shape: null,
-    });
-  }
+  const satellites =
+    entityPaths.length > 0
+      ? entityPaths
+          .filter(isSatellite)
+          .map((path) =>
+            fileSatellite(
+              path,
+              satelliteDisplayName(path),
+              metadata.altitude ?? 0,
+              metadata.period ?? 0,
+            ),
+          )
+      : [fileSatellite("default", fileName)];
 
   return {
     mu: centralBody.mu,

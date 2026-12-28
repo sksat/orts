@@ -332,7 +332,7 @@ fn main() {
 
     // Build recording
     let mut rec = Recording::new();
-    let earth_path = EntityPath::parse("/world/earth");
+    let earth_path = EntityPath::celestial_body("earth");
     rec.log_static(&earth_path, &GravitationalParameter(MU_EARTH));
     rec.log_static(&earth_path, &BodyRadius(R_EARTH));
 

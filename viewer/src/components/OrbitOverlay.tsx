@@ -13,6 +13,8 @@ export interface OrbitOverlayProps {
   onReferenceFrameChange: (frame: ReferenceFrame) => void;
   /** Satellites available for the frame selector (from simInfo or replay). */
   satellites: SatelliteInfo[] | undefined;
+  /** Recorded celestial bodies the view can be centred on. */
+  bodies: { id: string; name: string }[];
   centralBody: string;
   epochJd: number | undefined;
   /** File-source orbit summary line; empty string when no file is loaded. */
@@ -80,6 +82,7 @@ export function OrbitOverlay({
   referenceFrame,
   onReferenceFrameChange,
   satellites,
+  bodies,
   centralBody,
   epochJd,
   orbitInfo,
@@ -137,6 +140,7 @@ export function OrbitOverlay({
         referenceFrame={referenceFrame}
         onChange={onReferenceFrameChange}
         satellites={satellites}
+        bodies={bodies}
         hasEpoch={epochJd != null}
         drawnOrientation={drawnOrientation}
         lvlhUnavailable={lvlhUnavailable}

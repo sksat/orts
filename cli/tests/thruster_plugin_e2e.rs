@@ -114,17 +114,17 @@ fn run_cli(config_path: &str) -> String {
     String::from_utf8(output.stdout).expect("stdout is valid utf-8")
 }
 
-/// Parse the last CSV row's vx column (index 4) from `orts run` output.
+/// Parse the last CSV row's vx column (index 5) from `orts run` output.
 fn last_vx(csv: &str) -> f64 {
     let last = csv
         .lines()
-        .filter(|l| !l.starts_with('#') && !l.starts_with("t["))
+        .filter(|l| !l.starts_with('#'))
         .next_back()
         .expect("at least one data row");
     let cols: Vec<&str> = last.split(',').collect();
-    cols[4]
+    cols[5]
         .parse::<f64>()
-        .unwrap_or_else(|_| panic!("vx not a float: {:?}", cols[4]))
+        .unwrap_or_else(|_| panic!("vx not a float: {:?}", cols[5]))
 }
 
 /// Thrust plugin must cause a detectable velocity delta compared to

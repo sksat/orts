@@ -94,8 +94,8 @@ export function parseCSVChunked(
   // known once the rows have been read, so it goes out with the last chunk.
   emit({ type: "metadata", metadata });
 
-  // When `# satellites = ...` is present, the CSV always has a satellite_id
-  // first column, even for single-satellite files (matches orts run output).
+  // For a file with no column header: `# satellites = ...` says that the first
+  // column is a satellite id.
   const multiSat = metadata.satellites != null && metadata.satellites.length > 0;
 
   for (let i = dataStart; i < lines.length; i++) {

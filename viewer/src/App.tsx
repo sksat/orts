@@ -8,7 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import appStyles from "./App.module.css";
 import { unitAttitude } from "./attitude.js";
-import { entityPathToBodyId, resolveBodyDefinitions } from "./bodies.js";
+import { resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
 import { NADIR_NEEDS_LENGTH } from "./components/DirectionVectorControls.js";
@@ -26,6 +26,7 @@ import {
   resolveDirectionVectors,
 } from "./directionVectors.js";
 import type { DisplayFrame, Vec3 as DisplayVec3 } from "./displayFrame.js";
+import { celestialBodyId, isSatellite } from "./entityKind.js";
 import { centrePositionIsUsable, resolveSceneFrame } from "./frameResolve.js";
 import { toViewerReferenceFrame } from "./frameToViewer.js";
 import { CSV_SOURCE_ID, RRD_SOURCE_ID, useFileSource } from "./hooks/useFileSource.js";
@@ -90,6 +91,9 @@ const DEFAULT_DIRECTION_VECTORS: DirectionVectorOptions = { sun: true, nadir: tr
  */
 const ATTITUDE_FOV = 50;
 const ATTITUDE_CAMERA_POSITION: [number, number, number] = [4.3, 0, 2.15];
+
+/** The bodies the scene draws: the app adds none of its own. */
+const APP_BODIES = resolveBodyDefinitions();
 
 /**
  * Why a local-orbital frame cannot be drawn, which both views state the same way:
@@ -446,10 +450,6 @@ export function App() {
   // decoupled from React re-renders — no per-render point materialization.
   const snapshot = realtimePlayback.snapshot;
   // biome-ignore lint/correctness/useExhaustiveDependencies: trailBuffersMap is a stable ref-held Map mutated in place; `snapshot` triggers rebuilds on position/playback changes, and `chartBufferVersion` (bumped on ingest AND on resetBuffers) triggers rebuilds when the map is cleared — without it a reset would leave stale satellites referencing detached buffers, since an empty-buffer reset publishes no new snapshot.
-  // What `OrbitScene` resolves with when the app names no bodies of its own, so
-  // the frame question below is asked against the same set the scene draws.
-  const orbitBodyDefinitions = useMemo(() => resolveBodyDefinitions(), []);
-
   const satellites = useMemo<SatelliteState[]>(() => {
     const list: SatelliteState[] = [];
     for (const [id, buf] of trailBuffersMap) {
@@ -522,15 +522,25 @@ export function App() {
   /**
    * The spacecraft among the entities, which is what the attitude view is about.
    *
-   * A replayed `.rrd` carries a trail for every entity it logged, the Moon and the
-   * Sun included (`rrdMetadataToSimInfo` maps them all, and the orbit scene draws
-   * those ids as bodies). They reach this list the same way a satellite does, so
-   * without this the attitude selector offers the Moon as a subject — and picks it
-   * when it sorts first.
+   * A recording carries a trail for every entity it logged, the Moon and a
+   * reference orbit included. They reach this list the same way a satellite does,
+   * so without this the attitude selector offers the Moon as a subject — and picks
+   * it when it sorts first.
    */
-  const spacecraft = useMemo(
-    () => satellites.filter((s) => entityPathToBodyId(s.id, orbitBodyDefinitions) == null),
-    [satellites, orbitBodyDefinitions],
+  const spacecraft = useMemo(() => satellites.filter((s) => isSatellite(s.id)), [satellites]);
+
+  /** The recorded celestial bodies, which the orbit view can be centred on. */
+  const centreBodies = useMemo(
+    () =>
+      satellites.flatMap(({ id }) => {
+        const bodyId = celestialBodyId(id);
+        if (bodyId == null) return [];
+        const name = APP_BODIES[bodyId]?.name ?? bodyId;
+        // A body recorded in pieces has one entity per piece below its own path.
+        const piece = id.split("/").slice(4).join("/");
+        return [{ id, name: piece ? `${name} (${piece})` : name }];
+      }),
+    [satellites],
   );
 
   const attitudeSubjectId = useMemo(() => {
@@ -643,9 +653,9 @@ export function App() {
    */
   const orbitDrawableKinds = useMemo<readonly DirectionVectorKind[]>(() => {
     if (centredSatellite == null) return [];
-    if (entityPathToBodyId(centredSatellite.id, orbitBodyDefinitions) != null) return [];
+    if (celestialBodyId(centredSatellite.id) != null) return [];
     return drawableAtCentre({ positionEci: centredSatellite.position, sunIsComputable });
-  }, [centredSatellite, sunIsComputable, orbitBodyDefinitions]);
+  }, [centredSatellite, sunIsComputable]);
 
   /**
    * The display orientation the attitude view actually renders in.
@@ -710,9 +720,9 @@ export function App() {
           const sat = satellites.find((s) => s.id === id);
           return sat ? { position: sat.position, velocity: sat.velocity ?? null } : null;
         },
-        (id) => entityPathToBodyId(id, orbitBodyDefinitions) != null,
+        (id) => celestialBodyId(id) != null,
       ),
-    [referenceFrame, satellites, orbitBodyDefinitions],
+    [referenceFrame, satellites],
   );
   /**
    * Why the orbit view cannot draw its LVLH frame for the current centre.
@@ -730,7 +740,7 @@ export function App() {
     // inertial until one lands, so the option would sit enabled over a frame it
     // cannot produce.
     if (centredSatellite == null) return "Waiting for this spacecraft's data";
-    if (entityPathToBodyId(centredSatellite.id, orbitBodyDefinitions) != null) {
+    if (celestialBodyId(centredSatellite.id) != null) {
       return "A body keeps its own orientation";
     }
     return computeLvlhAxes(centredSatellite.position, centredSatellite.velocity ?? null) != null
@@ -830,6 +840,7 @@ export function App() {
               referenceFrame={referenceFrame}
               onReferenceFrameChange={setReferenceFrame}
               satellites={simInfo?.satellites}
+              bodies={centreBodies}
               centralBody={centralBody}
               epochJd={epoch ?? undefined}
               orbitInfo={fileSource.orbitInfo}
@@ -846,8 +857,7 @@ export function App() {
               drawnOrientation={drawnOrbitOrientation}
               lvlhUnavailable={orbitLvlhUnavailable}
               centreIsSpacecraft={
-                centredSatellite == null ||
-                entityPathToBodyId(centredSatellite.id, orbitBodyDefinitions) == null
+                centredSatellite == null || celestialBodyId(centredSatellite.id) == null
               }
               drawableVectorKinds={orbitDrawableKinds}
               sunUnavailable={sunUnavailableReason}

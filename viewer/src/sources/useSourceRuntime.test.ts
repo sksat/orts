@@ -192,6 +192,35 @@ describe("createEventDispatcher", () => {
     expect(rebuilt?.map((p) => p.t)).toEqual([0, 10, 20]);
   });
 
+  // The live chart is one series, so the Moon recorded beside the satellite
+  // would be plotted as the satellite's own samples.
+  it("charts the satellites alone, and draws every entity", () => {
+    const moon = "/world/celestial_body/moon";
+    const reference = "/world/ref/sat";
+    const satellite = "/world/sat/a";
+    const points = [moon, reference, satellite].map((id) => makePoint(0, id));
+    for (const event of [
+      { kind: "history-chunk", points, done: true },
+      { kind: "history", points },
+    ] as const) {
+      const buffers = createTestBuffers();
+      const dispatch = createEventDispatcher(buffers, createTestState(), "f");
+      dispatch("f", event);
+
+      expect([...buffers.trailBuffers.keys()]).toEqual([moon, reference, satellite]);
+      expect([...buffers.ingestBuffers.keys()]).toEqual([satellite]);
+      expect((buffers.chartBuffer as ChartBufferStub).pushCount).toBe(1);
+
+      dispatch("f", {
+        kind: "range-response",
+        tMin: 0,
+        tMax: 10,
+        points: [makePoint(10, moon)],
+      });
+      expect((buffers.chartBuffer as ChartBufferStub).pushCount).toBe(1);
+    }
+  });
+
   it("info event sets simInfo and serverState", () => {
     const buffers = createTestBuffers();
     const state = createTestState();

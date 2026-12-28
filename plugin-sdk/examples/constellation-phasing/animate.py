@@ -82,26 +82,18 @@ def _spread_overlapping(xy: np.ndarray) -> np.ndarray:
 def _load_multisat_csv(path: Path) -> dict[str, np.ndarray]:
     """Return {sat_id: array of shape (N, 8) = t,x,y,z,vx,vy,vz,sma}.
 
-    Handles single-sat (no leading sat-N column) and multi-sat formats.
+    Each row starts with the entity path, `/world/sat/sat-N`.
     """
     buckets: dict[str, list[list[float]]] = defaultdict(list)
     with path.open() as f:
         for line in f:
             if line.startswith("#") or not line.strip():
                 continue
-            if line[0].isalpha() and not line.startswith("sat-"):
-                continue  # header like `t[s],x[km],...`
-            parts = line.rstrip().split(",")
-            if parts[0].startswith("sat-"):
-                sid = parts[0]
-                data = parts[1:9]
-            else:
-                sid = "sat-0"
-                data = parts[0:8]
-            try:
-                buckets[sid].append([float(x) for x in data])
-            except ValueError:
+            entity, *cells = line.rstrip().split(",")
+            if not entity.startswith("/world/sat/"):
                 continue
+            sid = entity.rsplit("/", 1)[-1]
+            buckets[sid].append([float(x) for x in cells[:8]])
     return {sid: np.asarray(rows) for sid, rows in buckets.items()}
 
 

@@ -57,10 +57,12 @@ def load_data():
     for line in result.stdout.strip().split("\n"):
         if line.startswith("#") or not line:
             continue
-        p = line.split(",")
-        t, x, y, z = float(p[0]), float(p[1]), float(p[2]), float(p[3])
-        vx, vy, vz = float(p[4]), float(p[5]), float(p[6])
-        (moon_rows if abs(vx) + abs(vy) + abs(vz) < 1e-12 else sat_rows).append((t, x, y, z))
+        entity, *cells = line.split(",")
+        txyz = tuple(float(c) for c in cells[:4])
+        if entity == "/world/celestial_body/moon":
+            moon_rows.append(txyz)
+        elif entity.startswith("/world/sat/"):
+            sat_rows.append(txyz)
     sat = np.array(sat_rows)
     moon = np.array(moon_rows)
     step = max(1, len(sat) // 1200)

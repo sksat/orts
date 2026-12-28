@@ -1,5 +1,6 @@
 import type { TimeRange } from "@sksat/uneri";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isSatellite } from "../entityKind.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { TrailBuffer } from "../utils/TrailBuffer.js";
 
@@ -9,14 +10,20 @@ type RealtimeMode = "live" | "paused" | "playing";
  * Compute the synchronization time for live mode.
  * Returns the minimum `latest.t` across all non-terminated satellite buffers,
  * so surviving satellites drive the time forward when a peer terminates.
+ *
+ * A body or a bare trajectory may be recorded over a shorter span than the
+ * satellites and would hold them back at its end, so it sets the time only
+ * where the recording has no satellite.
  */
 export function computeLiveSyncTime(
   trailBuffers: Map<string, TrailBuffer>,
   terminatedSatellites: Set<string>,
 ): number {
+  const hasSatellite = [...trailBuffers.keys()].some(isSatellite);
   let syncTime = Infinity;
   for (const [satId, buf] of trailBuffers) {
     if (terminatedSatellites.has(satId)) continue;
+    if (hasSatellite && !isSatellite(satId)) continue;
     if (buf.latest) syncTime = Math.min(syncTime, buf.latest.t);
   }
   return syncTime;

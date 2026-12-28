@@ -8,6 +8,8 @@ interface FrameSelectorProps {
   onChange: (frame: ReferenceFrame) => void;
   /** Available satellites (from simInfo or replay metadata). */
   satellites?: SatelliteInfo[];
+  /** Recorded celestial bodies the view can be centred on. */
+  bodies?: { id: string; name: string }[];
   /** Whether epoch is available (needed for body-fixed frame). */
   hasEpoch?: boolean;
   /**
@@ -59,6 +61,7 @@ export function FrameSelector({
   referenceFrame,
   onChange,
   satellites = [],
+  bodies = [],
   hasEpoch = false,
   drawnOrientation,
   lvlhUnavailable,
@@ -125,6 +128,11 @@ export function FrameSelector({
           {satellites.map((sat) => (
             <option key={sat.id} value={`satellite:${sat.id}`}>
               {sat.name ?? sat.id}
+            </option>
+          ))}
+          {bodies.map((body) => (
+            <option key={body.id} value={`satellite:${body.id}`}>
+              {body.name}
             </option>
           ))}
         </select>

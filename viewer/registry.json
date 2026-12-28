@@ -188,6 +188,11 @@
           "target": "@components/orbit-viewer/displayScale.ts"
         },
         {
+          "path": "src/entityKind.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/entityKind.ts"
+        },
+        {
           "path": "src/env.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/env.ts"

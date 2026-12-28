@@ -58,6 +58,7 @@ export class CSVFileAdapter implements SourceAdapter {
     this.stop();
     this.estimatedDt = null;
     this.lastTByEntity.clear();
+    this.entityPaths.clear();
     this.pendingMetadata = null;
     this.centralBody = null;
     this.infoEmitted = false;
@@ -128,6 +129,9 @@ export class CSVFileAdapter implements SourceAdapter {
   /** Last seen timestamp per entity, persisted across chunks for dt estimation. */
   private lastTByEntity = new Map<string, number>();
 
+  /** Every entity the rows named, which is where the satellites come from. */
+  private entityPaths = new Set<string>();
+
   /** Fallback dt when a file has fewer than two same-entity points. */
   private static readonly DEFAULT_DT = 10;
 
@@ -173,6 +177,11 @@ export class CSVFileAdapter implements SourceAdapter {
           this.stop();
           return;
         }
+
+        for (const p of msg.points) {
+          if (p.entityPath) this.entityPaths.add(p.entityPath);
+        }
+
         // Estimate dt from consecutive points of the SAME entity. Multi-sat
         // CSVs interleave entities row by row (sat1@t0, sat2@t0, sat1@t1, …),
         // so naive points[1].t - points[0].t would latch dt = 0. Last-seen
@@ -211,6 +220,7 @@ export class CSVFileAdapter implements SourceAdapter {
             this.estimatedDt ?? CSVFileAdapter.DEFAULT_DT,
             this.centralBody,
             msg.torqueModels,
+            [...this.entityPaths],
           );
           this.onEvent(id, { kind: "info", info });
           this.infoEmitted = true;

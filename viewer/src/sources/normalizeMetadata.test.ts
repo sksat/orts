@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CSVMetadata } from "../orbit.js";
+import type { RrdMetadata } from "../wasm/rrdWasmInit.js";
 import type { CentralBody } from "./centralBody.js";
-import { csvMetadataToSimInfo } from "./normalizeMetadata.js";
+import { csvMetadataToSimInfo, rrdMetadataToSimInfo } from "./normalizeMetadata.js";
+import { emptyMetadata } from "./parseCSVLine.js";
 
 /// The resolved body the caller now supplies. Resolving it is
 /// `resolveCentralBody`'s own test; here it is just the value passed through.
@@ -95,5 +97,44 @@ describe("csvMetadataToSimInfo", () => {
     const info = csvMetadataToSimInfo(emptySats, "test.csv", 10.0, EARTH);
     expect(info.satellites).toHaveLength(1);
     expect(info.satellites[0].id).toBe("default");
+  });
+});
+
+describe("satellites among the entities of a file", () => {
+  const ENTITIES = [
+    "/world/analysis/error_km/outbound",
+    "/world/celestial_body/moon/outbound",
+    "/world/ref/artemis1/outbound",
+    "/world/sat/artemis1/outbound",
+    "/world/sat/iss",
+  ];
+  const SATELLITES = [
+    ["/world/sat/artemis1/outbound", "artemis1/outbound"],
+    ["/world/sat/iss", "iss"],
+  ];
+  const csv = (entities: string[]) =>
+    csvMetadataToSimInfo(emptyMetadata(), "f.csv", 10, EARTH, undefined, entities);
+  const rrd = (entities: string[]) =>
+    rrdMetadataToSimInfo({} as RrdMetadata, "f.rrd", 10, entities, EARTH);
+
+  it.each([
+    ["CSV", csv],
+    [".rrd", rrd],
+  ])("%s: lists only what is under /world/sat", (_, build) => {
+    expect(build(ENTITIES).satellites.map((s) => [s.id, s.name])).toEqual(SATELLITES);
+  });
+
+  it.each([
+    ["CSV", csv],
+    [".rrd", rrd],
+  ])("%s: invents no satellite for a file of bodies", (_, build) => {
+    expect(build(["/world/celestial_body/moon"]).satellites).toEqual([]);
+  });
+
+  it.each([
+    ["CSV", csv],
+    [".rrd", rrd],
+  ])("%s: names the one satellite of a file without entity paths", (_, build) => {
+    expect(build([]).satellites.map((s) => s.id)).toEqual(["default"]);
   });
 });

@@ -11,11 +11,8 @@ Reads `sim.csv` (output of `orts run --config orts.toml --output stdout
 3. Orbital speed |v| vs time (right bottom) with burn windows shaded — shows
    Δv added per burn and KE↔PE conversion during coast.
 
-CSV columns used (0-indexed):
-    0: t
-    1-3: x, y, z [km]
-    4-6: vx, vy, vz [km/s]
-    26-28: throttle_0, throttle_1, throttle_2
+CSV columns used, found by name in the header: t, x, y, z, vx, vy, vz and
+throttle_0.
 
     uv run plot.py
 """
@@ -29,6 +26,21 @@ HERE = Path(__file__).parent
 EARTH_RADIUS_KM = 6378.137
 
 
+def _load_columns(path: Path) -> dict[str, np.ndarray]:
+    """Return each numeric column under its header name.
+
+    The config has one satellite, so the `entity` column is dropped.
+    """
+    header: list[str] = []
+    rows: list[list[float]] = []
+    for line in path.read_text().splitlines():
+        if line.startswith("# entity,"):
+            header = line.removeprefix("# ").split(",")[1:]
+        elif line and not line.startswith("#"):
+            rows.append([float(v) if v else np.nan for v in line.split(",")[1:]])
+    return dict(zip(header, np.array(rows).T, strict=True))
+
+
 def main() -> None:
     csv = HERE / "sim.csv"
     if not csv.exists():
@@ -36,11 +48,11 @@ def main() -> None:
         print("  orts run --config orts.toml --output stdout --format csv > sim.csv")
         return
 
-    data = np.loadtxt(csv, delimiter=",", comments="#")
-    t = data[:, 0]
-    pos = data[:, 1:4]
-    vel = data[:, 4:7]
-    throttle0 = data[:, 26]
+    columns = _load_columns(csv)
+    t = columns["t[s]"]
+    pos = np.column_stack([columns[f"{c}[km]"] for c in "xyz"])
+    vel = np.column_stack([columns[f"v{c}[km/s]"] for c in "xyz"])
+    throttle0 = columns["throttle_0"]
 
     altitude = np.linalg.norm(pos, axis=1) - EARTH_RADIUS_KM
     speed = np.linalg.norm(vel, axis=1)

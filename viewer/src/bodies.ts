@@ -119,21 +119,3 @@ export function getBodyRenderInfo(bodyId: string, bodies: BodyDefinitions): Body
 export function getBodyRadius(bodyId: string, bodies: BodyDefinitions): number | null {
   return bodies[bodyId]?.radiusKm ?? null;
 }
-
-/**
- * Extract a body id from an orts server entity path, or null if it's a
- * satellite / not one of the scene's bodies.
- *
- * Convention (orts-server specific — kept internal, not part of the public API):
- * - `/world/sat/*` → satellite (null)
- * - `/world/<bodyId>` where `<bodyId>` is in `bodies` → that body
- */
-export function entityPathToBodyId(entityPath: string, bodies: BodyDefinitions): string | null {
-  if (entityPath.startsWith("/world/sat/")) return null;
-  const segments = entityPath.split("/").filter(Boolean);
-  if (segments.length >= 2 && segments[0] === "world") {
-    const candidate = segments[segments.length - 1];
-    if (candidate in bodies) return candidate;
-  }
-  return null;
-}

@@ -27,16 +27,16 @@ def parse_csv(path: str) -> dict:
     with open(path) as f:
         for line in f:
             line = line.strip()
-            if line.startswith("# ") and "," in line and line.startswith("# t[s]"):
-                # Header line
-                header = [h.strip() for h in line[2:].split(",")]
+            if line.startswith("# entity,"):
+                # Header line; the config has one satellite, so its path is dropped
+                header = [h.strip() for h in line[2:].split(",")][1:]
             elif line.startswith("#"):
                 # Metadata comment
                 if "=" in line:
                     k, v = line[2:].split("=", 1)
                     metadata[k.strip()] = v.strip()
             else:
-                rows.append([float(x) for x in line.split(",")])
+                rows.append([float(x) for x in line.split(",")[1:]])
 
     if not header or not rows:
         print("Error: no data found in CSV", file=sys.stderr)

@@ -29,7 +29,7 @@ use orts::orbital::kepler::KeplerianElements;
 use orts::perturbations::ThirdBodyGravity;
 use orts::perturbations::ZonalGravity;
 use orts::record::archetypes::OrbitalState as RecordOrbitalState;
-use orts::record::components::{BodyRadius, GravitationalParameter};
+use orts::record::components::{BodyRadius, GravitationalParameter, Position3D};
 use orts::record::entity_path::EntityPath;
 use orts::record::recording::Recording;
 use orts::record::timeline::TimePoint;
@@ -615,11 +615,11 @@ fn main() {
 
     // Build recording
     let mut rec = Recording::new();
-    let earth_path = EntityPath::parse("/world/earth");
+    let earth_path = EntityPath::celestial_body("earth");
     rec.log_static(&earth_path, &GravitationalParameter(MU_EARTH));
     rec.log_static(&earth_path, &BodyRadius(R_EARTH));
 
-    let moon_path = EntityPath::parse("/world/moon");
+    let moon_path = EntityPath::celestial_body("moon");
     let moon_props = KnownBody::Moon.properties();
     rec.log_static(&moon_path, &GravitationalParameter(MU_MOON));
     rec.log_static(&moon_path, &BodyRadius(moon_props.radius));
@@ -1232,8 +1232,7 @@ fn main() {
         let moon_epoch = parking_epoch.add_seconds(t);
         let moon_pos = moon_ephem.position_eci(&moon_epoch).into_inner();
         let tp = TimePoint::new().with_sim_time(t).with_step(i);
-        let os = RecordOrbitalState::new(moon_pos, Vector3::zeros());
-        rec.log_orbital_state(&moon_path, &tp, &os);
+        rec.log_temporal(&moon_path, &tp, &Position3D(moon_pos));
     }
 
     let rrd_path = "orts/examples/apollo11/apollo11.rrd";
