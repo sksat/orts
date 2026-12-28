@@ -203,6 +203,8 @@ function CameraConfigurator({ profile }: { profile: DisplayScaleProfile }) {
   return null;
 }
 
+type OrbitControlsHandle = React.ComponentRef<typeof OrbitControls>;
+
 /**
  * A direction the camera is placed along when a frame is entered, in place of
  * the profile's default. `key` names the frame it was resolved in: the camera is
@@ -211,6 +213,17 @@ function CameraConfigurator({ profile }: { profile: DisplayScaleProfile }) {
 interface CameraAim {
   key: string;
   direction: [number, number, number];
+}
+
+/**
+ * Use up the motion a drag left for damping to play out, which would carry a
+ * camera placed now away again. The controls clear it in an undamped update.
+ */
+function stopDamping(controls: OrbitControlsHandle): void {
+  const { enableDamping } = controls;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = enableDamping;
 }
 
 /**
@@ -224,10 +237,13 @@ function CameraDistanceTransition({
   profile,
   overrideDistance,
   aim,
+  controlsRef,
 }: {
   profile: DisplayScaleProfile;
   overrideDistance?: number;
   aim?: CameraAim | null;
+  /** The controls to point back at the scene centre when an aim is applied. */
+  controlsRef?: React.RefObject<OrbitControlsHandle | null>;
 }) {
   const { camera } = useThree();
   // Empty sentinel so the first frame also snaps to the active profile's default
@@ -252,6 +268,13 @@ function CameraDistanceTransition({
       prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
       if (aim) {
+        // A pan moved the point the controls look at, and the aim is measured
+        // from the centre.
+        const controls = controlsRef?.current;
+        if (controls) {
+          stopDamping(controls);
+          controls.target.set(0, 0, 0);
+        }
         const [dx, dy, dz] = aim.direction;
         camera.position.set(dx * d, dy * d, dz * d);
       } else if (profile.defaultCameraDirection) {
@@ -485,6 +508,8 @@ export function OrbitSceneContents({
   // Detect if centered entity is a celestial body
   const centeredBodyId = centeredSatId != null ? celestialBodyId(centeredSatId) : null;
 
+  const controlsRef = useRef<OrbitControlsHandle>(null);
+
   // Display scale profile for the current view center
   const displayProfile = useMemo(
     () => getDisplayScaleProfile(referenceFrame.center),
@@ -618,9 +643,11 @@ export function OrbitSceneContents({
   // around a satellite, until the satellite has a position, and for the Sun side
   // until the Sun direction comes from an ephemeris: before then the display
   // frame is not the one the view settles in, or the Sun is a guess, and a
-  // placement made then would be kept. The key is the centre and the display
-  // frame's orientation, so the camera is placed again when either changes and
-  // not when the Sun direction drifts.
+  // placement made then would be kept. The key is the centre, the orientation asked
+  // for and the display frame, so the camera is placed again when one changes and
+  // not when the Sun direction drifts. The orientation counts beside the display
+  // frame because LVLH around a body is drawn in inertial axes, with the camera
+  // turning instead.
   const hasOrigin = originPosition != null;
   const cameraAim = useMemo<CameraAim | null>(() => {
     if (cameraFrom == null) return null;
@@ -632,7 +659,7 @@ export function OrbitSceneContents({
     );
     if (direction == null) return null;
     return {
-      key: `${encodeCenterKey(referenceFrame.center)}:${sceneDisplayFrame.kind}`,
+      key: `${encodeCenterKey(referenceFrame.center)}:${referenceFrame.orientation}:${sceneDisplayFrame.kind}`,
       direction,
     };
   }, [
@@ -642,6 +669,7 @@ export function OrbitSceneContents({
     hasOrigin,
     sunDirection,
     referenceFrame.center,
+    referenceFrame.orientation,
     sceneDisplayFrame.kind,
   ]);
 
@@ -722,8 +750,11 @@ export function OrbitSceneContents({
             profile={displayProfile}
             overrideDistance={cameraDistanceOverride}
             aim={cameraAim}
+            // A `target` of the caller's is where they want the camera to look.
+            controlsRef={controlsProps?.target == null ? controlsRef : undefined}
           />
           <OrbitControls
+            ref={controlsRef}
             enableDamping
             dampingFactor={0.1}
             minDistance={displayProfile.minDistance}

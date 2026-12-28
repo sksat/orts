@@ -89,6 +89,24 @@ export function axisLengthForSpan(span: number): number {
   return span * AXIS_LENGTH_RATIO;
 }
 
+/**
+ * Body-axis length where the caller gives none: from the drawn size of a model,
+ * at `modelScale` when it is drawn at another scale than its own.
+ *
+ * A model of unknown native span has no drawn size to go by and gets a multiple
+ * of its scale; a marker gets three of its default diameters.
+ */
+export function defaultAxisLength(
+  config: SatelliteModelConfig | null,
+  modelScale = config?.scale,
+): number {
+  if (modelScale == null) return DEFAULT_SPHERE_RADIUS * 6;
+  const nativeSpan = config?.nativeSpanUnits;
+  return nativeSpan != null && nativeSpan > 0
+    ? axisLengthForSpan(modelScale * nativeSpan)
+    : modelScale * 5;
+}
+
 /** Reference-frame axis length for a scene whose spacecraft has this apparent size. */
 export function frameAxisLengthForSpan(span: number): number {
   return span * FRAME_AXIS_LENGTH_RATIO;

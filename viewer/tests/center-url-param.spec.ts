@@ -235,3 +235,101 @@ test("a celestial body picked as the centre is centred again after a reload", as
   await open();
   await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
 });
+
+interface View {
+  position: [number, number, number];
+  forward: [number, number, number];
+}
+
+const cameraView = (page: Page): Promise<View | null> =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as { __debug_get_camera_view?: () => View | null }
+      ).__debug_get_camera_view?.() ?? null,
+  );
+
+/** Cosine of the angle between two vectors of any length; -1 when there is no view yet. */
+const cosine = (a: number[] | undefined, b: number[]): number =>
+  a == null
+    ? -1
+    : a.reduce((sum, v, i) => sum + v * b[i], 0) / (Math.hypot(...a) * Math.hypot(...b));
+
+test("a camera placed again looks at the centre, wherever the reader had panned", async ({
+  page,
+}) => {
+  await page.goto("/?noAutoConnect=1&center=satellite:default&cameraFrom=dir:-1,0.6,0.3");
+  await loadCsv(page);
+  const want = [-1, 0.6, 0.3];
+  await expect
+    .poll(async () => cosine((await cameraView(page))?.position, want), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+
+  // Pan: the right button drags the point the camera looks at off the satellite.
+  const box = await page.locator("canvas").first().boundingBox();
+  if (!box) throw new Error("no canvas");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(cx + 200, cy + 120, { steps: 5 });
+  await page.mouse.up({ button: "right" });
+  const towardCentre = async () => {
+    const view = await cameraView(page);
+    return cosine(
+      view?.forward,
+      (view?.position ?? [0, 0, 1]).map((v) => -v),
+    );
+  };
+  await expect.poll(towardCentre).toBeLessThan(0.999);
+
+  await page.locator('[data-testid="frame-orientation-inertial"]').click();
+  await expect
+    .poll(async () => cosine((await cameraView(page))?.position, want))
+    .toBeGreaterThan(0.9999);
+  await expect.poll(towardCentre).toBeGreaterThan(0.9999);
+});
+
+test("leaving the orbit frame of a body places the camera again", async ({ page }) => {
+  const moon = "/world/celestial_body/moon";
+  const csvPath = join(tmpdir(), `orts-aim-body-${Date.now()}-${Math.random()}.csv`);
+  // A quarter of the Moon's orbit, which the camera follows in LVLH.
+  const [r, v] = [384400, 1.022];
+  const row = (id: string, t: number, radius: number, speed: number, angle: number) =>
+    [
+      id,
+      t,
+      radius * Math.cos(angle),
+      radius * Math.sin(angle),
+      0,
+      -speed * Math.sin(angle),
+      speed * Math.cos(angle),
+      0,
+    ].join(",");
+  const steps = Array.from({ length: 41 }, (_, i) => i / 40);
+  const span = ((Math.PI / 2) * r) / v;
+  writeFileSync(
+    csvPath,
+    [
+      "# mu = 398600.4418 km^3/s^2",
+      "# epoch_jd = 2451545.0",
+      "# central_body = earth",
+      "# central_body_radius = 6378.137 km",
+      "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s]",
+      ...steps.map((f) => row(moon, f * span, r, v, (f * Math.PI) / 2)),
+      ...steps.map((f) => row("/world/sat/a", f * span, 7378, 7.35, f)),
+    ].join("\n"),
+  );
+  const want = [1, 0.2, 0.3];
+  await page.goto(`/?noAutoConnect=1&center=satellite:${moon}&cameraFrom=dir:${want.join(",")}`);
+  await page.locator('input[type="file"]').setInputFiles(csvPath);
+  await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
+  const alongAim = async () => cosine((await cameraView(page))?.position, want);
+  await expect.poll(alongAim, { timeout: 15000 }).toBeGreaterThan(0.999);
+
+  // Back to the start of the recording: the camera turns with the Moon.
+  await page.locator('[data-testid="time-slider"]').fill("0");
+  await expect.poll(alongAim).toBeLessThan(0.9);
+
+  await page.locator('[data-testid="frame-orientation-inertial"]').click();
+  await expect.poll(alongAim).toBeGreaterThan(0.999);
+});

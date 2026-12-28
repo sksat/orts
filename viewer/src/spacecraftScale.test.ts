@@ -9,6 +9,7 @@ import {
   DEFAULT_CAMERA_FOV_DEGREES,
   DEFAULT_CUBE_HALF_EXTENT,
   DEFAULT_SPHERE_RADIUS,
+  defaultAxisLength,
   defaultMarkerSize,
   drawnExtentForSpan,
   frameAxisLengthForSpan,
@@ -36,6 +37,21 @@ const UNMEASURED: SatelliteModelConfig = {
   scale: 0.0002,
   rotation: [0, 0, 0],
 };
+
+describe("defaultAxisLength", () => {
+  it("does not depend on the unit a model was built in", () => {
+    // The same spacecraft drawn the same size, exported in metres and in mm.
+    const metres = { ...MEASURED, nativeSpanUnits: 10, scale: 0.003 };
+    const millimetres = { ...MEASURED, nativeSpanUnits: 10_000, scale: 0.000003 };
+
+    expect(defaultAxisLength(millimetres)).toBeCloseTo(defaultAxisLength(metres), 12);
+  });
+
+  it("reaches past the model, at the scale it is drawn at", () => {
+    expect(defaultAxisLength(MEASURED)).toBeGreaterThan((0.0003 * 111.99) / 2);
+    expect(defaultAxisLength(MEASURED, 0.001)).toBeGreaterThan((0.001 * 111.99) / 2);
+  });
+});
 
 describe("resolveVisualSpan", () => {
   it("multiplies a measured model's native span by its scale", () => {

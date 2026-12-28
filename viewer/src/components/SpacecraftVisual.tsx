@@ -7,7 +7,7 @@ import {
   useSatelliteModelFailures,
 } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
-import { DEFAULT_SPHERE_RADIUS } from "../spacecraftScale.js";
+import { DEFAULT_SPHERE_RADIUS, defaultAxisLength } from "../spacecraftScale.js";
 import { BodyAxes } from "./BodyAxes.js";
 import { PrimitiveMarker } from "./PrimitiveMarker.js";
 import { SatelliteModel } from "./SatelliteModel.js";
@@ -142,10 +142,7 @@ export function SpacecraftVisual({
   // The default axis length follows the scale the model is *drawn* at, not the
   // registry's: overriding one without the other would silently change the ratio
   // between a spacecraft and its axes.
-  const effectiveModelScale = modelScale ?? modelConfig?.scale;
-  const resolvedAxisLength =
-    axisLength ??
-    (effectiveModelScale != null ? effectiveModelScale * 5 : DEFAULT_SPHERE_RADIUS * 6);
+  const resolvedAxisLength = axisLength ?? defaultAxisLength(modelConfig, modelScale);
 
   const bodyAxes = quaternion ? (
     <BodyAxes

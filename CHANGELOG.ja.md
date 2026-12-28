@@ -1823,6 +1823,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- 軌道ビューで、ISS のように 3D モデルで描く衛星の機体軸が見えるようにした。これまでは長さがモデルの
+  約 4% で、モデルの中に隠れていた。
 - 衛星が 1 機の CSV を開いたとき、高度・比エネルギー・角運動量・速さのチャートが正しい値を
   示すようにした。これまでは、一時停止するまで 0 のままだった。CSV にはこれらの
   列が無いので、`.rrd` と同じように位置と速度から計算する。

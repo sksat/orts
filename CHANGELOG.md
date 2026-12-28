@@ -2374,6 +2374,8 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- The orbit view shows the body axes of a satellite drawn with a 3D model, such as
+  the ISS. They were about 4% of the model's size and hidden inside it.
 - Opening a CSV of one satellite shows its altitude, specific energy, angular
   momentum and speed in the charts. They read 0 until the view was paused: a
   CSV has no columns for them, and the viewer now computes them from the position
