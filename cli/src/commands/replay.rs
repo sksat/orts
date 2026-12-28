@@ -163,7 +163,10 @@ fn load_replay_data(path: &str) -> ReplayData {
     }
 }
 
-/// One `SatelliteInfo` per entity, in entity-path order.
+/// One `SatelliteInfo` per satellite, in entity-path order.
+///
+/// The other entities reach the viewer through their states alone: it draws a
+/// celestial body or a bare trajectory by the entity path.
 ///
 /// `period` is 0: the RRD's metadata carries the period of the first satellite
 /// only, and replay does not read it yet (see #441).
@@ -173,8 +176,9 @@ fn satellite_infos(
 ) -> Vec<SatelliteInfo> {
     states_by_entity
         .iter()
-        .map(|(ep_str, states)| {
-            let ep = EntityPath::parse(ep_str);
+        .map(|(path, states)| (EntityPath::parse(path), states))
+        .filter(|(ep, _)| ep.is_satellite())
+        .map(|(ep, states)| {
             let first = &states[0];
             let r_mag =
                 (first.position[0].powi(2) + first.position[1].powi(2) + first.position[2].powi(2))
@@ -189,6 +193,23 @@ fn satellite_infos(
             }
         })
         .collect()
+}
+
+/// The bodies to fetch textures for: the central one and every other celestial
+/// body the recording holds, once each.
+fn texture_bodies(
+    central_body: &str,
+    states_by_entity: &BTreeMap<String, Vec<HistoryState>>,
+) -> Vec<String> {
+    let mut bodies = vec![central_body.to_string()];
+    for path in states_by_entity.keys() {
+        if let Some(name) = EntityPath::parse(path).celestial_body_name()
+            && !bodies.iter().any(|body| body == name)
+        {
+            bodies.push(name.to_string());
+        }
+    }
+    bodies
 }
 
 /// Estimate dt from the median time step of the first entity by path.
@@ -255,16 +276,7 @@ async fn async_server(data: Arc<ReplayData>, port: u16) {
         Arc::clone(&texture_cache),
         ws_tx.clone(),
     );
-    // Request textures for the central body and any secondary bodies
-    let mut bodies = vec![data.central_body.clone()];
-    for entity_path in data.states_by_entity.keys() {
-        let ep = EntityPath::parse(entity_path);
-        // Non-satellite entities (e.g. /world/moon) are secondary bodies
-        if !entity_path.starts_with("/world/sat/") {
-            bodies.push(ep.name().to_string());
-        }
-    }
-    bodies.dedup();
+    let bodies = texture_bodies(&data.central_body, &data.states_by_entity);
     let _ = texture_request_tx.send(bodies).await;
 
     let state = ReplayAppState { data, ws_tx };
@@ -402,6 +414,27 @@ fn handle_query_range(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn satellite_infos_and_textures_go_by_the_kind_in_the_path() {
+        let mut by_entity = BTreeMap::new();
+        for path in [
+            "/world/analysis/error_km/outbound",
+            "/world/celestial_body/moon/outbound",
+            "/world/celestial_body/moon/return",
+            "/world/ref/artemis1/outbound",
+            "/world/sat/artemis1/outbound",
+        ] {
+            by_entity.insert(path.to_string(), vec![make_test_state(path, 0.0)]);
+        }
+
+        let ids: Vec<String> = satellite_infos(&by_entity, 6378.137)
+            .into_iter()
+            .map(|info| info.id)
+            .collect();
+        assert_eq!(ids, ["/world/sat/artemis1/outbound"]);
+        assert_eq!(texture_bodies("earth", &by_entity), ["earth", "moon"]);
+    }
+
     /// Only what the viewer can draw correctly gets past `orts replay`.
     #[test]
     fn replay_refuses_recordings_propagated_outside_simple_eci() {
@@ -538,7 +571,7 @@ mod tests {
             .map(|i| make_test_state("/world/sat/apollo11", i as f64 * 60.0))
             .collect();
         let moon_states: Vec<HistoryState> = (0..100)
-            .map(|i| make_test_state("/world/moon", i as f64 * 60.0))
+            .map(|i| make_test_state("/world/celestial_body/moon", i as f64 * 60.0))
             .collect();
 
         let mut all_states = sat_states.clone();
@@ -546,7 +579,7 @@ mod tests {
         all_states.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
 
         by_entity.insert("/world/sat/apollo11".to_string(), sat_states);
-        by_entity.insert("/world/moon".to_string(), moon_states);
+        by_entity.insert("/world/celestial_body/moon".to_string(), moon_states);
 
         let data = ReplayData {
             info_json: String::new(),
@@ -563,7 +596,7 @@ mod tests {
             .count();
         let moon_count = overview
             .iter()
-            .filter(|s| s.entity_path == EntityPath::parse("/world/moon"))
+            .filter(|s| s.entity_path == EntityPath::parse("/world/celestial_body/moon"))
             .count();
         assert!(sat_count > 0, "overview should include satellite data");
         assert!(moon_count > 0, "overview should include moon data");

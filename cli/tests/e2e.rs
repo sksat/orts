@@ -50,7 +50,7 @@ fn test_cli_output_has_header() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("# orts simulation"));
     assert!(stdout.contains("# mu ="));
-    assert!(stdout.contains("# t[s],x[km]"));
+    assert!(stdout.contains("# entity,t[s],x[km]"));
 }
 
 #[test]
@@ -69,19 +69,20 @@ fn test_cli_output_is_csv() {
         data_lines.len()
     );
 
-    // Each data line should have 13 comma-separated fields
+    // Each data line should have the entity path and 13 numbers
     // (t, x, y, z, vx, vy, vz, a, e, i, raan, omega, nu)
     for line in &data_lines {
         let fields: Vec<&str> = line.split(',').collect();
         assert_eq!(
             fields.len(),
-            13,
-            "Expected 13 fields in CSV line, got {}: '{}'",
+            14,
+            "Expected 14 fields in CSV line, got {}: '{}'",
             fields.len(),
             line
         );
-        // Each field should be a valid f64
-        for field in &fields {
+        assert_eq!(fields[0], "/world/sat/sat-0");
+        // Each other field should be a valid f64
+        for field in &fields[1..] {
             field.trim().parse::<f64>().unwrap_or_else(|_| {
                 panic!("Field '{}' in line '{}' is not a valid f64", field, line)
             });
@@ -198,8 +199,8 @@ fn test_cli_config_file() {
     assert!(data_lines.len() > 10, "Expected many data lines");
     assert_eq!(
         data_lines[0].split(',').count(),
-        13,
-        "Expected 13 CSV fields"
+        14,
+        "Expected 14 CSV fields"
     );
 
     // Invariant: orbital radius ≈ 6778 km (Earth radius 6378 + 400 km altitude)
@@ -323,7 +324,11 @@ fn test_cli_orbit_input_errors_exit_one() {
 
 /// Parse a CSV data line into (t, x, y, z, vx, vy, vz)
 fn parse_csv_line(line: &str) -> (f64, f64, f64, f64, f64, f64, f64) {
-    let fields: Vec<f64> = line.split(',').map(|f| f.trim().parse().unwrap()).collect();
+    let fields: Vec<f64> = line
+        .split(',')
+        .skip(1) // the entity
+        .map(|f| f.trim().parse().unwrap())
+        .collect();
     (
         fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6],
     )
@@ -365,7 +370,7 @@ fn test_cli_tle_from_stdin() {
         "Missing TLE/OMM header in: {}",
         stdout.lines().take(10).collect::<Vec<_>>().join("\n")
     );
-    // Should produce CSV data with 13 fields
+    // Should produce CSV data with 14 fields
     let data_lines: Vec<&str> = stdout.lines().filter(|l| !l.starts_with('#')).collect();
     assert!(
         data_lines.len() > 10,
@@ -374,8 +379,8 @@ fn test_cli_tle_from_stdin() {
     );
     assert_eq!(
         data_lines[0].split(',').count(),
-        13,
-        "Expected 13 CSV fields"
+        14,
+        "Expected 14 CSV fields"
     );
 }
 
@@ -405,21 +410,16 @@ fn test_cli_config_file_multi_satellite() {
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("# satellites = iss, sso"),
-        "Header should list both satellites"
-    );
-
     let data_lines: Vec<&str> = stdout
         .lines()
         .filter(|line| !line.starts_with('#'))
         .collect();
     assert!(data_lines.len() > 10, "Expected many data lines");
-    // Multi-satellite format: satellite_id + 13 = 14 columns
+    // The same 14 columns as a single satellite
     assert_eq!(
         data_lines[0].split(',').count(),
         14,
-        "Expected 14 CSV fields (satellite_id + 13)"
+        "Expected 14 CSV fields"
     );
 
     // Check both satellites appear and have plausible radii
@@ -427,28 +427,28 @@ fn test_cli_config_file_multi_satellite() {
     let mut sso_count = 0;
     for line in &data_lines {
         let fields: Vec<&str> = line.split(',').collect();
-        let sat_id = fields[0].trim();
+        let entity = fields[0].trim();
         // Fields 1..=7 are t, x, y, z, vx, vy, vz
         let x: f64 = fields[2].trim().parse().unwrap();
         let y: f64 = fields[3].trim().parse().unwrap();
         let z: f64 = fields[4].trim().parse().unwrap();
         let r = (x * x + y * y + z * z).sqrt();
-        match sat_id {
-            "iss" => {
+        match entity {
+            "/world/sat/iss" => {
                 iss_count += 1;
                 assert!(
                     (r - 6778.0).abs() < 50.0,
                     "ISS radius {r:.1} km out of range"
                 );
             }
-            "sso" => {
+            "/world/sat/sso" => {
                 sso_count += 1;
                 assert!(
                     (r - 7178.0).abs() < 50.0,
                     "SSO radius {r:.1} km out of range"
                 );
             }
-            _ => panic!("Unexpected satellite_id: {sat_id}"),
+            _ => panic!("Unexpected entity: {entity}"),
         }
     }
     assert!(iss_count > 5, "Expected ISS data rows, got {iss_count}");
@@ -628,12 +628,12 @@ fn test_controlled_simulation_via_config() {
         data_lines.len()
     );
 
-    // Each line should have CSV fields (at least 7: t, x, y, z, vx, vy, vz).
+    // Each line should have CSV fields (at least 8: entity, t, x, y, z, vx, vy, vz).
     for line in &data_lines[..3] {
         let fields: Vec<&str> = line.split(',').collect();
         assert!(
-            fields.len() >= 7,
-            "Expected >=7 CSV fields, got {}: {line}",
+            fields.len() >= 8,
+            "Expected >=8 CSV fields, got {}: {line}",
             fields.len()
         );
     }
@@ -642,6 +642,7 @@ fn test_controlled_simulation_via_config() {
     let last_line = data_lines.last().unwrap();
     let fields: Vec<f64> = last_line
         .split(',')
+        .skip(1)
         .take(4)
         .map(|s| s.parse().unwrap())
         .collect();
@@ -1054,34 +1055,20 @@ const PERIOD_400KM_S: f64 = 5553.624;
 /// The circular orbit 800 km up.
 const PERIOD_800KM_S: f64 = 6052.414;
 
-/// Return the last `t` reached in each satellite's CSV section.
-///
-/// Reads the section markers rather than the rows, because the single- and
-/// multi-satellite CSVs differ in shape: only the multi-satellite one prefixes
-/// each row with the id.
-fn final_t_per_section(csv: &str) -> Vec<(String, f64)> {
+/// Return the last `t` reached by each entity, in the order of the CSV.
+fn final_t_per_entity(csv: &str) -> Vec<(String, f64)> {
     let mut out: Vec<(String, f64)> = Vec::new();
-    let mut multi = false;
-    for line in csv.lines() {
-        if let Some(rest) = line.strip_prefix("# --- ") {
-            let id = rest.trim_end_matches(" ---").to_string();
-            out.push((id, f64::NAN));
-            continue;
-        }
-        if line.starts_with("# satellite_id,") {
-            multi = true;
-            continue;
-        }
-        if line.starts_with('#') || line.trim().is_empty() || line.starts_with("t[") {
-            continue;
-        }
-        let cols: Vec<&str> = line.split(',').collect();
-        let t: f64 = cols[usize::from(multi)]
+    for line in csv.lines().filter(|l| !l.starts_with('#')) {
+        let mut cells = line.split(',');
+        let entity = cells.next().expect("an entity cell");
+        let t: f64 = cells
+            .next()
+            .expect("a t cell")
             .parse()
             .expect("a numeric t column");
         match out.last_mut() {
-            Some(entry) => entry.1 = t,
-            None => out.push((String::from("(single)"), t)),
+            Some(last) if last.0 == entity => last.1 = t,
+            _ => out.push((entity.to_string(), t)),
         }
     }
     out
@@ -1118,8 +1105,8 @@ fn duration_sets_the_end_time_and_leaves_the_period_alone() {
         csv.lines().take(10).collect::<Vec<_>>().join("\n")
     );
 
-    let finals = final_t_per_section(&csv);
-    assert_eq!(finals.len(), 1, "one satellite, one section: {finals:?}");
+    let finals = final_t_per_entity(&csv);
+    assert_eq!(finals.len(), 1, "one satellite: {finals:?}");
     assert!(
         (finals[0].1 - 120.0).abs() < 1e-9,
         "the run should still end at the requested duration, got {finals:?}"
@@ -1191,8 +1178,8 @@ initial_angular_velocity = [0.0, 0.0, 0.01]
         csv.lines().take(10).collect::<Vec<_>>().join("\n")
     );
 
-    let finals = final_t_per_section(&csv);
-    assert_eq!(finals.len(), 1, "one satellite, one section: {finals:?}");
+    let finals = final_t_per_entity(&csv);
+    assert_eq!(finals.len(), 1, "one satellite: {finals:?}");
     assert!(
         (finals[0].1 - 120.0).abs() < 1e-9,
         "the spacecraft run should end at the requested duration, got {finals:?}"
@@ -1212,10 +1199,16 @@ fn a_fleet_without_duration_ends_each_satellite_at_its_own_period() {
         "altitude=800,id=high",
     ]);
 
-    let finals = final_t_per_section(&csv);
-    assert_eq!(finals.len(), 2, "two sections expected: {finals:?}");
-    let low = finals.iter().find(|(id, _)| id == "low").expect("low");
-    let high = finals.iter().find(|(id, _)| id == "high").expect("high");
+    let finals = final_t_per_entity(&csv);
+    assert_eq!(finals.len(), 2, "two satellites expected: {finals:?}");
+    let low = finals
+        .iter()
+        .find(|(id, _)| id == "/world/sat/low")
+        .expect("low");
+    let high = finals
+        .iter()
+        .find(|(id, _)| id == "/world/sat/high")
+        .expect("high");
     assert!(
         (low.1 - PERIOD_400KM_S).abs() < 1.0,
         "low should end at its own period, got {}",
@@ -1241,8 +1234,8 @@ fn duration_applies_to_every_satellite_in_a_fleet() {
         "120",
     ]);
 
-    let finals = final_t_per_section(&csv);
-    assert_eq!(finals.len(), 2, "two sections expected: {finals:?}");
+    let finals = final_t_per_entity(&csv);
+    assert_eq!(finals.len(), 2, "two satellites expected: {finals:?}");
     for (id, t) in &finals {
         assert!(
             (t - 120.0).abs() < 1e-9,
@@ -1459,7 +1452,7 @@ fn a_run_starting_inside_the_atmosphere_terminates_at_t0() {
         .collect();
     assert_eq!(rows.len(), 1, "one sample at t0: {rows:?}");
     assert!(
-        rows[0].starts_with("0.000,"),
+        rows[0].starts_with("/world/sat/sat-0,0.000,"),
         "the sample sits at t0: {}",
         rows[0]
     );

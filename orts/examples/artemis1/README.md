@@ -56,15 +56,15 @@ rerun orts/examples/artemis1/artemis1.rrd
 
 | Entity path prefix | Kind | phase_key (suffix) | タイムライン |
 |---|---|---|---|
-| `/world/earth` | mu + radius | — (static) | — |
-| `/world/moon/<phase_key>` | Moon 軌道 (位置 + 数値微分速度) | `outbound`, `opf_fill`, `chain`, `rpf_fill`, `return` | sim_time |
+| `/world/celestial_body/earth` | mu + radius | — (static) | — |
+| `/world/celestial_body/moon/<phase_key>` | Moon 軌道 (位置 + 数値微分速度) | `outbound`, `opf_fill`, `chain`, `rpf_fill`, `return` | sim_time |
 | `/world/sat/artemis1/<phase_key>` | 伝播された Orion 軌道 | 同上 | sim_time |
 | `/world/ref/artemis1/<phase_key>` | JPL Horizons `-1023` 参照軌道 | 同上 | sim_time |
 | `/world/analysis/error_km/<phase_key>` | 伝播 − 参照 の誤差 (Δ位置 [km] + Δ速度 [km/s]) | 同上 | sim_time |
 
 Rerun の 3D view で各フェーズのトグルができる。sim_time は 2022-11-17T00:00:00Z = 0 s origin で全フェーズ共通。
 
-> **Note**: Moon は Position3D のみ、それ以外のエンティティは `OrbitalState` (Position3D + Velocity3D) で log している。`save_as_rrd` は任意の Component を generic に書き出すため、コンポーネントの組み合わせに制約はない。
+> **Note**: 時系列はどれも `OrbitalState` (Position3D + Velocity3D) で log している。`save_as_rrd` は任意の Component を generic に書き出すため、コンポーネントの組み合わせに制約はない。
 
 ### 静的 PNG (matplotlib)
 

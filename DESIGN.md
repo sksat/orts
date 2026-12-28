@@ -9,7 +9,7 @@ orts は宇宙機シミュレーション (軌道力学 + 姿勢力学) を対�
 
 Rerun (https://rerun.io/) のデータフォーマット設計を参考に、ECS (Entity-Component-System) ベースのデータモデルを採用する。
 
-- **Entity**: 階層パスで識別されるオブジェクト (例: `/world/earth`, `/world/sat/iss`)
+- **Entity**: 階層パスで識別されるオブジェクト (例: `/world/celestial_body/earth`, `/world/sat/iss`)
 - **Component**: データの最小単位 (`Position3D`, `Velocity3D` など)
 - **Archetype**: Component のバンドル (`OrbitalState`, `CelestialBody` など)
 
@@ -18,6 +18,29 @@ Rerun (https://rerun.io/) のデータフォーマット設計を参考に、ECS
 
 デフォルトの保存形式は Rerun の `.rrd` フォーマット (Apache Arrow IPC ベース、MIT/Apache 2.0 デュアルライセンス) とする。
 Rerun SDK を logging-only モードで使用することで、Rerun Viewer からの再解析やクエリも可能にする。
+
+### entity path の規約
+
+記録したものが何であるかは、entity path の `/world/` の直後の segment で決める。
+
+| path | 扱い |
+|---|---|
+| `/world/sat/<id>` とその下 | 衛星 |
+| `/world/celestial_body/<id>` とその下 (例: `/world/celestial_body/moon`) | 天体 |
+| それ以外 (例: `/world/ref/...`, `/world/analysis/...`) | 種別なし。軌跡だけを描く |
+
+- 名前では判定しない。`/world/moon` のように天体を直下に置くと、読む側が既知の天体の一覧と照合することになり、一覧に無い天体 (Phobos など) を天体として扱えない。最後の segment で照合する方法は、区間ごとに分けた `/world/celestial_body/moon/outbound` も見落とす
+- 種別を表す metadata は `.rrd` にも CSV にも持たない。path と metadata の 2 箇所に種別を書くと、食い違ったときにどちらが正しいのか判断できない
+- 天体の id は小文字で書く。`# central_body` や viewer の天体定義と同じ綴りになる
+
+### CSV
+
+`orts run --format csv` と `orts convert` は同じ writer を使い、同じ形式の CSV を書く。
+
+- **記録した entity をすべて書く**: 時系列を持つ entity は、衛星でも天体でも解析値でも書き出す。`convert` が一部だけを選ぶと、`.rrd` に入っているものが変換の過程で黙って消える。時系列を持たない entity (静的な値だけの中心天体など) には書く行がない
+- **形式は 1 つ**: 1 列目は常に `entity` で、値は entity path 全体。衛星が 1 機のときだけ列を省く形式は、読む側が列の位置を場合分けすることになるので採らない
+- **列は全 entity の和集合**: ある entity が持たない値は空欄にする。0 を書くと測定値と区別できない。位置だけを記録した entity の速度も空欄になる
+- **軌道要素は衛星だけに書く**: 中心天体の μ で計算するので、天体や参照軌道の行では意味を持つとは限らない
 
 ## CLI
 

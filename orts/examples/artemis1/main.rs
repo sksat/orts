@@ -274,7 +274,7 @@ use orts::perturbations::{ConstantThrust, ThirdBodyGravity, ZonalGravity};
 #[cfg(feature = "fetch-horizons")]
 use orts::record::archetypes::OrbitalState as RecordOrbitalState;
 #[cfg(feature = "fetch-horizons")]
-use orts::record::components::{BodyRadius, GravitationalParameter, Position3D};
+use orts::record::components::{BodyRadius, GravitationalParameter};
 #[cfg(feature = "fetch-horizons")]
 use orts::record::entity_path::EntityPath;
 #[cfg(feature = "fetch-horizons")]
@@ -946,10 +946,10 @@ fn main() {
     // GM_EARTH) lands in both places at once.
     let mut rec = Recording::new();
     let earth_props = arika::body::KnownBody::Earth.properties();
-    let earth_path = EntityPath::parse("/world/earth");
+    let earth_path = EntityPath::celestial_body("earth");
     rec.log_static(&earth_path, &GravitationalParameter(earth_props.mu));
     rec.log_static(&earth_path, &BodyRadius(earth_props.radius));
-    let moon_path = EntityPath::parse("/world/moon");
+    let moon_path = EntityPath::celestial_body("moon");
     let moon_props = arika::body::KnownBody::Moon.properties();
     rec.log_static(&moon_path, &GravitationalParameter(moon_props.mu));
     rec.log_static(&moon_path, &BodyRadius(moon_props.radius));
@@ -2084,7 +2084,7 @@ impl<'a> ChainRecording<'a> {
             sat_path: EntityPath::parse("/world/sat/artemis1/_placeholder"),
             ref_path: EntityPath::parse("/world/ref/artemis1/_placeholder"),
             err_path: EntityPath::parse("/world/analysis/error_km/_placeholder"),
-            moon_path: EntityPath::parse("/world/moon/_placeholder"),
+            moon_path: EntityPath::celestial_body("moon").join("_placeholder"),
             step: 0,
             last_log_sim_t: f64::NEG_INFINITY,
             sim_t_offset: 0.0,
@@ -2105,7 +2105,7 @@ impl<'a> ChainRecording<'a> {
         self.sat_path = EntityPath::parse(&format!("/world/sat/artemis1/{phase_key}"));
         self.ref_path = EntityPath::parse(&format!("/world/ref/artemis1/{phase_key}"));
         self.err_path = EntityPath::parse(&format!("/world/analysis/error_km/{phase_key}"));
-        self.moon_path = EntityPath::parse(&format!("/world/moon/{phase_key}"));
+        self.moon_path = EntityPath::celestial_body("moon").join(phase_key);
         self.sim_t_offset = mission_elapsed_seconds;
         self.last_log_sim_t = f64::NEG_INFINITY;
     }
@@ -2132,9 +2132,8 @@ impl<'a> ChainRecording<'a> {
     /// endpoints are always present in the RRD regardless of where
     /// they land relative to the throttle cadence.
     ///
-    /// Spacecraft and reference orbits are logged as
-    /// [`RecordOrbitalState`] (position + velocity). Moon is logged
-    /// as Position3D only since only its trajectory is needed.
+    /// Spacecraft, reference and Moon orbits are logged as
+    /// [`RecordOrbitalState`] (position + velocity).
     /// The error vector carries both Δ-position and Δ-velocity.
     fn force_log(
         &mut self,
@@ -2174,12 +2173,18 @@ impl<'a> ChainRecording<'a> {
         }
 
         // Moon trajectory. Logged on the same timeline as the
-        // spacecraft so Rerun's 3D view can animate them together.
-        // Only Position3D is needed — the generic column export no
-        // longer requires a Position3D+Velocity3D pair.
-        let moon_pos = moon_ephem.position_eci(&epoch).into_inner();
-        self.rec
-            .log_temporal(&self.moon_path, &tp, &Position3D(moon_pos));
+        // spacecraft so Rerun's 3D view can animate them together. The
+        // velocity, by central difference of the ephemeris, is what
+        // `plot_trajectory.py` builds the Earth-Moon rotating frame from.
+        const HALF_STEP_S: f64 = 30.0;
+        let moon_at = |offset: f64| {
+            moon_ephem
+                .position_eci(&epoch.add_seconds(offset))
+                .into_inner()
+        };
+        let moon_vel = (moon_at(HALF_STEP_S) - moon_at(-HALF_STEP_S)) / (2.0 * HALF_STEP_S);
+        let moon_os = RecordOrbitalState::new(moon_at(0.0), moon_vel);
+        self.rec.log_orbital_state(&self.moon_path, &tp, &moon_os);
 
         self.step += 1;
         self.last_log_sim_t = sim_t;
@@ -2222,7 +2227,7 @@ impl<'a> ChainRecording<'a> {
 ///   `rerun_export::save_as_rrd`'s "Position3D + Velocity3D present"
 ///   precondition; the Δvelocity axis is also independently useful in
 ///   Rerun's chart view for diagnosing burn residuals vs. coast drift.
-/// - `/world/moon` — Moon `OrbitalState` at the same epochs (position
+/// - `/world/celestial_body/moon` — Moon `OrbitalState` at the same epochs (position
 ///   from the ephemeris, velocity by central finite difference), so
 ///   the 3D view can animate Moon motion alongside the spacecraft.
 ///

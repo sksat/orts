@@ -6,7 +6,8 @@ use super::CmdError;
 ///
 /// Uses [`load_as_recording`] to reconstruct a full [`Recording`] from the
 /// .rrd file, then outputs CSV using [`write_recording_as_csv`] — the same
-/// code path as `orts run --format csv`.
+/// code path as `orts run --format csv`. Every entity with a time series is
+/// converted, not only the satellites.
 pub fn run_convert(
     input: &str,
     format: ConvertFormat,
@@ -19,7 +20,7 @@ pub fn run_convert(
 
             let write_csv = |w: &mut dyn std::io::Write| -> std::io::Result<()> {
                 writeln!(w, "# Converted from {input}")?;
-                super::run::write_recording_as_csv(w, &rec, None)
+                super::run::write_recording_as_csv(w, &rec)
             };
 
             // A write that fails — a reader that closes the pipe early

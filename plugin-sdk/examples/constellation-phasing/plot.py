@@ -37,27 +37,18 @@ MU_KM3_S2 = 398600.4418
 def _load_multisat_csv(path: Path) -> dict[str, np.ndarray]:
     """Return {sat_id: array of shape (N, 8) with cols t,x,y,z,vx,vy,vz,sma}.
 
-    Handles both formats:
-    - multi-sat: lines start with `sat-N,t,x,y,z,vx,vy,vz,sma,...`
-    - single-sat: lines start with `t,x,y,z,vx,vy,vz,sma,...` (no sat_id column)
+    Each row starts with the entity path, `/world/sat/sat-N`.
     """
     buckets: dict[str, list[list[float]]] = defaultdict(list)
     with path.open() as f:
         for line in f:
-            if line.startswith("#") or not line.strip() or line[0].isalpha() and not line.startswith("sat-"):
+            if line.startswith("#") or not line.strip():
                 continue
-            parts = line.rstrip().split(",")
-            if parts[0].startswith("sat-"):
-                sid = parts[0]
-                data = parts[1:9]
-            else:
-                # Single-sat format: no sat_id column.
-                sid = "sat-0"
-                data = parts[0:8]
-            try:
-                buckets[sid].append([float(x) for x in data])
-            except ValueError:
+            entity, *cells = line.rstrip().split(",")
+            if not entity.startswith("/world/sat/"):
                 continue
+            sid = entity.rsplit("/", 1)[-1]
+            buckets[sid].append([float(x) for x in cells[:8]])
     return {sid: np.asarray(rows) for sid, rows in buckets.items()}
 
 

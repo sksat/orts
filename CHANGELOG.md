@@ -14,6 +14,12 @@ section is subdivided by package.
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `EntityPath::celestial_body("moon")` builds `/world/celestial_body/moon`, the
+  path a celestial body is recorded at. The viewer and `orts replay` treat what
+  is recorded there as a body. A program that records the Moon at `/world/moon`
+  gets it drawn as the Moon by switching to this path; left as it is, the viewer
+  draws its trajectory only. `EntityPath::is_satellite` and
+  `EntityPath::celestial_body_name` read the kind back off a path.
 - `MtqMomentDrive::with_time_constants` gives each MTQ rod its own response
   time constant; `time_constants` reads them back.
 - Magnetic viscosity of an MTQ rod's remanence. `RemanenceRelaxation`
@@ -906,6 +912,20 @@ section is subdivided by package.
 ### `orts-cli` (Rust, crates.io, binary)
 
 #### Changed
+- **BREAKING**: the CSV from `orts convert` and `orts run --format csv` always
+  starts with an `entity` column, whatever the number of satellites. It holds the
+  whole entity path, such as `/world/sat/iss`. A file with one satellite used to
+  have no id column, and one with several had `satellite_id` holding just `iss`. A
+  script that reads columns by number is off by one: read them by the names in the
+  header line, or add one. The `# satellites = ...` line and the `# --- iss ---`
+  separators are gone.
+- `orts convert` writes every entity the `.rrd` has a time series for. It used to
+  write only what was under `/world/sat/`, so the Moon of the Apollo 11 example,
+  and the reference orbit and errors of the Artemis 1 example, were dropped from
+  the CSV without a warning. An entity recorded by position alone has empty
+  velocity cells, and the orbital elements are filled for satellites only.
+- `orts run` records the central body's constants at
+  `/world/celestial_body/earth`, which used to be `/world/Earth`.
 - **BREAKING**: a WebSocket client of `serve` sends a controller's component
   instead of naming a file on the server. A controller `path` in a
   `start_simulation` or `add_satellite` is refused with an `error`, and the
@@ -1244,6 +1264,8 @@ section is subdivided by package.
   under RK4 when `output_interval` equals `dt`. ([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- `orts replay` of a recording that holds the Moon listed and charted the Moon as
+  a satellite. The satellites are now the entities under `/world/sat/`.
 - The viewer of `orts serve` shows the day side of the Earth, the Moon and the
   Sun in high resolution again. NASA had moved the images: the Earth's could no
   longer be downloaded from `eoimages.gsfc.nasa.gov`, and
@@ -2343,6 +2365,12 @@ section is subdivided by package.
   momentum and speed in the charts. They read 0 until the view was paused: a
   CSV has no columns for them, and the viewer now computes them from the position
   and velocity, as it does for a `.rrd`.
+- Opening an `.rrd` or CSV that holds the Moon or a reference orbit listed and
+  charted every one of them as a satellite. The entity path now says what each is:
+  `/world/sat/` is a satellite, and `/world/celestial_body/` is a body, drawn as
+  one and offered under Center by a name such as `Moon`. Any other entity is drawn
+  as its trajectory alone. The Moon of an `.rrd` recorded at `/world/moon` by an
+  earlier version is a trajectory too; record it again to see it as the Moon.
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept
   sending, so a paused thumb drifted left, and at a replay speed below the

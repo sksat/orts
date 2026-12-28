@@ -58,9 +58,10 @@ run_sim() {
 
     # Single-pass awk: extract initial and final |omega|, append elapsed_ms
     awk -F, -v elapsed="$elapsed_ms" '
+        /^# entity,/ { for (i = 1; i <= NF; i++) column[$i] = i }
         /^#/ { next }
-        !got_first { first_wx=$14; first_wy=$15; first_wz=$16; got_first=1 }
-        { last_wx=$14; last_wy=$15; last_wz=$16 }
+        { last_wx=$column["wx"]; last_wy=$column["wy"]; last_wz=$column["wz"] }
+        !got_first { first_wx=last_wx; first_wy=last_wy; first_wz=last_wz; got_first=1 }
         END {
             printf "%.10f %.10f %s\n", \
                 sqrt(first_wx^2 + first_wy^2 + first_wz^2), \

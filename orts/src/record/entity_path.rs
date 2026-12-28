@@ -1,6 +1,6 @@
 /// Hierarchical entity identifier using `/`-separated path segments.
 ///
-/// Examples: "/world/earth", "/world/sat/iss", "/world/station/tanegashima"
+/// Examples: "/world/celestial_body/earth", "/world/sat/iss", "/world/station/tanegashima"
 ///
 /// Serializes as a `/`-prefixed string (e.g., `"/world/sat/iss"`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -30,6 +30,29 @@ impl EntityPath {
             .map(|s| s.to_string())
             .collect();
         EntityPath { segments }
+    }
+
+    /// The path of a celestial body: `/world/celestial_body/<name>`, in lower
+    /// case.
+    ///
+    /// What an entity is, is read off its path (see DESIGN.md), so a body
+    /// logged elsewhere is not recognised as one.
+    pub fn celestial_body(name: &str) -> Self {
+        EntityPath::parse("/world/celestial_body").join(&name.to_lowercase())
+    }
+
+    /// Whether this is a satellite: `/world/sat/<id>` or anything below it.
+    pub fn is_satellite(&self) -> bool {
+        matches!(self.segments.as_slice(), [world, sat, _, ..] if world == "world" && sat == "sat")
+    }
+
+    /// The body's name when this is a celestial body: `moon` for
+    /// `/world/celestial_body/moon` and for anything below it.
+    pub fn celestial_body_name(&self) -> Option<&str> {
+        match self.segments.as_slice() {
+            [world, kind, name, ..] if world == "world" && kind == "celestial_body" => Some(name),
+            _ => None,
+        }
     }
 
     /// Return the parent entity path, or None if this is root-level.
@@ -65,6 +88,47 @@ impl std::fmt::Display for EntityPath {
 mod tests {
     use super::*;
     use serde_json;
+
+    #[test]
+    fn a_celestial_body_path_is_lower_case() {
+        assert_eq!(
+            EntityPath::celestial_body("Moon").to_string(),
+            "/world/celestial_body/moon"
+        );
+    }
+
+    #[test]
+    fn a_celestial_body_is_named_by_the_segment_after_its_kind() {
+        let name = |path: &str| {
+            EntityPath::parse(path)
+                .celestial_body_name()
+                .map(str::to_string)
+        };
+        assert_eq!(name("/world/celestial_body/moon").as_deref(), Some("moon"));
+        assert_eq!(
+            name("/world/celestial_body/moon/outbound").as_deref(),
+            Some("moon")
+        );
+        assert_eq!(name("/world/celestial_body"), None);
+        assert_eq!(name("/world/moon"), None);
+        assert_eq!(name("/world/sat/moon"), None);
+    }
+
+    #[test]
+    fn only_paths_below_world_sat_are_satellites() {
+        for path in ["/world/sat/iss", "/world/sat/artemis1/outbound"] {
+            assert!(EntityPath::parse(path).is_satellite(), "{path}");
+        }
+        for path in [
+            "/world/sat",
+            "/world/saturn",
+            "/world/saturn/rings",
+            "/world/celestial_body/moon",
+            "/world/ref/sat/iss",
+        ] {
+            assert!(!EntityPath::parse(path).is_satellite(), "{path}");
+        }
+    }
 
     #[test]
     fn serialize_json() {

@@ -153,11 +153,11 @@ def load_entities() -> dict[str, np.ndarray]:
         if line.startswith("#") or not line:
             continue
         p = line.split(",")
-        sid = p[0]
-        vals = tuple(float(x) for x in p[1:])
-        rows.setdefault(sid, []).append(vals)
+        # Past the velocity, the columns are what only some entities have.
+        vals = tuple(float(x) for x in p[1:8])
+        rows.setdefault(p[0], []).append(vals)
 
-    return {sid: np.array(v) for sid, v in rows.items()}
+    return {entity: np.array(v) for entity, v in rows.items()}
 
 
 # Canonical entity sub-paths used by the four logged families.
@@ -167,7 +167,7 @@ ENTITY_KINDS = {
     "sat": "/world/sat/artemis1/{phase_key}",
     "ref": "/world/ref/artemis1/{phase_key}",
     "err": "/world/analysis/error_km/{phase_key}",
-    "moon": "/world/moon/{phase_key}",
+    "moon": "/world/celestial_body/moon/{phase_key}",
 }
 
 
@@ -177,7 +177,8 @@ def entities_for_phase(
     """Select the four entity arrays belonging to `phase_key`.
 
     Returns a dict with the OLD entity-kind keys (`/world/sat/...`,
-    `/world/ref/...`, `/world/analysis/error_km`, `/world/moon`) so
+    `/world/ref/...`, `/world/analysis/error_km`,
+    `/world/celestial_body/moon`) so
     `plot_panels` can remain phase-agnostic — it just looks up the
     four canonical paths it expects.
 
@@ -195,8 +196,8 @@ def entities_for_phase(
         # `plot_panels` doesn't need to know about the phase suffix.
         canonical = template.format(phase_key="").rstrip("/")
         # `plot_panels` reads `/world/sat/artemis1`, `/world/ref/artemis1`,
-        # `/world/analysis/error_km`, `/world/moon` — rstrip leaves
-        # exactly those strings.
+        # `/world/analysis/error_km`, `/world/celestial_body/moon` —
+        # rstrip leaves exactly those strings.
         out[canonical] = arr
     return out
 
@@ -313,7 +314,7 @@ def plot_panels(
     """
     sat = entities["/world/sat/artemis1"]
     ref = entities["/world/ref/artemis1"]
-    moon = entities["/world/moon"]
+    moon = entities["/world/celestial_body/moon"]
     err = entities["/world/analysis/error_km"]
 
     t_s = sat[:, 0]  # mission elapsed seconds

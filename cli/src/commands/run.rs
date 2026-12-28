@@ -145,7 +145,7 @@ pub fn run_simulation_cmd(
         SimMode::OrbitOnly => run_simulation(&params)?,
     };
 
-    let artifact = write_simulation_output(&rec, &params, &sink, format)?;
+    let artifact = write_simulation_output(&rec, &sink, format)?;
 
     if json {
         let summary = build_run_summary(&params, &rec, artifact, warnings);
@@ -250,7 +250,6 @@ fn validate_output_contract(
 /// any) for inclusion in the JSON summary.
 fn write_simulation_output(
     rec: &Recording,
-    params: &SimParams,
     sink: &DataSink,
     format: OutputFormat,
 ) -> Result<Option<Artifact>, CmdError> {
@@ -258,7 +257,7 @@ fn write_simulation_output(
         (DataSink::Stdout, OutputFormat::Csv) => {
             // A reader that closes the pipe early (`orts run | head`) is an
             // I/O error, not a reason to panic out of the writer.
-            print_recording_as_csv(rec, params)
+            print_recording_as_csv(rec)
                 .map_err(|e| CmdError::failure(format!("writing CSV to stdout: {e}")))?;
             Ok(None)
         }
@@ -269,7 +268,7 @@ fn write_simulation_output(
         (DataSink::File(path), OutputFormat::Csv) => {
             let mut file = std::fs::File::create(path)
                 .map_err(|e| CmdError::failure(format!("creating {path}: {e}")))?;
-            write_recording_as_csv(&mut file, rec, Some(params))
+            write_recording_as_csv(&mut file, rec)
                 .map_err(|e| CmdError::failure(format!("writing {path}: {e}")))?;
             eprintln!("Saved to {path}");
             Ok(Some(Artifact {
@@ -707,7 +706,7 @@ where
     D::State: HasPosition,
 {
     let mut rec = Recording::new();
-    let body_path = EntityPath::parse(&format!("/world/{}", params.body.properties().name));
+    let body_path = EntityPath::celestial_body(params.body.properties().name);
 
     rec.log_static(&body_path, &GravitationalParameter(params.mu));
     rec.log_static(&body_path, &BodyRadius(params.body.properties().radius));
@@ -907,164 +906,108 @@ fn sim_metadata(params: &SimParams) -> orts::record::recording::SimMetadata {
 }
 
 /// Print a Recording as CSV to stdout.
-pub fn print_recording_as_csv(rec: &Recording, params: &SimParams) -> std::io::Result<()> {
+pub fn print_recording_as_csv(rec: &Recording) -> std::io::Result<()> {
     let mut stdout = std::io::stdout().lock();
-    write_recording_as_csv(&mut stdout, rec, Some(params))
+    write_recording_as_csv(&mut stdout, rec)
 }
 
 /// Write a Recording as CSV to any writer.
 ///
-/// If `params` is provided, satellite entity paths are taken from it;
-/// otherwise they are discovered from the Recording. This is the single
-/// source of truth for CSV output format.
-pub fn write_recording_as_csv(
-    w: &mut dyn std::io::Write,
-    rec: &Recording,
-    params: Option<&SimParams>,
-) -> std::io::Result<()> {
+/// Every entity that has a time series is written, in the order of its path:
+/// satellites, celestial bodies and anything else the recording holds. This is
+/// the single source of truth for CSV output format, which DESIGN.md describes.
+pub fn write_recording_as_csv(w: &mut dyn std::io::Write, rec: &Recording) -> std::io::Result<()> {
     rec.metadata.write_csv_header(w)?;
 
-    let mu = rec.metadata.mu.unwrap_or(398600.4418);
+    let mut paths: Vec<&EntityPath> = rec
+        .entity_paths()
+        .filter(|path| rec.entity(path).is_some_and(|store| store.num_rows > 0))
+        .collect();
+    paths.sort_by_key(|path| path.to_string());
 
-    // Get satellite entity paths + IDs
-    let sat_entries: Vec<(EntityPath, String)> = if let Some(params) = params {
-        params
-            .satellites
-            .iter()
-            .map(|s| (s.entity_path(), s.id.clone()))
-            .collect()
-    } else {
-        use orts::record::entity_path::EntityPath;
-        let prefix = EntityPath::parse("/world/sat");
-        let mut paths = rec.entities_under(&prefix);
-        paths.sort_by_key(|p| p.to_string());
-        paths
-            .into_iter()
-            .map(|p| {
-                let id = p
-                    .to_string()
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("default")
-                    .to_string();
-                (p.clone(), id)
-            })
-            .collect()
-    };
-
-    let multi_sat = sat_entries.len() > 1;
-
-    if multi_sat {
-        writeln!(
-            w,
-            "# satellites = {}",
-            sat_entries
-                .iter()
-                .map(|(_, id)| id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )?;
-    }
-
-    // One column list for the whole file. Satellites need not carry the same
+    // One column list for the whole file. Entities need not carry the same
     // components — a magnetorquer command or a panel model belongs to the
     // satellite that has one — and every row has to line up with the single
-    // header, so the columns are the union over the fleet and a satellite
+    // header, so the columns are the union over the recording and an entity
     // without one writes its fields empty.
-    let paths: Vec<&EntityPath> = sat_entries.iter().map(|(path, _)| path).collect();
     let columns = csv_columns(rec, &paths);
 
-    if !sat_entries.is_empty() {
-        writeln!(w, "{}", build_csv_header(&columns, multi_sat))?;
+    if !paths.is_empty() {
+        writeln!(w, "{}", build_csv_header(&columns))?;
     }
-
-    for (sat_path, id) in &sat_entries {
-        if multi_sat {
-            writeln!(w, "# --- {id} ---")?;
-        }
-        write_satellite_csv(w, rec, sat_path, mu, multi_sat, &columns)?;
+    for path in paths {
+        write_entity_csv(w, rec, path, &columns)?;
     }
 
     Ok(())
 }
 
-/// Write satellite CSV data to any writer.
-pub fn write_satellite_csv(
+/// Write one entity's rows: every logical row that holds a value.
+pub fn write_entity_csv(
     w: &mut dyn std::io::Write,
     rec: &Recording,
-    sat_path: &EntityPath,
-    mu: f64,
-    with_id: bool,
+    path: &EntityPath,
     columns: &[CsvColumn],
 ) -> std::io::Result<()> {
     use orts::record::component::Component;
     use orts::record::components::{Position3D, Velocity3D};
-    use orts::record::timeline::TimelineName;
+    use orts::record::timeline::{TimeIndex, TimelineName};
 
-    let store = match rec.entity(sat_path) {
-        Some(s) => s,
-        None => return Ok(()),
+    let Some(store) = rec.entity(path) else {
+        return Ok(());
     };
-    let pos_col = match store.columns.get(&Position3D::component_name()) {
-        Some(c) => c,
-        None => return Ok(()),
-    };
-    let vel_col = match store.columns.get(&Velocity3D::component_name()) {
-        Some(c) => c,
-        None => return Ok(()),
-    };
-    let sim_times = match store.timelines.get(&TimelineName::SimTime) {
-        Some(t) => t,
-        None => return Ok(()),
-    };
+    let pos_col = store.columns.get(&Position3D::component_name());
+    let vel_col = store.columns.get(&Velocity3D::component_name());
+    let sim_times = store.timelines.get(&TimelineName::SimTime);
+    let mu = rec.metadata.mu.unwrap_or(398600.4418);
+    let is_satellite = path.is_satellite();
 
-    let id = sat_path.to_string();
-    let id = id.rsplit('/').next().unwrap_or("default");
+    for logical in 0..store.num_rows {
+        let mut line = path.to_string();
 
-    for i in 0..pos_col.num_rows() {
-        // `i` indexes the position column's stored rows; the timeline and the
-        // other columns are addressed by the entity's logical row.
-        let logical = pos_col.logical_row_of(i);
         // Empty rather than 0 when the row carries no time, as an optional
         // component's cells are: `sim_time` need not cover every row.
-        let t = match sim_times.at_logical_row(logical) {
-            Some(orts::record::timeline::TimeIndex::Seconds(s)) => format!("{s:.3}"),
-            _ => String::new(),
-        };
-        let pos = pos_col.get_row(i).unwrap();
-        let Some(vel) = vel_col.at_logical_row(logical) else {
-            continue;
-        };
-        let pos_vec = nalgebra::Vector3::new(pos[0], pos[1], pos[2]);
-        let vel_vec = nalgebra::Vector3::new(vel[0], vel[1], vel[2]);
-        let elements = KeplerianElements::from_state_vector(&pos_vec, &vel_vec, mu);
-
-        let mut line = String::new();
-        if with_id {
-            line.push_str(&format!("{},", id));
+        line.push(',');
+        if let Some(TimeIndex::Seconds(s)) = sim_times.and_then(|t| t.at_logical_row(logical)) {
+            line.push_str(&format!("{s:.3}"));
         }
-        line.push_str(&format!(
-            "{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.3},{:.10},{:.10},{:.10},{:.10},{:.10}",
-            t,
-            pos[0],
-            pos[1],
-            pos[2],
-            vel[0],
-            vel[1],
-            vel[2],
-            elements.semi_major_axis,
-            elements.eccentricity,
-            elements.inclination,
-            elements.raan,
-            elements.argument_of_periapsis,
-            elements.true_anomaly,
-        ));
+
+        let pos = pos_col.and_then(|col| col.at_logical_row(logical));
+        let vel = vel_col.and_then(|col| col.at_logical_row(logical));
+        for vector in [pos, vel] {
+            match vector {
+                Some(v) => line.push_str(&format!(",{:.6},{:.6},{:.6}", v[0], v[1], v[2])),
+                None => line.push_str(",,,"),
+            }
+        }
+
+        // The elements are about the central body, which is what a satellite
+        // orbits; the Moon or a reference trajectory leaves them empty.
+        match (pos, vel) {
+            (Some(pos), Some(vel)) if is_satellite => {
+                let elements = KeplerianElements::from_state_vector(
+                    &nalgebra::Vector3::new(pos[0], pos[1], pos[2]),
+                    &nalgebra::Vector3::new(vel[0], vel[1], vel[2]),
+                    mu,
+                );
+                line.push_str(&format!(
+                    ",{:.3},{:.10},{:.10},{:.10},{:.10},{:.10}",
+                    elements.semi_major_axis,
+                    elements.eccentricity,
+                    elements.inclination,
+                    elements.raan,
+                    elements.argument_of_periapsis,
+                    elements.true_anomaly,
+                ));
+            }
+            _ => line.push_str(",,,,,,"),
+        }
 
         for column in columns {
             // The header names every extra column, so a component with no value
-            // at this step — or none on this satellite at all — contributes
-            // empty fields rather than none: a short line would put the
-            // remaining values under the wrong headings.
+            // at this step — or none on this entity at all — contributes empty
+            // fields rather than none: a short line would put the remaining
+            // values under the wrong headings.
             match store
                 .columns
                 .get(&column.name)
@@ -1087,10 +1030,9 @@ pub fn write_satellite_csv(
 /// One group of CSV columns: a component and the field name of each of its
 /// scalars.
 ///
-/// The header and every satellite's rows walk the same list, which is what
-/// keeps a fleet whose satellites carry different components readable: the
-/// satellites without one write its fields empty rather than shortening their
-/// rows.
+/// The header and every entity's rows walk the same list, which is what keeps a
+/// recording whose entities carry different components readable: the entities
+/// without one write its fields empty rather than shortening their rows.
 #[derive(Debug, Clone)]
 pub struct CsvColumn {
     /// Component name, as the entity stores it.
@@ -1099,20 +1041,20 @@ pub struct CsvColumn {
     pub fields: Vec<String>,
 }
 
-/// The extra columns of a fleet: every component any of `sat_paths` records,
+/// The extra columns of a file: every component any of `paths` records,
 /// apart from position and velocity, which the fixed leading columns carry.
 ///
 /// Field names come from the recording's component registry, which both
 /// logging and loading an `.rrd` populate. A component the registry does not
 /// know falls back to the built-in table, and then to one field per scalar.
-pub fn csv_columns(rec: &Recording, sat_paths: &[&EntityPath]) -> Vec<CsvColumn> {
+pub fn csv_columns(rec: &Recording, paths: &[&EntityPath]) -> Vec<CsvColumn> {
     use orts::record::component::Component;
     use orts::record::components::{Position3D, Velocity3D};
 
     let skip = [Position3D::component_name(), Velocity3D::component_name()];
     let mut widths: std::collections::BTreeMap<orts::record::component::ComponentName, usize> =
         std::collections::BTreeMap::new();
-    for path in sat_paths {
+    for path in paths {
         let Some(store) = rec.entity(path) else {
             continue;
         };
@@ -1138,14 +1080,11 @@ pub fn csv_columns(rec: &Recording, sat_paths: &[&EntityPath]) -> Vec<CsvColumn>
         .collect()
 }
 
-/// Build the CSV header line from the fleet's columns.
-pub fn build_csv_header(columns: &[CsvColumn], with_id: bool) -> String {
-    let mut header = String::new();
-    header.push_str("# ");
-    if with_id {
-        header.push_str("satellite_id,");
-    }
-    header.push_str("t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km],e[-],i[rad],raan[rad],omega[rad],nu[rad]");
+/// Build the CSV header line.
+pub fn build_csv_header(columns: &[CsvColumn]) -> String {
+    let mut header = String::from(
+        "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km],e[-],i[rad],raan[rad],omega[rad],nu[rad]",
+    );
 
     for column in columns {
         for field in &column.fields {
@@ -1319,7 +1258,7 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
     let duration = fleet_duration(params.duration, params.satellites.iter().map(|s| s.period));
 
     let mut rec = Recording::new();
-    let body_path = EntityPath::parse(&format!("/world/{}", params.body.properties().name));
+    let body_path = EntityPath::celestial_body(params.body.properties().name);
     rec.log_static(&body_path, &GravitationalParameter(params.mu));
     rec.log_static(&body_path, &BodyRadius(params.body.properties().radius));
 
@@ -1863,19 +1802,19 @@ mod tests {
 
         let mut out = Vec::new();
         let columns = csv_columns(&rec, &[&sat]);
-        write_satellite_csv(&mut out, &rec, &sat, 398600.4418, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &rec, &sat, &columns).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
         let lines: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
 
         assert_eq!(lines.len(), 3, "every row is still written");
         assert!(
-            lines[0].starts_with("0.000,"),
+            lines[0].starts_with("/world/sat/untimed,0.000,"),
             "the timed row carries its time: {}",
             lines[0]
         );
         for i in [1, 2] {
             assert!(
-                lines[i].starts_with(','),
+                lines[i].starts_with("/world/sat/untimed,,"),
                 "row {i} named no sim_time, so its time cell is empty: {}",
                 lines[i]
             );
@@ -1936,7 +1875,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
 
         let columns = csv_columns(&loaded, &[&sat]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         assert!(
             header.contains("mtq_mx"),
             "the command column survives the file: {header}"
@@ -1944,7 +1883,7 @@ mod tests {
         let want = header.trim_start_matches("# ").matches(',').count() + 1;
 
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &loaded, &sat, 398600.4418, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &loaded, &sat, &columns).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
         let lines: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
 
@@ -1969,6 +1908,81 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `orts convert` writes every entity that has a time series, through a
+    /// file: a celestial body, a position-only entity and one that holds neither
+    /// position nor velocity, next to a satellite whose last path segment they
+    /// share.
+    #[test]
+    fn every_entity_of_a_recording_reaches_the_csv() {
+        use orts::record::archetypes::OrbitalState as RecOrbitalState;
+        use orts::record::components::{MtqCommand3D, Position3D};
+        use orts::record::rerun_export::{load_as_recording, save_as_rrd};
+        use orts::record::timeline::TimePoint;
+
+        let mut rec = Recording::new();
+        rec.log_static(
+            &EntityPath::celestial_body("earth"),
+            &GravitationalParameter(398600.4418),
+        );
+        let sat = EntityPath::parse("/world/sat/orion/outbound");
+        let reference = EntityPath::parse("/world/ref/orion/outbound");
+        let moon = EntityPath::celestial_body("moon").join("outbound");
+        let command = EntityPath::parse("/world/analysis/command/outbound");
+        let position = nalgebra::Vector3::new(7000.0, 0.0, 0.0);
+        let velocity = nalgebra::Vector3::new(0.0, 7.5, 0.0);
+        for i in 0..2u64 {
+            let tp = TimePoint::new().with_sim_time(i as f64).with_step(i);
+            let state = RecOrbitalState::new(position, velocity);
+            rec.log_orbital_state(&sat, &tp, &state);
+            rec.log_orbital_state(&reference, &tp, &state);
+            rec.log_temporal(
+                &moon,
+                &tp,
+                &Position3D(nalgebra::Vector3::new(384400.0, 1.0, 2.0)),
+            );
+            rec.log_temporal(
+                &command,
+                &tp,
+                &MtqCommand3D(nalgebra::Vector3::new(1.0, 2.0, 3.0)),
+            );
+        }
+
+        let path = std::env::temp_dir().join(format!(
+            "orts_all_entities_{}_{:?}.rrd",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        save_as_rrd(&rec, "orts-all-entities-test", path.to_str().unwrap()).expect("save");
+        let loaded = load_as_recording(path.to_str().unwrap()).expect("load");
+        let _ = std::fs::remove_file(&path);
+
+        let mut out = Vec::new();
+        write_recording_as_csv(&mut out, &loaded).expect("csv");
+        let body = String::from_utf8(out).expect("utf-8");
+        let rows: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
+
+        // Two rows each, in path order; the static-only Earth has none. The
+        // elements are the satellite's alone, and what an entity does not hold
+        // is empty rather than zero.
+        let at_zero: Vec<&str> = rows.iter().copied().step_by(2).collect();
+        assert_eq!(rows.len(), 8, "{body}");
+        assert_eq!(
+            at_zero[..3],
+            [
+                "/world/analysis/command/outbound,0.000,,,,,,,,,,,,,1.0000000000,2.0000000000,3.0000000000",
+                "/world/celestial_body/moon/outbound,0.000,384400.000000,1.000000,2.000000,,,,,,,,,,,,",
+                "/world/ref/orion/outbound,0.000,7000.000000,0.000000,0.000000,0.000000,7.500000,0.000000,,,,,,,,,",
+            ]
+        );
+        assert!(
+            at_zero[3].starts_with("/world/sat/orion/outbound,0.000,7000.000000,"),
+            "{}",
+            at_zero[3]
+        );
+        let elements: Vec<&str> = at_zero[3].split(',').skip(8).take(6).collect();
+        assert!(elements.iter().all(|cell| !cell.is_empty()), "{elements:?}");
     }
 
     /// The header names every extra column, so a component with no value at a
@@ -2003,12 +2017,12 @@ mod tests {
         }
 
         let columns = csv_columns(&rec, &[&sat]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         let want = header.trim_start_matches("# ").matches(',').count() + 1;
 
         let mut out = Vec::new();
         let columns = csv_columns(&rec, &[&sat]);
-        write_satellite_csv(&mut out, &rec, &sat, 398600.4418, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &rec, &sat, &columns).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
 
         let lines: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
@@ -2137,12 +2151,12 @@ mod tests {
         }
 
         let mut out = Vec::new();
-        write_recording_as_csv(&mut out, &rec, None).expect("csv");
+        write_recording_as_csv(&mut out, &rec).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
 
         let header = body
             .lines()
-            .find(|l| l.starts_with("# satellite_id,"))
+            .find(|l| l.starts_with("# entity,"))
             .expect("header line");
         let want = header.matches(',').count() + 1;
         let rows: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
@@ -2155,7 +2169,10 @@ mod tests {
             );
         }
         // The satellite without the command leaves those fields empty.
-        let plain_rows: Vec<&&str> = rows.iter().filter(|r| r.starts_with("b_plain,")).collect();
+        let plain_rows: Vec<&&str> = rows
+            .iter()
+            .filter(|r| r.starts_with("/world/sat/b_plain,"))
+            .collect();
         assert_eq!(plain_rows.len(), 3);
         for row in plain_rows {
             assert!(row.ends_with(",,,"), "expected three empty fields: {row}");
@@ -2211,7 +2228,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
 
         let loaded_columns = csv_columns(&loaded, &[&sat]);
-        let header = build_csv_header(&loaded_columns, false);
+        let header = build_csv_header(&loaded_columns);
         let repeated = columns[2].1[0].clone();
         for field in [
             "panel_srp.torque_body_x_Nm",
@@ -2225,8 +2242,7 @@ mod tests {
         }
 
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &loaded, &sat, 398600.4418, false, &loaded_columns)
-            .expect("csv");
+        write_entity_csv(&mut out, &loaded, &sat, &loaded_columns).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
         let cols: Vec<&str> = header.trim_start_matches("# ").split(',').collect();
         let idx = |name: &str| cols.iter().position(|c| *c == name).expect(name);
@@ -2275,11 +2291,11 @@ mod tests {
         }
 
         let mut out = Vec::new();
-        write_recording_as_csv(&mut out, &rec, None).expect("csv");
+        write_recording_as_csv(&mut out, &rec).expect("csv");
         let body = String::from_utf8(out).expect("utf-8");
         let header = body
             .lines()
-            .find(|l| l.starts_with("# satellite_id,"))
+            .find(|l| l.starts_with("# entity,"))
             .expect("header");
         let want = header.matches(',').count() + 1;
         for row in body.lines().filter(|l| !l.starts_with('#')) {
@@ -2289,7 +2305,10 @@ mod tests {
                 "row disagrees with the header: {row}"
             );
         }
-        for row in body.lines().filter(|l| l.starts_with("b_plain,")) {
+        for row in body
+            .lines()
+            .filter(|l| l.starts_with("/world/sat/b_plain,"))
+        {
             assert!(
                 row.ends_with(",,,"),
                 "the satellite without the model should leave the three fields empty: {row}"
@@ -2714,7 +2733,7 @@ mod tests {
         log_controlled_state(&mut rec, &entity, &tp, 0.0, &mut sat, None);
 
         let columns = csv_columns(&rec, &[&entity]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         let column = "gravity_gradient.torque_body_y_Nm";
         let index = header
             .trim_start_matches("# ")
@@ -2723,7 +2742,7 @@ mod tests {
             .unwrap_or_else(|| panic!("column '{column}' missing: {header}"));
 
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &rec, &entity, mu, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &rec, &entity, &columns).expect("csv");
         let body_text = String::from_utf8(out).expect("utf-8");
         let row = body_text
             .lines()
@@ -2770,7 +2789,7 @@ attitude = {{ inertia_diag = [10, 10, 10], mass = 50 }}
             let params = SimParams::from_config(&config).expect("builds params");
             let rec = run_spacecraft_simulation(&params).expect("runs");
             let entity = params.satellites[0].entity_path();
-            build_csv_header(&csv_columns(&rec, &[&entity]), false)
+            build_csv_header(&csv_columns(&rec, &[&entity]))
         };
         let earth = header_for("earth");
         assert!(earth.contains("geomag_body_x_T"), "{earth}");
@@ -2803,7 +2822,7 @@ sensors = ["magnetometer"]
 
         let entity = params.satellites[0].entity_path();
         let columns = csv_columns(&rec, &[&entity]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         let cols: Vec<&str> = header.trim_start_matches("# ").split(',').collect();
         let idx = |name: &str| {
             cols.iter()
@@ -2811,12 +2830,18 @@ sensors = ["magnetometer"]
                 .unwrap_or_else(|| panic!("column '{name}' missing: {header}"))
         };
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &rec, &entity, params.mu, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &rec, &entity, &columns).expect("csv");
         let text = String::from_utf8(out).expect("utf-8");
         let rows: Vec<Vec<f64>> = text
             .lines()
             .filter(|l| !l.starts_with('#'))
-            .map(|l| l.split(',').map(|v| v.trim().parse().expect(v)).collect())
+            // The first cell is the entity; NaN stands in to keep the indices.
+            .map(|l| {
+                let (_, values) = l.split_once(',').expect("an entity cell");
+                std::iter::once(f64::NAN)
+                    .chain(values.split(',').map(|v| v.trim().parse().expect(v)))
+                    .collect()
+            })
             .collect();
         assert_eq!(rows.len(), 4, "t = 0, 1, 2, 3");
         for row in &rows {
@@ -2855,11 +2880,11 @@ magnetorquers = { type = "three_axis", max_moment = 10.0 }
 
         let entity = params.satellites[0].entity_path();
         let columns = csv_columns(&rec, &[&entity]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         let cols: Vec<&str> = header.trim_start_matches("# ").split(',').collect();
         let idx = |name: &str| cols.iter().position(|c| *c == name).expect(name);
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &rec, &entity, params.mu, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &rec, &entity, &columns).expect("csv");
         let text = String::from_utf8(out).expect("utf-8");
         for line in text.lines().filter(|l| !l.starts_with('#')) {
             let row: Vec<&str> = line.split(',').map(str::trim).collect();
@@ -2949,7 +2974,7 @@ magnetorquers = { type = "three_axis", max_moment = 10.0 }
         let _ = std::fs::remove_file(&path);
 
         let columns = csv_columns(&loaded, &[&entity]);
-        let header = build_csv_header(&columns, false);
+        let header = build_csv_header(&columns);
         let cols: Vec<&str> = header.trim_start_matches("# ").split(',').collect();
         let idx = |name: &str| {
             cols.iter()
@@ -2957,7 +2982,7 @@ magnetorquers = { type = "three_axis", max_moment = 10.0 }
                 .unwrap_or_else(|| panic!("column '{name}' missing: {header}"))
         };
         let mut out = Vec::new();
-        write_satellite_csv(&mut out, &loaded, &entity, mu, false, &columns).expect("csv");
+        write_entity_csv(&mut out, &loaded, &entity, &columns).expect("csv");
         let text = String::from_utf8(out).expect("utf-8");
         let row: Vec<&str> = text
             .lines()

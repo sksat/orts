@@ -11,6 +11,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `EntityPath::celestial_body("moon")` を追加した。天体を記録する path
+  `/world/celestial_body/moon` を作る。viewer と `orts replay` は、この path に記録した entity を
+  天体として扱う。`/world/moon` に記録していたプログラムは、この path に変えると viewer で月として
+  描かれる。変えない場合は軌跡だけになる。`EntityPath::is_satellite` と
+  `EntityPath::celestial_body_name` は path から種別を読む
 - `plugin::wasm::ComponentBytes` を追加した。WASM の component を bytes とその SHA-256 の組で持つ。
   `WasmPluginCache::build_sync_controller_from_bytes_with_streams` /
   `build_async_controller_from_bytes_with_streams` は、filesystem に触れずにそこから controller を
@@ -641,6 +646,17 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts-cli` (Rust, crates.io, binary)
 
 #### Changed
+- **BREAKING**: `orts convert` と `orts run --format csv` の CSV は、衛星の数によらず 1 列目が
+  `entity` になった。値は `/world/sat/iss` のような entity path 全体である。これまでは衛星が 1 機だと
+  id の列が無く、2 機以上だと `satellite_id` 列に `iss` だけが入っていた。列を番号で読む script は
+  1 列ずれるので、ヘッダ行の名前で読むか、番号を 1 つ増やす。`# satellites = ...` の行と
+  `# --- iss ---` の区切り行は無くなった
+- `orts convert` は、`.rrd` に時系列で記録された entity をすべて CSV に書く。これまでは
+  `/world/sat/` の下だけを書いていたので、Apollo 11 の example の月や Artemis 1 の example の
+  参照軌道と誤差は、警告も無く CSV から落ちていた。位置だけを記録した entity は速度の欄が空になり、
+  軌道要素の欄は衛星の行だけが埋まる
+- `orts run` は中心天体の定数を `/world/celestial_body/earth` に記録する。これまでは `/world/Earth`
+  だった
 - **BREAKING**: `serve` の WebSocket の client は、controller の component を server のファイルの
   パスで名指しせず、中身を送る。`start_simulation` と `add_satellite` の controller に `path` が
   あれば `error` を返し、server はそのパスを開かない。以前は client が名指ししたファイルを読んで
@@ -889,6 +905,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `dt` と同じなら、モデル評価の作業が 4 分の 1 ほど増える。([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- `orts replay` で月を含む記録を開くと、月が衛星の一覧とチャートに衛星として並んでいた。衛星の一覧には
+  `/world/sat/` の下の entity だけが並ぶ
 - `orts serve` の viewer で、地球の昼側・月・太陽が再び高解像度で表示される。NASA が画像を移転したため、
   地球の画像は `eoimages.gsfc.nasa.gov` からダウンロードできなくなり、月と太陽の画像は
   `svs.gsfc.nasa.gov` から幅 1280 px の縮小版しか取得できなくなっていた。いまは移転先の
@@ -1797,6 +1815,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - 衛星が 1 機の CSV を開いたとき、高度・比エネルギー・角運動量・速さのチャートが正しい値を
   示すようにした。これまでは、一時停止するまで 0 のままだった。CSV にはこれらの
   列が無いので、`.rrd` と同じように位置と速度から計算する。
+- 月や参照軌道を含む `.rrd` / CSV を開くと、すべてが衛星として一覧とチャートに並んでいた。いまは
+  entity path で見分ける。`/world/sat/` の下は衛星、`/world/celestial_body/` の下は天体として描き、
+  天体は Center の選択肢に `Moon` のような名前で出る。それ以外の entity は軌跡だけを描く。
+  以前のバージョンで `/world/moon` に記録した `.rrd` の月は軌跡だけになるので、月として見るには記録し直す
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、
   replay 速度が server の速さより遅い (dt = 0.1 s では約 9 sim s/s) と Play 中も

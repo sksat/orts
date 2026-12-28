@@ -51,7 +51,7 @@ fn run_config(tag: &str, config: &str) -> std::process::Output {
 fn header_line(stdout: &str) -> &str {
     stdout
         .lines()
-        .find(|l| l.starts_with("# t[s]"))
+        .find(|l| l.starts_with("# entity,t[s]"))
         .unwrap_or_else(|| panic!("no CSV header in output:\n{stdout}"))
 }
 
@@ -215,11 +215,11 @@ initial_angular_velocity = [0.0, 0.0, 0.0]
     );
 }
 
-/// An orbit-only config keeps the 13-column CSV contract that `orts convert`
+/// An orbit-only config keeps the 14-column CSV contract that `orts convert`
 /// and the viewer consume. Pins the mode rule against widening: a config
 /// without `[satellites.attitude]` must not fall into spacecraft mode.
 #[test]
-fn orbit_only_config_keeps_thirteen_columns() {
+fn orbit_only_config_keeps_fourteen_columns() {
     let config = r#"
 body = "earth"
 dt = 1.0
@@ -238,13 +238,13 @@ altitude = 400
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
         header_line(&stdout),
-        "# t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km],e[-],i[rad],raan[rad],omega[rad],nu[rad]",
+        "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km],e[-],i[rad],raan[rad],omega[rad],nu[rad]",
     );
     for line in data_lines(&stdout) {
         assert_eq!(
             line.split(',').count(),
-            13,
-            "orbit-only row is not 13 columns: {line}"
+            14,
+            "orbit-only row is not 14 columns: {line}"
         );
     }
     assert!(
@@ -872,7 +872,7 @@ fn final_position(stdout: &str) -> [f64; 3] {
         .to_string();
     let cols: Vec<f64> = last
         .split(',')
-        .skip(1)
+        .skip(2)
         .take(3)
         .map(|c| c.trim().parse().expect("numeric position column"))
         .collect();
