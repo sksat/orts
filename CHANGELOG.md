@@ -2339,6 +2339,10 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- Opening a CSV of one satellite shows its altitude, specific energy, angular
+  momentum and speed in the charts. They read 0 until the view was paused or
+  zoomed: a CSV has no columns for them, and the viewer now computes them from
+  the position and velocity, as it does for a `.rrd`.
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept
   sending, so a paused thumb drifted left, and at a replay speed below the

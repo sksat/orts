@@ -7,11 +7,11 @@
  */
 
 import { type OrbitPoint, torqueModelsOf } from "../orbit.js";
-import { initArika, orbit_derived_batch } from "../wasm/arikaInit.js";
+import { initArika } from "../wasm/arikaInit.js";
 import type { BodyCatalog } from "./bodyCatalog.js";
 import { type CentralBody, describeCentralBodyError, resolveCentralBody } from "./centralBody.js";
 import { rrdMetadataToSimInfo } from "./normalizeMetadata.js";
-import { ORBIT_DERIVED_STRIDE, packStates, toOrbitPoints } from "./rrdOrbitDerived.js";
+import { deriveOrbit, toOrbitPoints } from "./orbitDerived.js";
 import type { RrdPointOut, RrdWorkerMessage } from "./rrdParseLogic.js";
 import type { SourceAdapter, SourceEventHandler, SourceId } from "./types.js";
 
@@ -173,14 +173,7 @@ export class RrdFileAdapter implements SourceAdapter {
       this.stop();
       return null;
     }
-    let derived: Float64Array;
-    try {
-      derived = orbit_derived_batch(packStates(points), body.mu, body.bodyRadius);
-    } catch (e) {
-      console.warn("RrdFileAdapter: could not derive orbital values:", e);
-      derived = new Float64Array(points.length * ORBIT_DERIVED_STRIDE).fill(Number.NaN);
-    }
-    const orbitPoints = toOrbitPoints(points, derived);
+    const orbitPoints = toOrbitPoints(points, deriveOrbit(points, body));
     // `IngestBuffer` only drains, so an E2E cannot read a point back out of it.
     // Expose this load's first one instead: what the derived fields hold there
     // is what this whole path exists to produce. Per adapter, so opening a

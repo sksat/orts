@@ -30,10 +30,13 @@ export function orbitPointToChartRow(p: OrbitPoint): Record<string, number> {
   const accelMoon = p.accel_third_body_moon ?? 0;
   return {
     t: p.t,
-    altitude: p.altitude ?? 0,
-    energy: p.specific_energy ?? 0,
-    angular_momentum: p.angular_momentum ?? 0,
-    velocity: p.velocity_mag ?? 0,
+    // A value the source did not give stays `NaN` rather than 0: the charts
+    // draw a gap where there is no value, where a zero would read as a
+    // measurement. The torque columns below do the same.
+    altitude: p.altitude ?? Number.NaN,
+    energy: p.specific_energy ?? Number.NaN,
+    angular_momentum: p.angular_momentum ?? Number.NaN,
+    velocity: p.velocity_mag ?? Number.NaN,
     a: p.a,
     e: p.e,
     inc_deg: p.inc * RAD_TO_DEG,
@@ -44,9 +47,6 @@ export function orbitPointToChartRow(p: OrbitPoint): Record<string, number> {
     accel_third_body_sun: accelSun,
     accel_third_body_moon: accelMoon,
     accel_perturbation_total: accelDrag + accelSrp + accelSun + accelMoon,
-    // A torque column a run does not carry stays `NaN` rather than 0: the
-    // charts draw a gap where there is no value, where a zero would read as a
-    // measured torque of nothing.
     ...Object.fromEntries(
       TORQUE_CHART_METRICS.map((metric) => [metric, torqueComponent(p, metric) ?? Number.NaN]),
     ),
