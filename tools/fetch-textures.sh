@@ -39,11 +39,8 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 # Blue Marble Next Generation w/ Topography and Bathymetry – cloud-free (Visible Earth 73909)
 # December 2004, 21600x10800 equirectangular
 # Source: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/
-# Tried in order. eoimages.gsfc.nasa.gov has been unreachable since 2026-11.
-DAY_SOURCE_URLS=(
-  "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg"
-  "https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/world.topo.bathy.200412.3x21600x10800.jpg"
-)
+# The former host, eoimages.gsfc.nasa.gov, has been unreachable since 2026-11.
+DAY_SOURCE_URL="https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg"  # 21600x10800
 
 # Black Marble 2016 color maps
 NIGHT_LOW_URL="https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_01deg.jpg"   # 3600x1800
@@ -157,7 +154,7 @@ fi
 # --- Helper functions ---
 
 # Retry budget for the NASA/USGS hosts, which drop connections mid-transfer and
-# go unreachable for minutes at a time. Most textures have a single source, so
+# go unreachable for minutes at a time. Each texture has a single source, so
 # a deploy that missed the texture cache must survive one bad transfer.
 CURL_RETRIES=5
 CURL_RETRY_DELAY=5
@@ -269,7 +266,7 @@ process_day() {
   if [[ "$need_download" == false ]]; then return; fi
 
   echo "==> Fetching Blue Marble cloud-free day texture (21600x10800)..."
-  download_image "$src" 21600x10800 "${DAY_SOURCE_URLS[@]}"
+  download_image "$src" 21600x10800 "$DAY_SOURCE_URL"
 
   if include_resolution 16k && should_process "$TEXTURE_DIR/earth_16k.jpg"; then
     echo "==> Creating earth_16k.jpg..."

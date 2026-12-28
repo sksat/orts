@@ -1248,10 +1248,10 @@ section is subdivided by package.
   Sun again. NASA moved its image files: the day Earth's host is unreachable,
   and the old URLs of the Moon and the Sun answer 200 with a 1280 px preview,
   which `serve` cached as `moon_4k.jpg` through `moon_16k.jpg` and scaled up to
-  `sun_4k.jpg`. `serve` now downloads from the new location, tries a second URL
-  for the day Earth, and refuses an image whose size is not the original's. The
-  cache moved from `orts/textures` to `orts/textures-v2` under the system temp
-  directory, so previews cached earlier are not used.
+  `sun_4k.jpg`. `serve` now downloads from the new location and refuses an image
+  whose size is not the original's. The cache moved from `orts/textures` to
+  `orts/textures-v2` under the system temp directory, so previews cached earlier
+  are not used.
 - `serve` refuses to resume a run paused by a fault. An interval steps each
   controlled satellite before the run's clock moves, so a failure after that —
   a controller whose `update` fails once the satellite was integrated to its
