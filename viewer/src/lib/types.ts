@@ -287,13 +287,13 @@ export interface OrbitSceneProps extends OrbitSceneDataProps {
    * (`{ direction: "sun" }`), or along a direction in the display frame
    * (`{ direction: [x, y, z] }`; in the orbit frame +X in-track, +Y cross-track,
    * +Z radial), optionally offset by `elevationDeg` / `azimuthDeg`. Placed each
-   * time the centre or the frame's orientation changes, and left to the reader's
-   * controls in between. Waits until the centred satellite has a position, and
-   * for the Sun until its direction is known (an epoch, and a central body arika
-   * can place). In the orbit frame the Sun goes round once per orbit, so a Sun
-   * placement stays on the Sun side only in an inertial frame. Omitted keeps the
-   * default placement. Needs the default camera package (`controls` not
-   * `false`).
+   * time the centre, the frame's orientation or the values given here change, and
+   * left to the reader's controls in between. Waits until the centred satellite
+   * has a position, and for the Sun until its direction is known (an epoch, and a
+   * central body arika can place). In the orbit frame the Sun goes round once per
+   * orbit, so a Sun placement stays on the Sun side only in an inertial frame.
+   * Omitted keeps the default placement. Needs the default camera package
+   * (`controls` not `false`).
    */
   cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */

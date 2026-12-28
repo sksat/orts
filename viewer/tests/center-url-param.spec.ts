@@ -333,3 +333,49 @@ test("leaving the orbit frame of a body places the camera again", async ({ page 
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
   await expect.poll(alongAim).toBeGreaterThan(0.999);
 });
+
+test("the camera stays where it was placed when the centre moves to another body", async ({
+  page,
+}) => {
+  const [moon, mars] = ["/world/celestial_body/moon", "/world/celestial_body/mars"];
+  const csvPath = join(tmpdir(), `orts-aim-two-bodies-${Date.now()}-${Math.random()}.csv`);
+  // A quarter turn apart, so their orbit frames are too. The camera follows the
+  // orbit frame of the body it is centred on.
+  const times = [0, 60, 120];
+  writeFileSync(
+    csvPath,
+    [
+      "# mu = 398600.4418 km^3/s^2",
+      "# epoch_jd = 2451545.0",
+      "# central_body = earth",
+      "# central_body_radius = 6378.137 km",
+      "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s]",
+      ...times.map((t) => `${moon},${t},384400,${1.022 * t},0,0,1.022,0`),
+      ...times.map((t) => `${mars},${t},${-1.022 * t},384400,0,-1.022,0,0`),
+      ...times.map((t) => `/world/sat/a,${t},7378,${7.35 * t},0,0,7.35,0`),
+    ].join("\n"),
+  );
+  const want = [1, 0.2, 0.3];
+  await page.goto(`/?noAutoConnect=1&center=satellite:${moon}&cameraFrom=dir:${want.join(",")}`);
+  await page.locator('input[type="file"]').setInputFiles(csvPath);
+  await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
+  const alongAim = async () => cosine((await cameraView(page))?.position, want);
+  await expect.poll(alongAim, { timeout: 15000 }).toBeGreaterThan(0.999);
+
+  await page.locator(centerSelect).selectOption(`satellite:${mars}`);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const frame = (
+          window as unknown as {
+            __debug_scene_frame?: { cameraTracking: boolean; originPosition: number[] | null };
+          }
+        ).__debug_scene_frame;
+        return frame?.cameraTracking === true && (frame.originPosition?.[1] ?? 0) > 384000;
+      }),
+    )
+    .toBe(true);
+  // The camera eases into a frame that turned within a second; wait that out.
+  await page.waitForTimeout(1500);
+  expect(await alongAim()).toBeGreaterThan(0.999);
+});

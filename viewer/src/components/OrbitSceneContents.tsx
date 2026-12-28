@@ -643,11 +643,13 @@ export function OrbitSceneContents({
   // around a satellite, until the satellite has a position, and for the Sun side
   // until the Sun direction comes from an ephemeris: before then the display
   // frame is not the one the view settles in, or the Sun is a guess, and a
-  // placement made then would be kept. The key is the centre, the orientation asked
-  // for and the display frame, so the camera is placed again when one changes and
-  // not when the Sun direction drifts. The orientation counts beside the display
-  // frame because LVLH around a body is drawn in inertial axes, with the camera
-  // turning instead.
+  // placement made then would be kept. The key is the centre, the central body (a
+  // centre on it does not say which body it is), the orientation asked for, the
+  // display frame and what `cameraFrom` says, so the camera is placed again when
+  // one changes and not when the Sun direction drifts. The orientation counts
+  // beside the display frame because LVLH around a body is drawn in inertial axes,
+  // with the camera turning instead. `cameraFrom` counts by value: written inline,
+  // it is a new object on every render.
   const hasOrigin = originPosition != null;
   const cameraAim = useMemo<CameraAim | null>(() => {
     if (cameraFrom == null) return null;
@@ -658,8 +660,15 @@ export function OrbitSceneContents({
       cameraFrom,
     );
     if (direction == null) return null;
+    const from = [cameraFrom.direction, cameraFrom.elevationDeg ?? 0, cameraFrom.azimuthDeg ?? 0];
     return {
-      key: `${encodeCenterKey(referenceFrame.center)}:${referenceFrame.orientation}:${sceneDisplayFrame.kind}`,
+      key: JSON.stringify([
+        encodeCenterKey(referenceFrame.center),
+        centralBody,
+        referenceFrame.orientation,
+        sceneDisplayFrame.kind,
+        from,
+      ]),
       direction,
     };
   }, [
@@ -669,6 +678,7 @@ export function OrbitSceneContents({
     hasOrigin,
     sunDirection,
     referenceFrame.center,
+    centralBody,
     referenceFrame.orientation,
     sceneDisplayFrame.kind,
   ]);
@@ -762,8 +772,11 @@ export function OrbitSceneContents({
             {...controlsProps}
           />
           {/* Camera co-rotation only when the kernel asked for it (local-orbital
-              approximated by the camera); an inertial centre keeps star-fixed axes. */}
+              approximated by the camera); an inertial centre keeps star-fixed axes.
+              Keyed by the aim: a camera just placed starts from the frame it was
+              placed in, where the turn left over from the last one would move it. */}
           <CameraLvlhTracker
+            key={cameraAim?.key}
             originPosition={cameraTracking ? originPosition : null}
             originVelocity={originVelocity}
             lvlhActive={lvlhActive}
