@@ -3,12 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { type AttitudeState, resolveAttitude } from "../attitude.js";
-import {
-  type BodyDefinitions,
-  DEFAULT_BODIES,
-  entityPathToBodyId,
-  getBodyRadius,
-} from "../bodies.js";
+import { type BodyDefinitions, DEFAULT_BODIES, getBodyRadius } from "../bodies.js";
 import { type DirectionVectorOptions, resolveDirectionVectors } from "../directionVectors.js";
 import { displayPosition, displayRotation, resolveDisplayFrame } from "../displayFrame.js";
 import {
@@ -16,6 +11,7 @@ import {
   type DisplayScaleProfile,
   getDisplayScaleProfile,
 } from "../displayScale.js";
+import { celestialBodyId, entityKind } from "../entityKind.js";
 import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
 import type { OrbitPoint } from "../orbit.js";
@@ -453,8 +449,7 @@ export function OrbitSceneContents({
     referenceFrame.center.type === "satellite" ? referenceFrame.center.id : null;
 
   // Detect if centered entity is a celestial body
-  const centeredBodyId =
-    centeredSatId != null ? entityPathToBodyId(centeredSatId, bodyDefinitions) : null;
+  const centeredBodyId = centeredSatId != null ? celestialBodyId(centeredSatId) : null;
 
   // Display scale profile for the current view center
   const displayProfile = useMemo(
@@ -520,7 +515,7 @@ export function OrbitSceneContents({
           const p = satellitePositions?.get(id);
           return p ? { position: [p.x, p.y, p.z], velocity: [p.vx, p.vy, p.vz] } : null;
         },
-        (id) => entityPathToBodyId(id, bodyDefinitions) != null,
+        (id) => celestialBodyId(id) != null,
       ),
     [referenceFrame, satellitePositions, bodyDefinitions],
   );
@@ -679,7 +674,7 @@ export function OrbitSceneContents({
           const color =
             satelliteColors?.get(centeredSatId) ??
             SATELLITE_COLORS[(idx < 0 ? 0 : idx) % SATELLITE_COLORS.length];
-          const centeredBodyId = entityPathToBodyId(centeredSatId, bodyDefinitions);
+          const centeredBodyId = celestialBodyId(centeredSatId);
           if (centeredBodyId != null) {
             // Render as CelestialBody at origin with physical radius + IAU orientation
             const bodyRadiusKm = getBodyRadius(centeredBodyId, bodyDefinitions);
@@ -824,13 +819,15 @@ export function OrbitSceneContents({
           bodyDefinitions={bodyDefinitions}
         />
 
-        {/* One entry per satellite that has a trail and/or a position. */}
+        {/* One entry per entity that has a trail and/or a position. A celestial
+            body is drawn as itself, and an entity that is neither that nor a
+            satellite is its trail alone. */}
         {renderEntries.map(({ satId, buf, pos }, index) => {
           const color =
             satelliteColors?.get(satId) ?? SATELLITE_COLORS[index % SATELLITE_COLORS.length];
           const isCenteredSat = satId === centeredSatId;
           const trailScale = lvlhActive ? effectiveScaleRadius : centralBodyRadius;
-          const bodyId = entityPathToBodyId(satId, bodyDefinitions);
+          const kind = entityKind(satId);
           // Resolved once for this satellite: the marker's shape and whether a
           // refused attitude overrides it are two readings of one state.
           const attitude = attitudeOf(satId, pos, satelliteAttitudes);
@@ -853,9 +850,9 @@ export function OrbitSceneContents({
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                 />
               )}
-              {pos && !isCenteredSat && bodyId != null && (
+              {pos && !isCenteredSat && kind.type === "celestialBody" && (
                 <SecondaryBody
-                  bodyId={bodyId}
+                  bodyId={kind.bodyId}
                   position={pos}
                   scaleRadius={trailScale}
                   sunDirection={sunDirection}
@@ -869,7 +866,7 @@ export function OrbitSceneContents({
                   bodyDefinitions={bodyDefinitions}
                 />
               )}
-              {pos && !isCenteredSat && bodyId == null && (
+              {pos && !isCenteredSat && kind.type === "satellite" && (
                 <Satellite
                   position={pos}
                   scaleRadius={trailScale}

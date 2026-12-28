@@ -9,6 +9,7 @@
  */
 
 import { TORQUE_CHART_METRICS } from "../chartMetrics.js";
+import { isSatellite } from "../entityKind.js";
 import { type OrbitPoint, torqueComponent } from "../orbit.js";
 import type { TrailBuffer } from "../utils/TrailBuffer.js";
 import type {
@@ -127,15 +128,31 @@ function getOrCreateTrailBuffer(map: Map<string, TrailBuffer>, id: string): Trai
  */
 function rebuildFromTrails(buffers: RuntimeBuffers): void {
   for (const [id, buf] of buffers.trailBuffers) {
-    getOrCreateIngestBuffer(buffers.ingestBuffers, id).markRebuild([...buf.getAll()]);
+    getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.markRebuild([...buf.getAll()]);
   }
 }
 
+/** The buffer feeding a satellite's charts, or null for any other entity.
+ *
+ * Only the satellites have charts, so nothing would drain a buffer kept for a
+ * body or a bare trajectory.
+ */
 function getOrCreateIngestBuffer(
   map: Map<string, IngestBufferLike<OrbitPoint>>,
   id: string,
-): IngestBufferLike<OrbitPoint> {
-  return getOrCreate(map, id, () => ingestBufferFactory(id));
+): IngestBufferLike<OrbitPoint> | null {
+  return isSatellite(id) ? getOrCreate(map, id, () => ingestBufferFactory(id)) : null;
+}
+
+/** Add a point to the live chart, which plots a satellite.
+ *
+ * The buffer is one series with no entity of its own, so a body or a bare
+ * trajectory recorded beside the satellite would be interleaved with it.
+ */
+function pushChartRow(buffers: RuntimeBuffers, point: OrbitPoint): void {
+  if (isSatellite(point.entityPath ?? "default")) {
+    buffers.chartBuffer.push(orbitPointToChartRow(point));
+  }
 }
 
 // Event classification
@@ -209,9 +226,9 @@ export function createEventDispatcher(
 
       case "state": {
         const id = event.point.entityPath ?? "default";
-        getOrCreateIngestBuffer(buffers.ingestBuffers, id).push(event.point);
+        getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.push(event.point);
         getOrCreateTrailBuffer(buffers.trailBuffers, id).push(event.point);
-        buffers.chartBuffer.push(orbitPointToChartRow(event.point));
+        pushChartRow(buffers, event.point);
         buffers.streamingCount++;
         break;
       }
@@ -232,10 +249,10 @@ export function createEventDispatcher(
           }
           arr.push(point);
           getOrCreateTrailBuffer(buffers.trailBuffers, id).push(point);
-          buffers.chartBuffer.push(orbitPointToChartRow(point));
+          pushChartRow(buffers, point);
         }
         for (const [id, pts] of byId) {
-          getOrCreateIngestBuffer(buffers.ingestBuffers, id).markRebuild(pts);
+          getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.markRebuild(pts);
         }
         buffers.streamingCount = 0;
         break;
@@ -251,8 +268,8 @@ export function createEventDispatcher(
         for (const point of event.points) {
           const id = point.entityPath ?? "default";
           getOrCreateTrailBuffer(buffers.trailBuffers, id).push(point);
-          getOrCreateIngestBuffer(buffers.ingestBuffers, id).push(point);
-          buffers.chartBuffer.push(orbitPointToChartRow(point));
+          getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.push(point);
+          pushChartRow(buffers, point);
         }
         if (event.done) {
           // If no chunks arrived (empty/invalid file), clear stale data
@@ -317,10 +334,10 @@ export function createEventDispatcher(
           const trailBuf = getOrCreateTrailBuffer(buffers.trailBuffers, rangeId);
           trailBuf.clear();
           trailBuf.pushMany(event.points);
-          getOrCreateIngestBuffer(buffers.ingestBuffers, rangeId).markRebuild(event.points);
-          buffers.chartBuffer.clear();
+          getOrCreateIngestBuffer(buffers.ingestBuffers, rangeId)?.markRebuild(event.points);
+          if (isSatellite(rangeId)) buffers.chartBuffer.clear();
           for (const point of event.points) {
-            buffers.chartBuffer.push(orbitPointToChartRow(point));
+            pushChartRow(buffers, point);
           }
         }
         break;

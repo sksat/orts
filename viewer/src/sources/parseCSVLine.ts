@@ -80,13 +80,14 @@ const BASE_COLUMNS: Record<string, keyof OrbitPoint> = {
   qz: "qz",
 };
 
-/** Columns a row is not a state vector without. */
-const REQUIRED_COLUMNS = ["t", "x", "y", "z", "vx", "vy", "vz"] as const;
+/** Columns a row cannot be placed without. The velocity is not among them: a
+ * celestial body may be recorded by its position alone. */
+const REQUIRED_COLUMNS = ["t", "x", "y", "z"] as const;
 
 /** Where each column the viewer reads sits in a data line. */
 export interface CSVColumns {
-  /** Index of the satellite id, when the file carries one. */
-  satelliteId?: number;
+  /** Index of the entity path, when the file carries one. */
+  entity?: number;
   /** `OrbitPoint` field to column index. */
   fields: Map<string, number>;
 }
@@ -107,8 +108,9 @@ export function parseHeaderLine(line: string): CSVColumns | null {
 
   const columns: CSVColumns = { fields: new Map() };
   cells.forEach((cell, index) => {
-    if (cell === "satellite_id") {
-      columns.satelliteId = index;
+    // `satellite_id` is what the column was called when it held a bare id.
+    if (cell === "entity" || cell === "satellite_id") {
+      columns.entity = index;
       return;
     }
     const field = BASE_COLUMNS[cell];
@@ -158,7 +160,7 @@ function cell(cells: string[], index: number | undefined): number | undefined {
 }
 
 /**
- * Parse a data line against a header, or return null if it is not a state.
+ * Parse a data line against a header, or return null if it has no position.
  *
  * Every column the viewer reads is found by name, so a file that grows a
  * column in the middle — as the recorder did — still parses.
@@ -174,8 +176,8 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
   for (const required of REQUIRED_COLUMNS) {
     if (read[required] === undefined) return null;
   }
-  if (columns.satelliteId !== undefined) {
-    const id = cells[columns.satelliteId];
+  if (columns.entity !== undefined) {
+    const id = cells[columns.entity];
     if (id) read.entityPath = id;
   }
 
@@ -191,6 +193,7 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     return columns.fields.has(name) ? Number.NaN : 0;
   };
   const required = (name: string): number => read[name] as number;
+  const velocity = (name: string): number => (read[name] as number | undefined) ?? Number.NaN;
 
   // Named rather than cast: `OrbitPoint` declares the elements as numbers, so
   // the fields it requires are spelled out here and the optional ones —
@@ -201,9 +204,9 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     x: required("x"),
     y: required("y"),
     z: required("z"),
-    vx: required("vx"),
-    vy: required("vy"),
-    vz: required("vz"),
+    vx: velocity("vx"),
+    vy: velocity("vy"),
+    vz: velocity("vz"),
     a: element("a"),
     e: element("e"),
     inc: element("inc"),
@@ -215,13 +218,14 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
 }
 
 /**
- * Parse a single CSV data line into an OrbitPoint, or return null if invalid.
+ * Parse a data line of a file that has no column header, or return null if
+ * invalid. `orts` writes a header; this reads files from before it did, and ones
+ * made by hand.
  *
  * @param line - CSV data line
  * @param multiSat - If true, first field is satellite_id (string), rest are numeric.
  *   The presence of `# satellites = ...` header implies the satellite_id column exists,
- *   even for single-satellite files. This matches `orts run` output format where
- *   multi-sat CSV always includes the id column regardless of satellite count.
+ *   even for single-satellite files.
  *
  * Single-sat format: `t,x,y,z,vx,vy,vz[,a,e,inc,raan,omega,nu]`
  * Multi-sat format:  `satellite_id,t,x,y,z,vx,vy,vz[,a,e,inc,raan,omega,nu]`

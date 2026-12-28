@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   type BodyDefinition,
   DEFAULT_BODIES,
-  entityPathToBodyId,
   getBodyRadius,
   getBodyRenderInfo,
   resolveBodyDefinitions,
@@ -28,27 +27,6 @@ describe("resolveBodyDefinitions", () => {
     const defs = resolveBodyDefinitions({ earth });
     expect(defs.earth).toBe(earth);
     expect(getBodyRadius("earth", defs)).toBe(1);
-  });
-});
-
-describe("entityPathToBodyId", () => {
-  it("returns null for satellite paths", () => {
-    expect(entityPathToBodyId("/world/sat/iss", DEFAULTS)).toBeNull();
-    expect(entityPathToBodyId("/world/sat/apollo11", DEFAULTS)).toBeNull();
-  });
-
-  it("returns body id for known body paths", () => {
-    expect(entityPathToBodyId("/world/moon", DEFAULTS)).toBe("moon");
-    expect(entityPathToBodyId("/world/earth", DEFAULTS)).toBe("earth");
-  });
-
-  it("returns null for bodies not in the given set", () => {
-    expect(entityPathToBodyId("/world/pluto", DEFAULTS)).toBeNull();
-  });
-
-  it("recognises a custom body once it's in the definitions", () => {
-    const defs = resolveBodyDefinitions({ pluto: { radiusKm: 1188.3 } });
-    expect(entityPathToBodyId("/world/pluto", defs)).toBe("pluto");
   });
 });
 

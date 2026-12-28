@@ -19,7 +19,7 @@ const MODELS = [
 ];
 
 const HEADER = [
-  "# satellite_id",
+  "# entity",
   "t[s]",
   "x[km]",
   "y[km]",
@@ -61,7 +61,7 @@ describe("parseHeaderLine", () => {
   it("finds every column the viewer reads, by name", () => {
     const columns = parseHeaderLine(HEADER);
 
-    expect(columns?.satelliteId).toBe(0);
+    expect(columns?.entity).toBe(0);
     expect(columns?.fields.get("t")).toBe(1);
     expect(columns?.fields.get("inc")).toBe(10);
     // Past where the positional parsing stopped.
@@ -82,6 +82,36 @@ describe("parseHeaderLine", () => {
   it("is not a header without the time column", () => {
     expect(parseHeaderLine("# mu = 398600.4418 km^3/s^2")).toBeNull();
     expect(parseHeaderLine("sat-a,0.000,6778.137")).toBeNull();
+  });
+});
+
+describe("a body recorded by its position alone", () => {
+  // `orts convert` writes the Moon's row with the velocity, the elements and
+  // everything past them empty.
+  it("is placed, with no velocity rather than a zero one", () => {
+    const columns = parseHeaderLine(HEADER);
+    if (!columns) throw new Error("the fixture header must parse");
+    const line = `/world/celestial_body/moon,0.000,384400,1,2${",".repeat(HEADER.split(",").length - 5)}`;
+    const point = parseDataLineWithColumns(line, columns);
+
+    expect(point?.entityPath).toBe("/world/celestial_body/moon");
+    expect(point?.x).toBe(384400);
+    expect(point?.vx).toBeNaN();
+    expect(point?.a).toBeNaN();
+  });
+
+  it("is no point without a position", () => {
+    const columns = parseHeaderLine(HEADER);
+    if (!columns) throw new Error("the fixture header must parse");
+    const line = `/world/analysis/command,0.000${",".repeat(HEADER.split(",").length - 2)}`;
+    expect(parseDataLineWithColumns(line, columns)).toBeNull();
+  });
+});
+
+describe("a file from when the column was called satellite_id", () => {
+  it("still says which satellite a row is", () => {
+    const columns = parseHeaderLine(HEADER.replace("# entity", "# satellite_id"));
+    expect(columns?.entity).toBe(0);
   });
 });
 
