@@ -43,10 +43,10 @@ export interface UseMultiSatelliteStoreWorkerOptions<T extends TimePoint> {
    */
   clientRef?: React.RefObject<MultiChartDataWorkerClient | null>;
   /**
-   * How the Worker should source DuckDB-wasm assets. Pass self-hosted bundle
-   * URLs here to avoid the jsDelivr CDN. Defaults to the CDN when omitted.
+   * Where the Worker loads DuckDB-wasm from. Required: uneri has no default
+   * source (see `DuckDBInitOptions`).
    */
-  duckDB?: DuckDBInitOptions;
+  duckDB: DuckDBInitOptions;
 }
 
 export interface UseMultiSatelliteStoreWorkerReturn {

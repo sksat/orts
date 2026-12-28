@@ -50,8 +50,8 @@ export type MainToWorkerMessage =
       tickInterval?: number;
       coldRefreshEveryN?: number;
       hotRowBudget?: number;
-      /** How the Worker should source DuckDB-wasm assets (self-host vs CDN). */
-      duckDB?: DuckDBInitOptions;
+      /** Where the Worker loads DuckDB-wasm from (see `DuckDBInitOptions`). */
+      duckDB: DuckDBInitOptions;
     }
   | { type: "ingest"; rows: RowTuple[]; latestT: number }
   | { type: "rebuild"; rows: RowTuple[]; latestT: number }
@@ -96,8 +96,8 @@ export type MultiMainToWorkerMessage =
       tickInterval?: number;
       queryEveryN?: number;
       compactEveryN?: number;
-      /** How the Worker should source DuckDB-wasm assets (self-host vs CDN). */
-      duckDB?: DuckDBInitOptions;
+      /** Where the Worker loads DuckDB-wasm from (see `DuckDBInitOptions`). */
+      duckDB: DuckDBInitOptions;
     }
   | { type: "multi-ingest"; satelliteId: string; rows: RowTuple[]; latestT: number }
   | { type: "multi-rebuild"; satelliteId: string; rows: RowTuple[]; latestT: number }

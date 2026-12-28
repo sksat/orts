@@ -141,6 +141,17 @@ cold (downsampled, ~2000 点) + hot (full-res, ~数十点)
 
 ## 契約
 
+### DuckDB-wasm の取得元は呼び出し側が渡す
+
+uneri は DuckDB-wasm の worker と wasm の URL を自分では決めない。
+DuckDB を起動する API (`initDuckDB`、`useDuckDB`、`useTimeSeriesStoreWorker`、worker client と worker の init message) はすべて `DuckDBInitOptions.bundles` を必須で受け取り、無ければ fetch の前に失敗する。
+jsDelivr CDN を使うのは、呼び出し側が `getJsDelivrBundles()` を渡したときだけである。
+
+既定の取得元を CDN にすると、インターネット接続の無い環境では DuckDB が起動しない。
+既定の取得元として wasm を uneri の package に同梱する案は採らなかった。
+wasm は eh が 34 MB、mvp が 39 MB あり、consumer が依存として入れる `@duckdb/duckdb-wasm` と同じファイルを npm に二重に載せることになるからである。
+URL の解決は consumer の bundler に任せる (Vite なら `?url` import)。
+
 ### t の単調増加
 
 `IngestBuffer` に push されるデータの `t` は strictly increasing でなければならない。

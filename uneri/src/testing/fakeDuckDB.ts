@@ -10,6 +10,21 @@
  * A test double: not exported from the package entry point.
  */
 
+import type { DuckDBInitOptions } from "../db/duckdb.js";
+
+/**
+ * Bundle options for worker `init` messages in tests. The fake database never
+ * loads them; they only satisfy the required `duckDB` field.
+ */
+export const TEST_DUCKDB: DuckDBInitOptions = {
+  bundles: {
+    mvp: {
+      mainModule: "/assets/duckdb-mvp.wasm",
+      mainWorker: "/assets/duckdb-browser-mvp.worker.js",
+    },
+  },
+};
+
 /** Column accessor shaped like an Arrow vector. */
 interface FakeVector {
   toArray(): Float64Array;

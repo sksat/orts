@@ -1868,11 +1868,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   を追加。init 後の schema 変更が Worker に届く。([#341](https://github.com/sksat/orts/pull/341))
 - store に `withTransaction`、`insertRows`、`replaceRows`、`replacePoints` を追加。
   全部入るか何も入らないかのどちらかになる書き込み。([#341](https://github.com/sksat/orts/pull/341))
-- `initDuckDB` が DuckDB-wasm の worker / wasm を、jsDelivr CDN でなく
-  呼び出し側が注入する self-host bundle URL からロード可能に。新しい
-  `DuckDBInitOptions` (`bundles?`、`fallbackToJsDelivr?`) と `DuckDBBundleUrls`
-  型、純粋関数 `resolveBundleSource(options?)` を追加。uneri は bundler 中立の
-  まま、アプリ側が URL を解決して渡す。([#171](https://github.com/sksat/orts/pull/171))
+- `DuckDBInitOptions` と `DuckDBBundleUrls` を追加。アプリが自分の bundler で
+  解決した DuckDB-wasm の worker と wasm の URL を渡す (Vite での例は README)。
+  `getJsDelivrBundles()` は、uneri が build に使った版の DuckDB-wasm の jsDelivr
+  CDN の URL を返す。([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 - 堅牢な init: `initDuckDB` は linear backoff でリトライし、死んだ worker は
   `error` listener で即 fail (ハングしない)、terminal failure 後はキャッシュ
   された reject promise を破棄して次回呼び出しでリトライする。([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
@@ -1882,9 +1881,14 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   成功済みの batch も残らない。自前でトランザクションを開くため、同一 connection
   で並行呼び出しすると後続がエラーになる (DuckDB にネストしたトランザクションが
   無い)。呼び出しは逐次にする。([#341](https://github.com/sksat/orts/pull/341))
-- 引数なしの `initDuckDB()` の既定動作は不変 — 引き続き jsDelivr CDN から
-  bundle を取得するため既存 consumer はそのまま動く。self-host は
-  `options.bundles` で opt-in。([#171](https://github.com/sksat/orts/pull/171))
+- **Breaking:** DuckDB-wasm は呼び出し側が渡した bundle URL からだけ読み込む
+  ので、uneri はインターネット接続が無くても動く。URL が無いときに jsDelivr
+  CDN から読み込む動作は無くなった。DuckDB を起動する API はすべて URL を必須で
+  受け取る: `initDuckDB(options)`、`useDuckDB(schema, options)` (第 2 引数を追加)、
+  `useTimeSeriesStoreWorker` の `duckDB`、`ChartDataWorkerClient` と
+  `MultiChartDataWorkerClient` の `init` の options。URL が無いと fetch の前に
+  失敗する。CDN から読み込み続けるには `{ bundles: getJsDelivrBundles() }` を
+  渡す。([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 
 #### Fixed
 - chart data Worker が init 時の schema で derived 列を計算し続けるため、後から

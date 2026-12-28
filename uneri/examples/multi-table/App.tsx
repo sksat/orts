@@ -9,6 +9,7 @@ import {
   useDuckDB,
 } from "../../src/index.js";
 import { alignTimeSeries, type NamedTimeSeries } from "../../src/utils/alignTimeSeries.js";
+import { duckDB } from "../duckdbBundles.js";
 
 interface DataPoint {
   t: number;
@@ -53,7 +54,7 @@ declare global {
 }
 
 export function App() {
-  const { conn } = useDuckDB(baseSchema);
+  const { conn } = useDuckDB(baseSchema, duckDB);
   const alphaBufferRef = useRef(new IngestBuffer<DataPoint>());
   const betaBufferRef = useRef(new IngestBuffer<DataPoint>());
   const [alphaCount, setAlphaCount] = useState(0);

@@ -1,6 +1,6 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { useEffect, useRef, useState } from "react";
-import { initDuckDB } from "../db/duckdb.js";
+import { type DuckDBInitOptions, initDuckDB } from "../db/duckdb.js";
 import { createTable } from "../db/store.js";
 import type { TableSchema } from "../types.js";
 
@@ -11,7 +11,11 @@ export interface UseDuckDBReturn {
   error: string | null;
 }
 
-export function useDuckDB(schema: TableSchema): UseDuckDBReturn {
+/**
+ * Start DuckDB-wasm on the main thread from `options.bundles` and create
+ * `schema`'s table. `options` is read once, on mount.
+ */
+export function useDuckDB(schema: TableSchema, options: DuckDBInitOptions): UseDuckDBReturn {
   const [db, setDb] = useState<AsyncDuckDB | null>(null);
   const [conn, setConn] = useState<AsyncDuckDBConnection | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +27,7 @@ export function useDuckDB(schema: TableSchema): UseDuckDBReturn {
 
     (async () => {
       try {
-        const database = await initDuckDB();
+        const database = await initDuckDB(options);
         const connection = await database.connect();
         await createTable(connection, schema);
         setDb(database);

@@ -54,11 +54,11 @@ export class MultiChartDataWorkerClient {
     baseSchema: WorkerTableSchema,
     satelliteConfigs: WorkerSatelliteConfig[],
     metricNames: string[],
-    opts?: {
+    opts: {
       tickInterval?: number;
       queryEveryN?: number;
       compactEveryN?: number;
-      duckDB?: DuckDBInitOptions;
+      duckDB: DuckDBInitOptions;
     },
   ): void {
     this.send({

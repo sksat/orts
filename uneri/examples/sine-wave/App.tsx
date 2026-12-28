@@ -6,6 +6,7 @@ import {
   TimeSeriesChart,
   useTimeSeriesStoreWorker,
 } from "../../src/index.js";
+import { duckDB } from "../duckdbBundles.js";
 
 interface SinePoint {
   t: number;
@@ -66,6 +67,7 @@ export function App() {
     ingestBufferRef: bufferRef,
     timeRange,
     drainInterval: 100,
+    duckDB,
   });
 
   // Slice data for individual charts

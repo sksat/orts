@@ -44,10 +44,10 @@ export interface UseTimeSeriesStoreWorkerOptions<T extends TimePoint> {
   /** Set to false to disable the Worker (no Worker is spawned). Default: true. */
   enabled?: boolean;
   /**
-   * How the Worker should source DuckDB-wasm assets. Pass self-hosted bundle
-   * URLs here to avoid the jsDelivr CDN. Defaults to the CDN when omitted.
+   * Where the Worker loads DuckDB-wasm from. Required: there is no default
+   * source (see `DuckDBInitOptions`).
    */
-  duckDB?: DuckDBInitOptions;
+  duckDB: DuckDBInitOptions;
 }
 
 /** Extract the serializable portion of a TableSchema (excluding toRow). */
@@ -178,6 +178,8 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
     });
 
     client.onError((message) => {
+      // TODO: surface init failures (e.g. unreachable DuckDB bundles) as an
+      // `error` return value; today `isLoading` stays true after one.
       console.warn("useTimeSeriesStoreWorker: Worker error:", message);
     });
 
