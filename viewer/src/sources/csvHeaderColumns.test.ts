@@ -252,3 +252,20 @@ describe("parseCSVChunked with a header", () => {
     expect(points.map((p) => p.t)).toEqual([0, 10]);
   });
 });
+
+describe("a quoted entity path", () => {
+  const columns = parseHeaderLine(
+    "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km]",
+  );
+
+  it.each([
+    ['"/world/sat/alpha,beta"', "/world/sat/alpha,beta"],
+    ['"/world/sat/a ""b"""', '/world/sat/a "b"'],
+  ])("reads %s and keeps the columns after it", (written, entityPath) => {
+    if (!columns) throw new Error("no header");
+    const point = parseDataLineWithColumns(`${written},10,7000,1,2,,,,6920`, columns);
+
+    expect(point).toMatchObject({ entityPath, t: 10, x: 7000, y: 1, z: 2, a: 6920 });
+    expect(point?.vx).toBeNaN();
+  });
+});

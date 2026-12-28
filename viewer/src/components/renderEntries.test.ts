@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { OrbitPoint } from "../orbit.js";
 import type { TrailBuffer } from "../utils/TrailBuffer.js";
-import { bodySources, buildRenderEntries } from "./renderEntries.js";
+import { bodySources, buildRenderEntries, paletteIndices } from "./renderEntries.js";
 
 const buf = (length: number) => ({ length }) as TrailBuffer;
 const pt = () => ({}) as OrbitPoint;
+
+describe("paletteIndices", () => {
+  it("counts the satellites first, as the charts do", () => {
+    const ids = ["/world/celestial_body/moon", "/world/ref/a", "/world/sat/a", "/world/sat/b"];
+    const indices = paletteIndices(
+      buildRenderEntries(new Map(ids.map((id) => [id, buf(1)])), undefined),
+    );
+
+    expect(indices.get("/world/sat/a")).toBe(0);
+    expect(indices.get("/world/sat/b")).toBe(1);
+    expect(indices.get("/world/celestial_body/moon")).toBe(2);
+    expect(indices.get("/world/ref/a")).toBe(3);
+  });
+});
 
 describe("buildRenderEntries", () => {
   it("renders a satellite that has a position but no trail", () => {

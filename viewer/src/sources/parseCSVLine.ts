@@ -141,6 +141,19 @@ const NON_FINITE = new Map<string, number>([
   ["-inf", Number.NEGATIVE_INFINITY],
 ]);
 
+/** The cells of a line, a quoted one read as RFC 4180 writes it: the recorder
+ * quotes an entity path that holds a comma or a quote. */
+function splitCells(line: string): string[] {
+  // A quote is rare, and splitting is the cost of every row.
+  if (!line.includes('"')) return line.split(",").map((s) => s.trim());
+  // A run of quoted parts and plain characters, or the nothing between commas.
+  const cells = line.match(/(?:"(?:[^"]|"")*"|[^,])+|(?<=^|,)(?=,|$)/g) ?? [];
+  return cells.map((raw) => {
+    const text = raw.trim();
+    return /^".*"$/.test(text) ? text.slice(1, -1).replace(/""/g, '"') : text;
+  });
+}
+
 /** One cell as a number, or `undefined` where the file left it empty.
  *
  * A satellite that has none of a model has empty cells in that model's
@@ -166,7 +179,7 @@ function cell(cells: string[], index: number | undefined): number | undefined {
  * column in the middle — as the recorder did — still parses.
  */
 export function parseDataLineWithColumns(line: string, columns: CSVColumns): OrbitPoint | null {
-  const cells = line.split(",").map((s) => s.trim());
+  const cells = splitCells(line);
 
   const read: Record<string, number | string | undefined> = {};
   for (const [field, index] of columns.fields) {

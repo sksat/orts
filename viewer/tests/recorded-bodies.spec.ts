@@ -34,7 +34,8 @@ function recording(): string {
     "# central_body = earth",
     "# central_body_radius = 6378.137 km",
     HEADER,
-    ...times.map((t) => `${MOON},${t},${MOON_X_KM},0,0,,,,,,,,,,,,,`),
+    // Recorded for less time than the satellite, whose end the view opens at.
+    ...times.slice(0, 5).map((t) => `${MOON},${t},${MOON_X_KM},0,0,,,,,,,,,,,,,`),
     ...times.map((t) => `${REFERENCE},${state(t, r + 10)},,,,,,,1,0,0,0`),
     ...times.map((t) => `${SATELLITE},${state(t, r)},${r},0,0,0,0,0,1,0,0,0`),
   ].join("\n");
@@ -51,6 +52,8 @@ test("a recorded body is a centre and no satellite", async ({ page }) => {
     await expect(centre.locator("option")).toHaveText(["Central Body", "a", "Moon"], {
       timeout: 20000,
     });
+
+    await expect(page.getByText(/^T\+8m 10\.0s/)).toBeVisible();
 
     // One satellite, so the charts are the single-satellite ones and are fed by
     // it alone.

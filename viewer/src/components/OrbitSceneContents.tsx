@@ -11,7 +11,7 @@ import {
   type DisplayScaleProfile,
   getDisplayScaleProfile,
 } from "../displayScale.js";
-import { celestialBodyId, entityKind } from "../entityKind.js";
+import { celestialBodyId, entityKind, isSatellite } from "../entityKind.js";
 import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
 import type { OrbitPoint } from "../orbit.js";
@@ -31,7 +31,7 @@ import { body_orientation, earth_rotation_angle } from "../wasm/arikaInit.js";
 import { CelestialBody } from "./CelestialBody.js";
 import { DirectionArrows } from "./DirectionArrows.js";
 import { OrbitTrail } from "./OrbitTrail.js";
-import { bodySources, buildRenderEntries } from "./renderEntries.js";
+import { bodySources, buildRenderEntries, paletteIndices } from "./renderEntries.js";
 import { Satellite } from "./Satellite.js";
 import { AMBIENT_INTENSITY, SunLighting, useSunLighting } from "./SunLighting.js";
 
@@ -634,6 +634,10 @@ export function OrbitSceneContents({
   // Satellites are rendered from the union of trails and positions, so one given
   // only a position (no trail) still shows a marker.
   const renderEntries = buildRenderEntries(trailBuffers, satellitePositions);
+  const paletteIndexOf = paletteIndices(renderEntries);
+  const colorOf = (id: string): number =>
+    satelliteColors?.get(id) ??
+    SATELLITE_COLORS[(paletteIndexOf.get(id) ?? 0) % SATELLITE_COLORS.length];
   const bodySourceIds = bodySources(renderEntries, finiteOrNull(time) ?? simTime, centeredSatId);
 
   return (
@@ -671,10 +675,7 @@ export function OrbitSceneContents({
         (() => {
           const pos = satellitePositions?.get(centeredSatId);
           if (!pos) return null;
-          const idx = renderEntries.findIndex((e) => e.satId === centeredSatId);
-          const color =
-            satelliteColors?.get(centeredSatId) ??
-            SATELLITE_COLORS[(idx < 0 ? 0 : idx) % SATELLITE_COLORS.length];
+          const color = colorOf(centeredSatId);
           const centeredBodyId = celestialBodyId(centeredSatId);
           if (centeredBodyId != null) {
             // Render as CelestialBody at origin with physical radius + IAU orientation
@@ -701,6 +702,8 @@ export function OrbitSceneContents({
               </group>
             );
           }
+          // A bare trajectory is its trail alone, centred or not.
+          if (!isSatellite(centeredSatId)) return null;
           // Resolved above, where the environment's scale reads it too.
           const attitudeRefused = centredAttitudeRefused;
           const shape = resolveMarkerShape({
@@ -823,9 +826,8 @@ export function OrbitSceneContents({
         {/* One entry per entity that has a trail and/or a position. A celestial
             body is drawn as itself, and an entity that is neither that nor a
             satellite is its trail alone. */}
-        {renderEntries.map(({ satId, buf, pos }, index) => {
-          const color =
-            satelliteColors?.get(satId) ?? SATELLITE_COLORS[index % SATELLITE_COLORS.length];
+        {renderEntries.map(({ satId, buf, pos }) => {
+          const color = colorOf(satId);
           const isCenteredSat = satId === centeredSatId;
           const trailScale = lvlhActive ? effectiveScaleRadius : centralBodyRadius;
           const kind = entityKind(satId);

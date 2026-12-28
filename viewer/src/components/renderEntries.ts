@@ -1,4 +1,4 @@
-import { celestialBodyId } from "../entityKind.js";
+import { celestialBodyId, isSatellite } from "../entityKind.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
 
@@ -20,8 +20,9 @@ export interface RenderEntry {
  * Order: trail-having satellites first (in insertion order), then position-only
  * ones. This is stable while each satellite's trail-status is stable; a satellite
  * that gains or loses a trail moves between the two groups, which can shift the
- * default palette-colour index of later satellites. Colours are cosmetic and such
- * transitions are rare — pass an explicit `color` if you need guaranteed stability.
+ * default colour {@link paletteIndices} gives later satellites. Colours are cosmetic
+ * and such transitions are rare — pass an explicit `color` if you need guaranteed
+ * stability.
  */
 export function buildRenderEntries(
   trailBuffers: Map<string, TrailBufferLike> | undefined,
@@ -52,6 +53,19 @@ export function buildRenderEntries(
     buf: trailBuffers?.get(satId),
     pos: satellitePositions?.get(satId),
   }));
+}
+
+/**
+ * Where each entity's default colour sits in the palette.
+ *
+ * The satellites are counted first and among themselves, as the charts count
+ * them, so a satellite has one colour in the scene and in the charts whatever is
+ * recorded beside it. The other entities take the places after.
+ */
+export function paletteIndices(entries: readonly RenderEntry[]): Map<string, number> {
+  const ids = entries.map(({ satId }) => satId);
+  const ordered = [...ids.filter(isSatellite), ...ids.filter((id) => !isSatellite(id))];
+  return new Map(ordered.map((id, index) => [id, index]));
 }
 
 /**

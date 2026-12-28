@@ -942,6 +942,16 @@ pub fn write_recording_as_csv(w: &mut dyn std::io::Write, rec: &Recording) -> st
     Ok(())
 }
 
+/// A text cell, quoted where it holds a character CSV gives a meaning to
+/// ([RFC 4180, section 2](https://www.rfc-editor.org/rfc/rfc4180#section-2)).
+fn csv_text_cell(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", text.replace('"', "\"\"")).into()
+    } else {
+        text.into()
+    }
+}
+
 /// Write one entity's rows: every logical row that holds a value.
 pub fn write_entity_csv(
     w: &mut dyn std::io::Write,
@@ -961,9 +971,11 @@ pub fn write_entity_csv(
     let sim_times = store.timelines.get(&TimelineName::SimTime);
     let mu = rec.metadata.mu.unwrap_or(398600.4418);
     let is_satellite = path.is_satellite();
+    let path_text = path.to_string();
+    let entity = csv_text_cell(&path_text);
 
     for logical in 0..store.num_rows {
-        let mut line = path.to_string();
+        let mut line = entity.to_string();
 
         // Empty rather than 0 when the row carries no time, as an optional
         // component's cells are: `sim_time` need not cover every row.
@@ -1983,6 +1995,34 @@ mod tests {
         );
         let elements: Vec<&str> = at_zero[3].split(',').skip(8).take(6).collect();
         assert!(elements.iter().all(|cell| !cell.is_empty()), "{elements:?}");
+    }
+
+    /// A comma in an id would otherwise start a new cell and move every value
+    /// of the row one column to the right.
+    #[test]
+    fn an_entity_path_csv_gives_a_meaning_to_is_quoted() {
+        assert_eq!(csv_text_cell("/world/sat/iss"), "/world/sat/iss");
+        assert_eq!(
+            csv_text_cell("/world/sat/alpha,beta"),
+            "\"/world/sat/alpha,beta\""
+        );
+        assert_eq!(csv_text_cell("/world/sat/a\"b"), "\"/world/sat/a\"\"b\"");
+
+        use orts::record::components::Position3D;
+        use orts::record::timeline::TimePoint;
+        let mut rec = Recording::new();
+        rec.log_temporal(
+            &EntityPath::parse("/world/sat/alpha,beta"),
+            &TimePoint::new().with_sim_time(0.0).with_step(0),
+            &Position3D(nalgebra::Vector3::new(7000.0, 0.0, 0.0)),
+        );
+        let mut out = Vec::new();
+        write_recording_as_csv(&mut out, &rec).expect("csv");
+        let body = String::from_utf8(out).expect("utf-8");
+        assert!(
+            body.contains("\n\"/world/sat/alpha,beta\",0.000,7000.000000,"),
+            "{body}"
+        );
     }
 
     /// The header names every extra column, so a component with no value at a

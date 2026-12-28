@@ -59,6 +59,31 @@ describe("computeLiveSyncTime", () => {
     expect(syncTime).toBe(200);
   });
 
+  const recorded = (spans: Record<string, number>) =>
+    new Map(
+      Object.entries(spans).map(([id, end]) => {
+        const buf = new TrailBuffer(1000);
+        for (let t = 0; t <= end; t += 10) buf.push(makePoint(t, id));
+        return [id, buf];
+      }),
+    );
+
+  it("is not held back by a body or a trajectory recorded for less time", () => {
+    const buffers = recorded({
+      "/world/celestial_body/moon": 0,
+      "/world/ref/a": 50,
+      "/world/sat/a": 100,
+    });
+
+    expect(computeLiveSyncTime(buffers, new Set())).toBe(100);
+  });
+
+  it("follows the bodies of a recording that has no satellite", () => {
+    const buffers = recorded({ "/world/celestial_body/moon": 80, "/world/ref/a": 50 });
+
+    expect(computeLiveSyncTime(buffers, new Set())).toBe(50);
+  });
+
   it("returns Infinity when all satellites are terminated", () => {
     const buffers = new Map<string, TrailBuffer>();
     const bufA = new TrailBuffer(1000);
