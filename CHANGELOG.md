@@ -1244,16 +1244,14 @@ section is subdivided by package.
   under RK4 when `output_interval` equals `dt`. ([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
-- `serve` gets the high-resolution textures of the day Earth, the Moon and the
-  Sun again, from `assets.science.nasa.gov`, where NASA moved the files. The day
-  Earth came from `eoimages.gsfc.nasa.gov`, which has been unreachable since
-  2026-11, so the viewer stayed on the embedded 2k texture. The Moon and the Sun
-  came from `svs.gsfc.nasa.gov/vis/`, which now redirects to a 1280 px preview
-  and answers 200: `serve` cached that preview as `moon_4k.jpg` through
-  `moon_16k.jpg` and scaled it up to `sun_4k.jpg`. `serve` now refuses an image
-  whose width and height are not the original's. The cache moved from
-  `orts/textures` to `orts/textures-v2` under the system temp directory, so
-  previews cached earlier are not used.
+- The viewer of `orts serve` shows the day side of the Earth, the Moon and the
+  Sun in high resolution again. NASA had moved the images: the Earth's could no
+  longer be downloaded from `eoimages.gsfc.nasa.gov`, and
+  `svs.gsfc.nasa.gov` gave only a 1280 px wide version of the Moon's and the
+  Sun's. They now come from `assets.science.nasa.gov`. After the update,
+  `serve` downloads the images of each body it simulates once more (about
+  1.1 GB for Mars). The old ones, in `orts/textures` under the system temp
+  directory, are no longer used and can be deleted.
   ([#642](https://github.com/sksat/orts/pull/642))
 - `serve` refuses to resume a run paused by a fault. An interval steps each
   controlled satellite before the run's clock moves, so a failure after that —
