@@ -280,6 +280,9 @@ function CameraDistanceTransition({
         }
         const [dx, dy, dz] = aim.direction;
         camera.position.set(dx * d, dy * d, dz * d);
+        // Turn the camera to what the controls look at. They do it themselves every
+        // frame only while enabled.
+        controls?.update();
       } else if (profile.defaultCameraDirection) {
         const [dx, dy, dz] = profile.defaultCameraDirection;
         camera.position.set(dx * d, dy * d, dz * d);

@@ -880,3 +880,37 @@ test("a drag still easing out does not carry a newly placed camera away", async 
   });
   expect(alignment(await cameraDirection(page), [0, 1, 0])).toBeGreaterThan(0.9999);
 });
+
+test("a camera nobody can turn still looks at the centre from cameraFrom", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // How far the view points from the scene centre, as a cosine; 1 is straight at it.
+  const towardCentre = () =>
+    page.evaluate(() => {
+      const view = (
+        window as unknown as {
+          __debug_get_camera_view?: () => { position: number[]; forward: number[] } | null;
+        }
+      ).__debug_get_camera_view?.();
+      if (!view) return -1;
+      const len = Math.hypot(...view.position);
+      return view.forward.reduce((sum, c, i) => sum - (c * view.position[i]) / len, 0);
+    });
+
+  for (const direction of [
+    [1, 0, 0],
+    [0, 1, 0],
+  ] as [number, number, number][]) {
+    await page.evaluate(
+      (d) =>
+        window.__fixture_set_props?.({
+          controls: { enabled: false },
+          cameraFrom: { direction: d },
+        }),
+      direction,
+    );
+    await expect
+      .poll(async () => alignment(await cameraDirection(page), direction), { timeout: 15000 })
+      .toBeGreaterThan(0.9999);
+    await expect.poll(towardCentre).toBeGreaterThan(0.9999);
+  }
+});
