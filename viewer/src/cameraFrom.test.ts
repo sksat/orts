@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameraDirectionFrom } from "./cameraFrom.js";
+import { cameraDirectionFrom, trackedCameraDirectionFrom } from "./cameraFrom.js";
 
 function expectClose(actual: number[] | null, expected: number[]): void {
   expect(actual).not.toBeNull();
@@ -72,5 +72,46 @@ describe("cameraDirectionFrom", () => {
     expect(
       cameraDirectionFrom([1, 0, 0], { direction: "sun", azimuthDeg: Number.POSITIVE_INFINITY }),
     ).toBeNull();
+  });
+});
+
+describe("trackedCameraDirectionFrom", () => {
+  // A body on +Y moving toward -X.
+  const axes = {
+    inTrack: [-1, 0, 0] as [number, number, number],
+    crossTrack: [0, 0, 1] as [number, number, number],
+    radial: [0, 1, 0] as [number, number, number],
+  };
+
+  it("reads a vector along in-track, cross-track and radial", () => {
+    const at = (direction: [number, number, number]) =>
+      trackedCameraDirectionFrom([1, 0, 0], { direction }, axes);
+    expectClose(at([1, 0, 0]), [-1, 0, 0]);
+    expectClose(at([0, 1, 0]), [0, 0, 1]);
+    expectClose(at([3, 0, 4]), [-0.6, 0.8, 0]);
+  });
+
+  it("points at the Sun wherever the orbit frame is", () => {
+    expectClose(
+      trackedCameraDirectionFrom([0.6, 0, 0.8], { direction: "sun" }, axes),
+      [0.6, 0, 0.8],
+    );
+  });
+
+  it("raises the camera toward the radial and turns it about the radial", () => {
+    // Sun on -X, which is in-track. 30° up tilts toward the radial, +Y.
+    expectClose(
+      trackedCameraDirectionFrom([-1, 0, 0], { direction: "sun", elevationDeg: 30 }, axes),
+      [-Math.cos(Math.PI / 6), 0.5, 0],
+    );
+    // A quarter turn about the radial takes in-track to cross-track, +Z.
+    expectClose(
+      trackedCameraDirectionFrom([-1, 0, 0], { direction: "sun", azimuthDeg: 90 }, axes),
+      [0, 0, 1],
+    );
+  });
+
+  it("returns null when there is no direction to aim at", () => {
+    expect(trackedCameraDirectionFrom([1, 0, 0], { direction: [0, 0, 0] }, axes)).toBeNull();
   });
 });

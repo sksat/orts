@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { type AttitudeState, resolveAttitude } from "../attitude.js";
 import { type BodyDefinitions, DEFAULT_BODIES, getBodyRadius } from "../bodies.js";
-import { type CameraFrom, cameraDirectionFrom } from "../cameraFrom.js";
+import { type CameraFrom, cameraDirectionFrom, trackedCameraDirectionFrom } from "../cameraFrom.js";
 import { type DirectionVectorOptions, resolveDirectionVectors } from "../directionVectors.js";
 import { displayPosition, displayRotation, resolveDisplayFrame } from "../displayFrame.js";
 import {
@@ -645,20 +645,26 @@ export function OrbitSceneContents({
   // frame is not the one the view settles in, or the Sun is a guess, and a
   // placement made then would be kept. The key is the centre, the central body (a
   // centre on it does not say which body it is), the orientation asked for, the
-  // display frame and what `cameraFrom` says, so the camera is placed again when
-  // one changes and not when the Sun direction drifts. The orientation counts
-  // beside the display frame because LVLH around a body is drawn in inertial axes,
-  // with the camera turning instead. `cameraFrom` counts by value: written inline,
-  // it is a new object on every render.
+  // axes the aim is read in and what `cameraFrom` says, so the camera is placed
+  // again when one changes and not when the Sun direction or the orbit frame
+  // turns. `cameraFrom` counts by value: written inline, it is a new object on
+  // every render.
   const hasOrigin = originPosition != null;
+  // The axes the camera turns with where the scene itself is not drawn in the
+  // orbit frame. Null too when no velocity gives them; the aim is then read in the
+  // axes the scene is drawn in, until one does.
+  const trackedAxes = useMemo(
+    () => (cameraTracking ? computeLvlhAxes(originPosition, originVelocity) : null),
+    [cameraTracking, originPosition, originVelocity],
+  );
   const cameraAim = useMemo<CameraAim | null>(() => {
     if (cameraFrom == null) return null;
     if (cameraFrom.direction === "sun" && !sunDirectionIsComputed) return null;
     if (isSatCentered && !hasOrigin) return null;
-    const direction = cameraDirectionFrom(
-      [sunDirection.x, sunDirection.y, sunDirection.z],
-      cameraFrom,
-    );
+    const sun: [number, number, number] = [sunDirection.x, sunDirection.y, sunDirection.z];
+    const direction = trackedAxes
+      ? trackedCameraDirectionFrom(sun, cameraFrom, trackedAxes)
+      : cameraDirectionFrom(sun, cameraFrom);
     if (direction == null) return null;
     const from = [cameraFrom.direction, cameraFrom.elevationDeg ?? 0, cameraFrom.azimuthDeg ?? 0];
     return {
@@ -666,7 +672,7 @@ export function OrbitSceneContents({
         encodeCenterKey(referenceFrame.center),
         centralBody,
         referenceFrame.orientation,
-        sceneDisplayFrame.kind,
+        trackedAxes ? "tracked" : sceneDisplayFrame.kind,
         from,
       ]),
       direction,
@@ -680,6 +686,7 @@ export function OrbitSceneContents({
     referenceFrame.center,
     centralBody,
     referenceFrame.orientation,
+    trackedAxes,
     sceneDisplayFrame.kind,
   ]);
 

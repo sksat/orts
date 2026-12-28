@@ -323,15 +323,23 @@ test("leaving the orbit frame of a body places the camera again", async ({ page 
   await page.goto(`/?noAutoConnect=1&center=satellite:${moon}&cameraFrom=dir:${want.join(",")}`);
   await page.locator('input[type="file"]').setInputFiles(csvPath);
   await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
-  const alongAim = async () => cosine((await cameraView(page))?.position, want);
-  await expect.poll(alongAim, { timeout: 15000 }).toBeGreaterThan(0.999);
+  const along = (direction: number[]) => async () =>
+    cosine((await cameraView(page))?.position, direction);
+  // A body is drawn in inertial axes and the camera turns with its orbit. At the
+  // end of the recording the Moon is on +Y moving toward -X, so the orbit frame's
+  // in-track, cross-track and radial axes are -X, +Z and +Y.
+  const [inTrack, crossTrack, radial] = want;
+  await expect
+    .poll(along([-inTrack, radial, crossTrack]), { timeout: 15000 })
+    .toBeGreaterThan(0.999);
 
-  // Back to the start of the recording: the camera turns with the Moon.
+  // Back to the start, where the Moon is on +X moving toward +Y.
   await page.locator('[data-testid="time-slider"]').fill("0");
-  await expect.poll(alongAim).toBeLessThan(0.9);
+  await expect.poll(along([radial, inTrack, crossTrack])).toBeGreaterThan(0.999);
 
+  // In inertial axes the direction is along those.
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
-  await expect.poll(alongAim).toBeGreaterThan(0.999);
+  await expect.poll(along(want)).toBeGreaterThan(0.999);
 });
 
 test("the camera stays where it was placed when the centre moves to another body", async ({
@@ -359,8 +367,13 @@ test("the camera stays where it was placed when the centre moves to another body
   await page.goto(`/?noAutoConnect=1&center=satellite:${moon}&cameraFrom=dir:${want.join(",")}`);
   await page.locator('input[type="file"]').setInputFiles(csvPath);
   await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
-  const alongAim = async () => cosine((await cameraView(page))?.position, want);
-  await expect.poll(alongAim, { timeout: 15000 }).toBeGreaterThan(0.999);
+  const along = async (direction: number[]) =>
+    cosine((await cameraView(page))?.position, direction);
+  // In-track, cross-track and radial are +Y, +Z and +X for the Moon here.
+  const [inTrack, crossTrack, radial] = want;
+  await expect
+    .poll(() => along([radial, inTrack, crossTrack]), { timeout: 15000 })
+    .toBeGreaterThan(0.999);
 
   await page.locator(centerSelect).selectOption(`satellite:${mars}`);
   await expect
@@ -377,5 +390,6 @@ test("the camera stays where it was placed when the centre moves to another body
     .toBe(true);
   // The camera eases into a frame that turned within a second; wait that out.
   await page.waitForTimeout(1500);
-  expect(await alongAim()).toBeGreaterThan(0.999);
+  // And -X, +Z and +Y for Mars.
+  expect(await along([-inTrack, radial, crossTrack])).toBeGreaterThan(0.999);
 });

@@ -9,6 +9,9 @@
  * the side of the orbit plane the Sun is on.
  */
 
+import { displayDirection } from "./displayFrame.js";
+import type { LvlhAxes } from "./sceneFrame.js";
+
 type Vec3 = [number, number, number];
 
 /** The camera's starting direction, from the scene centre. */
@@ -72,4 +75,25 @@ export function cameraDirectionFrom(
   const azimuth = baseAzimuth + (azimuthDeg * Math.PI) / 180;
   const c = Math.cos(elevation);
   return [c * Math.cos(azimuth), c * Math.sin(azimuth), Math.sin(elevation)];
+}
+
+/**
+ * {@link cameraDirectionFrom} for a view of the orbit frame that is drawn in
+ * inertial axes, with the camera turning with the orbit instead of the scene (a
+ * centred celestial body). `from` is read in the orbit frame, as where the scene
+ * is drawn in it, and the direction comes back in the inertial axes the camera
+ * is placed in.
+ */
+export function trackedCameraDirectionFrom(
+  sunDirectionInertial: Vec3,
+  from: CameraFrom,
+  axes: LvlhAxes,
+): Vec3 | null {
+  const sun = displayDirection({ kind: "localOrbital", axes }, sunDirectionInertial);
+  const local = cameraDirectionFrom(sun, from);
+  if (local == null) return null;
+  const { inTrack, crossTrack, radial } = axes;
+  const component = (i: 0 | 1 | 2) =>
+    local[0] * inTrack[i] + local[1] * crossTrack[i] + local[2] * radial[i];
+  return [component(0), component(1), component(2)];
 }
