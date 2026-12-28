@@ -19,14 +19,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from plot_common import (EARTH_TEX_URL, EPOCH_UTC, MOON_TEX_URL, OUTPUT_DIR,
-                         R_EARTH, R_MOON, compute_derived, download_cached,
-                         load_data)
+from plot_common import (EPOCH_UTC, OUTPUT_DIR, R_EARTH, R_MOON,
+                         compute_derived, get_textures, load_data)
 
 
-def load_texture(url, name):
+def load_texture(path):
     from PIL import Image
-    path = download_cached(url, name)
     return np.array(Image.open(path).convert("RGB")) / 255.0
 
 
@@ -327,8 +325,7 @@ def plot_spacecraft_view(d, earth_img, moon_img):
 if __name__ == "__main__":
     sat, moon = load_data()
     d = compute_derived(sat, moon)
-    earth_img = load_texture(EARTH_TEX_URL, "earth_2k.jpg")
-    moon_img = load_texture(MOON_TEX_URL, "moon_1k.jpg")
+    earth_img, moon_img = (load_texture(path) for path in get_textures("low"))
 
     plot_3d_static(d, earth_img, moon_img)
     plot_3d_animation(d, earth_img, moon_img)
