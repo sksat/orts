@@ -23,15 +23,18 @@ RRD_PATH = SCRIPT_DIR / "apollo11.rrd"
 
 # Texture URLs per quality level.
 # "low" uses cached 2K JPGs (fast rendering, no download needed if cached).
-# "high" uses NASA 8K/16K TIFs (auto-converted to JPG on first download).
+# "high" uses an 8K JPG and a 16K TIF (converted to JPG on first download).
+# Earth is NASA's Blue Marble 2002 with clouds. NASA now serves it only at 2K, so
+# the 8K one is Wikimedia Commons' copy of the NASA original (public domain):
+# https://commons.wikimedia.org/wiki/File:Land_ocean_ice_cloud_hires.jpg
 TEXTURE_URLS = {
     "low": {
-        "earth": ("https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57735/land_ocean_ice_cloud_2048.jpg", "earth_2k.jpg"),
-        "moon": ("https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_1k.jpg", "moon_1k.jpg"),
+        "earth": ("https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/land_ocean_ice_cloud_2048.jpg", "earth_2k.jpg"),
+        "moon": ("https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_1k.jpg", "moon_1k.jpg"),
     },
     "high": {
-        "earth": ("https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57735/land_ocean_ice_cloud_8192.tif", "earth_8k.tif"),
-        "moon": ("https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_16k.tif", "moon_16k.tif"),
+        "earth": ("https://upload.wikimedia.org/wikipedia/commons/6/6b/Land_ocean_ice_cloud_hires.jpg", "earth_8k.jpg"),
+        "moon": ("https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_16k.tif", "moon_16k.tif"),
     },
 }
 DEFAULT_QUALITY = "high"
@@ -140,7 +143,14 @@ def download_cached(url, name):
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         print(f"  Downloading {name}...")
-        urllib.request.urlretrieve(url, path)
+        # Wikimedia answers 403 to urllib's default User-Agent.
+        opener = urllib.request.build_opener()
+        opener.addheaders = [("User-Agent", "apollo11-example/1.0")]
+        urllib.request.install_opener(opener)
+        # A transfer that breaks off raises here and leaves no `path` behind.
+        partial = path.with_name(path.name + ".part")
+        urllib.request.urlretrieve(url, partial)
+        partial.rename(path)
 
     if jpg_name:
         from PIL import Image
