@@ -196,7 +196,7 @@ importers:
         version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.7(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       ws:
         specifier: ^8.18.0
-        version: 8.23.0
+        version: 8.23.2
 
   viewer:
     devDependencies:
@@ -262,7 +262,7 @@ importers:
         version: 5.0.1(@types/node@24.13.3)(happy-dom@21.0.4)(vite@8.3.7(@types/node@24.13.3)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       ws:
         specifier: ^8.19.0
-        version: 8.23.0
+        version: 8.23.2
 
   viewer/examples/orbit-viewer:
     dependencies:
@@ -4383,6 +4383,18 @@ packages:
 
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.2:
+    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -9082,6 +9094,8 @@ snapshots:
       strip-ansi: 7.2.0
 
   ws@8.23.0: {}
+
+  ws@8.23.2: {}
 
   xxhash-wasm@1.1.0: {}
 
