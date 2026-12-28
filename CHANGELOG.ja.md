@@ -1711,6 +1711,15 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `viewer`
 
 #### Added
+- 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
+  - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
+    記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は
+    URL に書き戻される
+  - `cameraFrom=sun` は太陽の側に、`cameraFrom=dir:<x>,<y>,<z>` は指定した向きにカメラを置く。
+    `OrbitScene` と `OrbitViewer` でも、`cameraFrom` prop で同じ指定ができる
+  - `satModel=<url>` と `satModelNativeSpan` で、衛星を手持ちの glTF / GLB モデルで描く
+
+  ([#637](https://github.com/sksat/orts/pull/637))
 - simulation の設定 dialog に Speed の選択を追加した: server の既定 (server の
   idle status が伝えた値を併記)、realtime、accelerated。dt と output interval は、
   ユーザーが入力するまでこの選択に合わせて切り替わる: realtime は 0.1 s / 0.1 s
