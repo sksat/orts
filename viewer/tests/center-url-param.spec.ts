@@ -207,3 +207,31 @@ test("?cameraFrom=dir:<x>,<y>,<z> starts the camera along that orbit-frame direc
     )
     .toBeGreaterThan(Math.cos((0.5 * Math.PI) / 180));
 });
+
+test("a celestial body picked as the centre is centred again after a reload", async ({ page }) => {
+  const moon = "/world/celestial_body/moon";
+  const csvPath = join(tmpdir(), `orts-center-body-${Date.now()}-${Math.random()}.csv`);
+  const times = Array.from({ length: 20 }, (_, i) => i * 30);
+  writeFileSync(
+    csvPath,
+    [
+      "# mu = 398600.4418 km^3/s^2",
+      "# epoch_jd = 2451545.0",
+      "# central_body = earth",
+      "# central_body_radius = 6378.137 km",
+      "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s]",
+      ...times.map((t) => `${moon},${t},384400,0,0,,,`),
+      ...times.map((t) => `/world/sat/a,${t},7378,${t * 7.35},0,0,7.35,0`),
+    ].join("\n"),
+  );
+  const open = () => page.locator('input[type="file"]').setInputFiles(csvPath);
+
+  await page.goto("/?noAutoConnect=1");
+  await open();
+  await page.locator(centerSelect).selectOption({ label: "Moon" });
+  await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBe(`satellite:${moon}`);
+
+  await page.reload();
+  await open();
+  await expect(page.locator(centerSelect)).toHaveValue(`satellite:${moon}`);
+});

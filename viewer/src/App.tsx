@@ -114,9 +114,9 @@ export function App() {
 
   const [referenceFrame, setReferenceFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
 
-  // A satellite-centred frame the `center` and `frame` URL parameters asked for,
-  // until that satellite is in the source's list. Satellites arrive after load,
-  // so the frame stays on the central body meanwhile, and an id that never
+  // A frame centred on a satellite or a recorded body that the `center` and
+  // `frame` URL parameters asked for, until the source has it. Both arrive after
+  // load, so the frame stays on the central body meanwhile, and an id that never
   // appears leaves it there. The request is kept in the URL while it waits, so a
   // reload (a kiosk restarting with the server) still asks for it. Any frame the
   // reader picks replaces it.
@@ -196,15 +196,6 @@ export function App() {
     setActiveSourceId,
     resetBuffers,
   } = runtime;
-
-  // Apply the URL's frame once its satellite is one the Center selector offers.
-  useEffect(() => {
-    if (pendingUrlFrame?.center.type !== "satellite") return;
-    const id = pendingUrlFrame.center.id;
-    if (!simInfo?.satellites.some((s) => s.id === id)) return;
-    setReferenceFrame(pendingUrlFrame);
-    setPendingUrlFrame(null);
-  }, [pendingUrlFrame, simInfo]);
 
   // File source
   const fileSource = useFileSource({ handleEvent });
@@ -578,6 +569,16 @@ export function App() {
       }),
     [satellites],
   );
+
+  // Apply the URL's frame once its centre is one the Center selector offers: a
+  // satellite of the source's list, or a recorded body.
+  useEffect(() => {
+    if (pendingUrlFrame?.center.type !== "satellite") return;
+    const id = pendingUrlFrame.center.id;
+    if (![...(simInfo?.satellites ?? []), ...centreBodies].some((s) => s.id === id)) return;
+    setReferenceFrame(pendingUrlFrame);
+    setPendingUrlFrame(null);
+  }, [pendingUrlFrame, simInfo, centreBodies]);
 
   const attitudeSubjectId = useMemo(() => {
     if (selectedSatelliteId != null && spacecraft.some((s) => s.id === selectedSatelliteId)) {
