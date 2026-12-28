@@ -22,7 +22,7 @@ const FAKE_JPEG = Buffer.from([
   0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
 ]);
 
-const CACHE_DIR = "/tmp/orts/textures";
+const CACHE_DIR = "/tmp/orts/textures-v2";
 
 // Earth day textures that the downloader would produce.
 const EARTH_DAY_FILES = ["earth_4k.jpg", "earth_8k.jpg", "earth_16k.jpg"];
