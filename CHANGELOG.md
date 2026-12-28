@@ -1244,6 +1244,15 @@ section is subdivided by package.
   under RK4 when `output_interval` equals `dt`. ([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- The viewer of `orts serve` shows the day side of the Earth, the Moon and the
+  Sun in high resolution again. NASA had moved the images: the Earth's could no
+  longer be downloaded from `eoimages.gsfc.nasa.gov`, and
+  `svs.gsfc.nasa.gov` gave only a 1280 px wide version of the Moon's and the
+  Sun's. They now come from `assets.science.nasa.gov`. After the update,
+  `serve` downloads the images of each body it simulates once more (about
+  1.1 GB for Mars). The old ones, in `orts/textures` under the system temp
+  directory, are no longer used and can be deleted.
+  ([#642](https://github.com/sksat/orts/pull/642))
 - `serve` refuses to resume a run paused by a fault. An interval steps each
   controlled satellite before the run's clock moves, so a failure after that —
   a controller whose `update` fails once the satellite was integrated to its

@@ -889,6 +889,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `dt` と同じなら、モデル評価の作業が 4 分の 1 ほど増える。([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- `orts serve` の viewer で、地球の昼側・月・太陽が再び高解像度で表示される。NASA が画像を移転したため、
+  地球の画像は `eoimages.gsfc.nasa.gov` からダウンロードできなくなり、月と太陽の画像は
+  `svs.gsfc.nasa.gov` から幅 1280 px の縮小版しか取得できなくなっていた。いまは移転先の
+  `assets.science.nasa.gov` からダウンロードする。更新後は、simulation に使う天体の画像を 1 回
+  ダウンロードし直す (火星は約 1.1 GB)。以前の画像は system の temp directory の `orts/textures` に
+  残るが、もう使わないので削除してよい ([#642](https://github.com/sksat/orts/pull/642))
 - `serve` は、fault で paused になった run の resume を拒否する。interval は run の時刻を進める前に、
   controlled な衛星を 1 機ずつ進める。そのあとで失敗すると (tick まで積分したあとで controller の
   `update` が失敗する、全機が interval の終わりに着いたあとで stream-io の peer が stuck になる)、衛星は
