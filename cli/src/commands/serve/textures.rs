@@ -61,10 +61,19 @@ const EMBEDDED: &[EmbeddedTexture] = &[
 
 // Download sources for high-resolution textures
 
+/// A source image and the places that serve it.
+struct Source {
+    /// Width×height of the original. A host that moved its files may answer 200
+    /// with a preview, which this tells apart from the original.
+    size: (u32, u32),
+    /// Tried in order until one serves the image at `size`.
+    urls: &'static [&'static str],
+}
+
 /// A texture that needs to be downloaded and possibly resized.
 struct DownloadTask {
     filename: &'static str,
-    url: &'static str,
+    source: Source,
     /// Target width×height. `None` means convert to JPEG at original resolution.
     resize: Option<(u32, u32)>,
 }
@@ -73,7 +82,7 @@ struct DownloadTask {
 struct DownloadGroup {
     /// Human-readable description for logging.
     label: &'static str,
-    url: &'static str,
+    source: Source,
     /// Tasks to produce from this single download.
     tasks: &'static [GroupTask],
 }
@@ -86,7 +95,14 @@ struct GroupTask {
 // Earth day textures: single 21600×10800 source → 4k/8k/16k
 static EARTH_DAY: DownloadGroup = DownloadGroup {
     label: "Blue Marble day (21600×10800)",
-    url: "https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/world.topo.bathy.200412.3x21600x10800.jpg",
+    source: Source {
+        size: (21600, 10800),
+        // eoimages.gsfc.nasa.gov has been unreachable since 2026-12.
+        urls: &[
+            "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg",
+            "https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/world.topo.bathy.200412.3x21600x10800.jpg",
+        ],
+    },
     tasks: &[
         GroupTask {
             filename: "earth_4k.jpg",
@@ -106,14 +122,24 @@ static EARTH_DAY: DownloadGroup = DownloadGroup {
 // Earth night: low-res source for 4k
 static EARTH_NIGHT_LOW: DownloadTask = DownloadTask {
     filename: "earth_night_4k.jpg",
-    url: "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_01deg.jpg",
+    source: Source {
+        size: (3600, 1800),
+        urls: &[
+            "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_01deg.jpg",
+        ],
+    },
     resize: Some((4096, 2048)),
 };
 
 // Earth night: high-res source for 8k/16k
 static EARTH_NIGHT_HIGH: DownloadGroup = DownloadGroup {
     label: "Black Marble night (13500×6750)",
-    url: "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg",
+    source: Source {
+        size: (13500, 6750),
+        urls: &[
+            "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg",
+        ],
+    },
     tasks: &[
         GroupTask {
             filename: "earth_night_8k.jpg",
@@ -126,21 +152,39 @@ static EARTH_NIGHT_HIGH: DownloadGroup = DownloadGroup {
     ],
 };
 
+// The Moon and the Sun: the former svs.gsfc.nasa.gov/vis/ URLs answer 200 with
+// a 1280px preview.
+
 // Moon: NASA provides pre-rendered TIFFs per resolution → just convert to JPEG
 static MOON_DOWNLOADS: &[DownloadTask] = &[
     DownloadTask {
         filename: "moon_4k.jpg",
-        url: "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+        source: Source {
+            size: (4096, 2048),
+            urls: &[
+                "https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+            ],
+        },
         resize: None,
     },
     DownloadTask {
         filename: "moon_8k.jpg",
-        url: "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_8k.tif",
+        source: Source {
+            size: (8192, 4096),
+            urls: &[
+                "https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_8k.tif",
+            ],
+        },
         resize: None,
     },
     DownloadTask {
         filename: "moon_16k.jpg",
-        url: "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_16k.tif",
+        source: Source {
+            size: (16384, 8192),
+            urls: &[
+                "https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_16k.tif",
+            ],
+        },
         resize: None,
     },
 ];
@@ -148,7 +192,12 @@ static MOON_DOWNLOADS: &[DownloadTask] = &[
 // Mars: ~1.1GB GeoTIFF → 4k/8k/16k (928m/pixel, 23040×11520)
 static MARS: DownloadGroup = DownloadGroup {
     label: "Mars Viking MDIM 2.1 colorized (23040×11520, ~1.1GB)",
-    url: "https://planetarymaps.usgs.gov/mosaic/Mars_Viking_MDIM21_ClrMosaic_global_928m.tif",
+    source: Source {
+        size: (23040, 11520),
+        urls: &[
+            "https://planetarymaps.usgs.gov/mosaic/Mars_Viking_MDIM21_ClrMosaic_global_928m.tif",
+        ],
+    },
     tasks: &[
         GroupTask {
             filename: "mars_4k.jpg",
@@ -168,7 +217,12 @@ static MARS: DownloadGroup = DownloadGroup {
 // Sun: ~4k TIFF → 4k JPEG
 static SUN: DownloadTask = DownloadTask {
     filename: "sun_4k.jpg",
-    url: "https://svs.gsfc.nasa.gov/vis/a030000/a030300/a030362/euvi_aia304_2012_carrington.tif",
+    source: Source {
+        size: (4104, 2304),
+        urls: &[
+            "https://assets.science.nasa.gov/content/dam/science/cds/svs/a030000/a030300/a030362/euvi_aia304_2012_carrington.tif",
+        ],
+    },
     resize: Some((4096, 2048)),
 };
 
@@ -183,7 +237,8 @@ impl TextureCache {
     pub fn new() -> Self {
         // Not a literal /tmp: this path has to resolve on Windows too. Nothing
         // here depends on the location being memory-backed.
-        let cache_dir = std::env::temp_dir().join("orts").join("textures");
+        // `textures`, without a version, may hold previews cached as originals.
+        let cache_dir = std::env::temp_dir().join("orts").join("textures-v2");
         let mut embedded = HashMap::new();
         for tex in EMBEDDED {
             embedded.insert(tex.filename, tex.data);
@@ -344,7 +399,7 @@ async fn download_single(cache_dir: &Path, task: &DownloadTask) {
     }
     eprintln!("Downloading texture: {}...", task.filename);
 
-    match fetch_and_process(task.url, task.resize).await {
+    match fetch_and_process(&task.source, task.resize).await {
         Ok(jpeg_data) => match std::fs::write(&dest, &jpeg_data) {
             Ok(()) => eprintln!(
                 "  {} ready ({:.1} MB)",
@@ -377,8 +432,8 @@ async fn download_group(cache_dir: &Path, group: &DownloadGroup) {
 
     // Download once
     let data = match tokio::task::spawn_blocking({
-        let url = group.url.to_string();
-        move || download_bytes(&url)
+        let Source { size, urls } = group.source;
+        move || fetch_source(size, urls)
     })
     .await
     {
@@ -412,15 +467,43 @@ async fn download_group(cache_dir: &Path, group: &DownloadGroup) {
 
 /// Download + optionally resize, returning JPEG bytes.
 async fn fetch_and_process(
-    url: &str,
+    source: &Source,
     resize: Option<(u32, u32)>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-    let url = url.to_string();
+    let Source { size, urls } = *source;
     tokio::task::spawn_blocking(move || {
-        let data = download_bytes(&url)?;
+        let data = fetch_source(size, urls)?;
         process_image_data(&data, resize)
     })
     .await?
+}
+
+/// Bytes of the source image, from the first URL that serves it at its size.
+fn fetch_source(
+    size: (u32, u32),
+    urls: &[&str],
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut failures = Vec::new();
+    for url in urls {
+        match download_bytes(url).and_then(|data| check_size(&data, size).map(|()| data)) {
+            Ok(data) => return Ok(data),
+            Err(e) => failures.push(format!("{url}: {e}")),
+        }
+    }
+    Err(failures.join("; ").into())
+}
+
+fn check_size(
+    data: &[u8],
+    (width, height): (u32, u32),
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (w, h) = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    if (w, h) != (width, height) {
+        return Err(format!("expected a {width}x{height} image, got {w}x{h}").into());
+    }
+    Ok(())
 }
 
 fn download_bytes(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
@@ -512,6 +595,90 @@ mod tests {
             } else {
                 panic!("{name} not found in embedded textures");
             }
+        }
+    }
+
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let mut buf = Vec::new();
+        image::RgbImage::new(width, height)
+            .write_with_encoder(image::codecs::jpeg::JpegEncoder::new(&mut buf))
+            .unwrap();
+        buf
+    }
+
+    /// URL of a server that gives `status` and `body` to one request.
+    fn serve_once(status: &'static str, body: Vec<u8>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/texture", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = BufReader::new(stream.try_clone().unwrap());
+            for line in request.lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let len = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        url
+    }
+
+    /// URL of a port nothing listens on.
+    fn refused() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}/texture", listener.local_addr().unwrap())
+    }
+
+    #[test]
+    fn fetch_source_falls_back_to_the_url_that_serves_the_original() {
+        let original = jpeg(64, 32);
+        for (case, first) in [
+            ("unreachable", refused()),
+            ("404", serve_once("404 Not Found", jpeg(64, 32))),
+            ("preview", serve_once("200 OK", jpeg(16, 8))),
+            (
+                "web page",
+                serve_once("200 OK", b"<!doctype html>".to_vec()),
+            ),
+        ] {
+            let second = serve_once("200 OK", original.clone());
+            let data = fetch_source((64, 32), &[&first, &second])
+                .unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert!(data == original, "{case}: took the wrong image");
+        }
+    }
+
+    #[test]
+    fn fetch_source_refuses_a_preview_when_no_url_serves_the_original() {
+        let preview = serve_once("200 OK", jpeg(16, 8));
+        let err = fetch_source((64, 32), &[&refused(), &preview])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("16x8") && err.contains("64x32"), "{err}");
+    }
+
+    /// Run by hand when a source moves: `cargo test -p orts-cli -- --ignored
+    /// source_urls_serve_the_originals`. Mars (1.1 GB) is left out.
+    #[test]
+    #[ignore = "downloads the source images from NASA"]
+    fn source_urls_serve_the_originals() {
+        let mut sources = vec![
+            &EARTH_DAY.source,
+            &EARTH_NIGHT_LOW.source,
+            &EARTH_NIGHT_HIGH.source,
+            &SUN.source,
+        ];
+        sources.extend(MOON_DOWNLOADS.iter().map(|task| &task.source));
+        for source in sources {
+            // Only the first URL: the later ones are for when it is down.
+            fetch_source(source.size, &source.urls[..1]).unwrap();
         }
     }
 }
