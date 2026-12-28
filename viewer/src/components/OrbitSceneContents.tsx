@@ -31,7 +31,7 @@ import { body_orientation, earth_rotation_angle } from "../wasm/arikaInit.js";
 import { CelestialBody } from "./CelestialBody.js";
 import { DirectionArrows } from "./DirectionArrows.js";
 import { OrbitTrail } from "./OrbitTrail.js";
-import { buildRenderEntries } from "./renderEntries.js";
+import { bodySources, buildRenderEntries } from "./renderEntries.js";
 import { Satellite } from "./Satellite.js";
 import { AMBIENT_INTENSITY, SunLighting, useSunLighting } from "./SunLighting.js";
 
@@ -634,6 +634,7 @@ export function OrbitSceneContents({
   // Satellites are rendered from the union of trails and positions, so one given
   // only a position (no trail) still shows a marker.
   const renderEntries = buildRenderEntries(trailBuffers, satellitePositions);
+  const bodySourceIds = bodySources(renderEntries, finiteOrNull(time) ?? simTime, centeredSatId);
 
   return (
     <>
@@ -850,22 +851,25 @@ export function OrbitSceneContents({
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                 />
               )}
-              {pos && !isCenteredSat && kind.type === "celestialBody" && (
-                <SecondaryBody
-                  bodyId={kind.bodyId}
-                  position={pos}
-                  scaleRadius={trailScale}
-                  sunDirection={sunDirection}
-                  referenceFrame={referenceFrame}
-                  epochJd={epochJd}
-                  sceneTime={simTime}
-                  originPosition={lvlhActive ? originPosition : null}
-                  lvlhAxes={lvlhActive ? lvlhAxes : null}
-                  textureRevision={textureRevision}
-                  textureBaseUrl={textureBaseUrl}
-                  bodyDefinitions={bodyDefinitions}
-                />
-              )}
+              {pos &&
+                !isCenteredSat &&
+                kind.type === "celestialBody" &&
+                bodySourceIds.get(kind.bodyId) === satId && (
+                  <SecondaryBody
+                    bodyId={kind.bodyId}
+                    position={pos}
+                    scaleRadius={trailScale}
+                    sunDirection={sunDirection}
+                    referenceFrame={referenceFrame}
+                    epochJd={epochJd}
+                    sceneTime={simTime}
+                    originPosition={lvlhActive ? originPosition : null}
+                    lvlhAxes={lvlhActive ? lvlhAxes : null}
+                    textureRevision={textureRevision}
+                    textureBaseUrl={textureBaseUrl}
+                    bodyDefinitions={bodyDefinitions}
+                  />
+                )}
               {pos && !isCenteredSat && kind.type === "satellite" && (
                 <Satellite
                   position={pos}

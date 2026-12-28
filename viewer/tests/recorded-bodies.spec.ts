@@ -67,8 +67,9 @@ test("a recorded body is a centre and no satellite", async ({ page }) => {
     // carry an attitude, which is what puts a marker in this registry.
     const markers = () =>
       page.evaluate(() => {
-        const registry = (window as unknown as Record<string, unknown>)
-          .__debug_sat_quat_registry as Map<string, unknown> | undefined;
+        const registry = (window as unknown as Record<string, unknown>).__debug_sat_quat_registry as
+          | Map<string, unknown>
+          | undefined;
         return [...(registry?.keys() ?? [])];
       });
     await expect.poll(markers).toEqual([SATELLITE]);
