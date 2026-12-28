@@ -117,7 +117,7 @@ function chunk(): RrdWorkerMessage {
         vx: 0,
         vy: 7.5,
         vz: 0,
-        entityPath: "world/sat/default",
+        entityPath: "/world/sat/default",
       },
     ],
   } as RrdWorkerMessage;
