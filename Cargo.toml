@@ -97,10 +97,10 @@ ts-rs = { version = "12", features = ["serde-json-impl"] }
 # so the 2026-12 advisories have no 49.x fix, and 50.0.4+ needs Rust 1.97 while
 # rust-toolchain.toml is on 1.96.1. An LTS never raises its MSRV (48.0.11 needs
 # 1.95), so staying on 48 keeps security fixes without a toolchain bump. The
-# floor is `.11` so the lockfile cannot resolve below the fix.
+# floor is `.12` so the lockfile cannot resolve below the fix.
 # https://docs.wasmtime.dev/stability-release.html
-wasmtime-wasi = { version = "~48.0.11", default-features = false }
-wasmtime = { version = "~48.0.11", default-features = false, features = [
+wasmtime-wasi = { version = "~48.0.12", default-features = false }
+wasmtime = { version = "~48.0.12", default-features = false, features = [
     "runtime",
     "cranelift",
     "pulley",
