@@ -924,8 +924,10 @@ section is subdivided by package.
   and the reference orbit and errors of the Artemis 1 example, were dropped from
   the CSV without a warning. An entity recorded by position alone has empty
   velocity cells, and the orbital elements are filled for satellites only.
+  A path that holds a comma or a quote is quoted, as RFC 4180 has it.
 - `orts run` records the central body's constants at
   `/world/celestial_body/earth`, which used to be `/world/Earth`.
+- A satellite id with a control character, such as a line break, is refused.
 - **BREAKING**: a WebSocket client of `serve` sends a controller's component
   instead of naming a file on the server. A controller `path` in a
   `start_simulation` or `add_satellite` is refused with an `error`, and the

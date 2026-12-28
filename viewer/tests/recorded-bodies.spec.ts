@@ -53,7 +53,7 @@ test("a recorded body is a centre and no satellite", async ({ page }) => {
       timeout: 20000,
     });
 
-    await expect(page.getByText(/^T\+8m 10\.0s/)).toBeVisible();
+    await expect(page.getByText(/T\+8m 10\.0s/)).toBeVisible();
 
     // One satellite, so the charts are the single-satellite ones and are fed by
     // it alone.

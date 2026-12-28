@@ -226,6 +226,12 @@ pub fn validate_id(id: &str) -> Result<(), String> {
              collapses to the '/world/sat' root shared by the whole fleet"
         ));
     }
+    if id.contains(char::is_control) {
+        return Err(format!(
+            "satellite id {id:?} contains a control character; a line break would split its \
+             rows in the CSV"
+        ));
+    }
     Ok(())
 }
 
@@ -414,6 +420,16 @@ pub fn try_parse_body(s: &str) -> Option<KnownBody> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_id_with_a_control_character_is_refused() {
+        for id in ["a\nb", "a\rb", "a\tb"] {
+            let error = validate_id(id).expect_err(id);
+            assert!(error.contains("control character"), "{error}");
+        }
+        assert!(validate_id("alpha,beta").is_ok());
+        assert!(validate_id("衛星").is_ok());
+    }
 
     #[test]
     fn parse_sat_spec_circular_altitude() {

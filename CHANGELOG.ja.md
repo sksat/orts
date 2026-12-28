@@ -655,6 +655,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `/world/sat/` の下だけを書いていたので、Apollo 11 の example の月や Artemis 1 の example の
   参照軌道と誤差は、警告も無く CSV から落ちていた。位置だけを記録した entity は速度の欄が空になり、
   軌道要素の欄は衛星の行だけが埋まる
+  カンマか引用符を含む path は、RFC 4180 の規則で引用符に囲む
+- 改行などの制御文字を含む衛星 id を拒否する
 - `orts run` は中心天体の定数を `/world/celestial_body/earth` に記録する。これまでは `/world/Earth`
   だった
 - **BREAKING**: `serve` の WebSocket の client は、controller の component を server のファイルの
