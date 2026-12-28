@@ -1245,13 +1245,16 @@ section is subdivided by package.
 
 #### Fixed
 - `serve` gets the high-resolution textures of the day Earth, the Moon and the
-  Sun again. NASA moved its image files: the day Earth's host is unreachable,
-  and the old URLs of the Moon and the Sun answer 200 with a 1280 px preview,
-  which `serve` cached as `moon_4k.jpg` through `moon_16k.jpg` and scaled up to
-  `sun_4k.jpg`. `serve` now downloads from the new location and refuses an image
-  whose size is not the original's. The cache moved from `orts/textures` to
-  `orts/textures-v2` under the system temp directory, so previews cached earlier
-  are not used.
+  Sun again, from `assets.science.nasa.gov`, where NASA moved the files. The day
+  Earth came from `eoimages.gsfc.nasa.gov`, which has been unreachable since
+  2026-11, so the viewer stayed on the embedded 2k texture. The Moon and the Sun
+  came from `svs.gsfc.nasa.gov/vis/`, which now redirects to a 1280 px preview
+  and answers 200: `serve` cached that preview as `moon_4k.jpg` through
+  `moon_16k.jpg` and scaled it up to `sun_4k.jpg`. `serve` now refuses an image
+  whose width and height are not the original's. The cache moved from
+  `orts/textures` to `orts/textures-v2` under the system temp directory, so
+  previews cached earlier are not used.
+  ([#642](https://github.com/sksat/orts/pull/642))
 - `serve` refuses to resume a run paused by a fault. An interval steps each
   controlled satellite before the run's clock moves, so a failure after that —
   a controller whose `update` fails once the satellite was integrated to its
