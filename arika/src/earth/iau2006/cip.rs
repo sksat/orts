@@ -85,15 +85,16 @@ pub struct CipCoordinates {
 /// as the two-part TT Julian Date.
 pub fn cip_xy(t: f64) -> (Rad, Rad) {
     let fa = FundamentalArguments::evaluate(t);
+    let trig = FundamentalTrigTable::from_arguments(&fa);
     let x_uas = evaluate_series(
         t,
-        &fa,
+        &trig,
         X_POLY_UAS,
         [X_TERMS_0, X_TERMS_1, X_TERMS_2, X_TERMS_3, X_TERMS_4],
     );
     let y_uas = evaluate_series(
         t,
-        &fa,
+        &trig,
         Y_POLY_UAS,
         [Y_TERMS_0, Y_TERMS_1, Y_TERMS_2, Y_TERMS_3, Y_TERMS_4],
     );
@@ -114,9 +115,15 @@ pub fn cip_xy(t: f64) -> (Rad, Rad) {
 /// corrections before computing `s`).
 pub fn cio_locator_s(t: f64, x: Rad, y: Rad) -> Rad {
     let fa = FundamentalArguments::evaluate(t);
+    let trig = FundamentalTrigTable::from_arguments(&fa);
+    cio_locator_s_with_trig(t, &trig, x, y)
+}
+
+#[inline]
+fn cio_locator_s_with_trig(t: f64, trig: &FundamentalTrigTable, x: Rad, y: Rad) -> Rad {
     let sxy2_uas = evaluate_series(
         t,
-        &fa,
+        trig,
         SXY2_POLY_UAS,
         [
             SXY2_TERMS_0,
@@ -131,10 +138,26 @@ pub fn cio_locator_s(t: f64, x: Rad, y: Rad) -> Rad {
 }
 
 /// Evaluate `X`, `Y`, and `s` at TT Julian centuries `t` in a single
-/// call. Internally calls [`cip_xy`] followed by [`cio_locator_s`].
+/// call, sharing the fundamental-argument trigonometric table across all
+/// three series.
 pub fn cip_coordinates(t: f64) -> CipCoordinates {
-    let (x, y) = cip_xy(t);
-    let s = cio_locator_s(t, x, y);
+    let fa = FundamentalArguments::evaluate(t);
+    let trig = FundamentalTrigTable::from_arguments(&fa);
+    let x_uas = evaluate_series(
+        t,
+        &trig,
+        X_POLY_UAS,
+        [X_TERMS_0, X_TERMS_1, X_TERMS_2, X_TERMS_3, X_TERMS_4],
+    );
+    let y_uas = evaluate_series(
+        t,
+        &trig,
+        Y_POLY_UAS,
+        [Y_TERMS_0, Y_TERMS_1, Y_TERMS_2, Y_TERMS_3, Y_TERMS_4],
+    );
+    let x = Uas::new(x_uas).to_radians();
+    let y = Uas::new(y_uas).to_radians();
+    let s = cio_locator_s_with_trig(t, &trig, x, y);
     CipCoordinates { x, y, s }
 }
 
@@ -249,6 +272,97 @@ pub(crate) fn rotation_x(phi: f64) -> Matrix3<f64> {
 
 // Shared evaluator
 
+/// Maximum absolute integer multiplier appearing in TN36 Tables 5.2a/5.2b/5.2d
+/// for each of the 14 fundamental arguments `[l, l', F, D, Ω, L_Me..L_Ne, p_A]`.
+const MAX_ABS_MULT: [usize; 14] = [5, 3, 4, 6, 4, 1, 20, 21, 17, 5, 10, 3, 2, 2];
+const MAX_MULT_TABLE_LEN: usize = 22; // max(MAX_ABS_MULT) + 1 = 21 + 1
+
+/// Precomputed `(sin(n * F_k), cos(n * F_k))` table for the 14 fundamental
+/// arguments, stored as interleaved `(sin, cos)` pairs for L1 cache locality.
+///
+/// Replaces ~2,941 per-term `sin_cos()` calls with 14 `sin_cos()` calls plus
+/// angle-addition recurrences (2–4 complex multiplications per term).
+struct FundamentalTrigTable {
+    sc: [[(f64, f64); MAX_MULT_TABLE_LEN]; 14],
+}
+
+impl FundamentalTrigTable {
+    fn from_arguments(fa: &FundamentalArguments) -> Self {
+        let f: [f64; 14] = [
+            fa.l.raw(),
+            fa.l_prime.raw(),
+            fa.f.raw(),
+            fa.d.raw(),
+            fa.omega.raw(),
+            fa.l_me.raw(),
+            fa.l_ve.raw(),
+            fa.l_e.raw(),
+            fa.l_ma.raw(),
+            fa.l_j.raw(),
+            fa.l_sa.raw(),
+            fa.l_u.raw(),
+            fa.l_ne.raw(),
+            fa.p_a.raw(),
+        ];
+        let mut sc = [[(0.0_f64, 1.0_f64); MAX_MULT_TABLE_LEN]; 14];
+
+        for k in 0..14 {
+            let max_n = MAX_ABS_MULT[k];
+            let (s1, c1) = f[k].sin_cos();
+            sc[k][1] = (s1, c1);
+            let mut prev_s = s1;
+            let mut prev_c = c1;
+            for slot in &mut sc[k][2..=max_n] {
+                let nc = prev_c * c1 - prev_s * s1;
+                let ns = prev_s * c1 + prev_c * s1;
+                *slot = (ns, nc);
+                prev_c = nc;
+                prev_s = ns;
+            }
+        }
+
+        Self { sc }
+    }
+
+    /// Compute `(sin(Σ N_k F_k), cos(Σ N_k F_k))` via angle addition.
+    #[inline]
+    fn eval_sin_cos(&self, mults: &[i8; 14]) -> (f64, f64) {
+        let mut s = 0.0_f64;
+        let mut c = 1.0_f64;
+
+        // First 5 Delaunay arguments (l, l', F, D, Ω)
+        for (k, &m) in mults[..5].iter().enumerate() {
+            if m != 0 {
+                let (sk_abs, ck) = self.sc[k][m.unsigned_abs() as usize];
+                let sk = if m > 0 { sk_abs } else { -sk_abs };
+                (s, c) = (s * ck + c * sk, c * ck - s * sk);
+            }
+        }
+
+        // Planetary arguments (L_Me..L_Ne, p_A) — all zero for pure luni-solar terms.
+        let planetary_any = mults[5]
+            | mults[6]
+            | mults[7]
+            | mults[8]
+            | mults[9]
+            | mults[10]
+            | mults[11]
+            | mults[12]
+            | mults[13];
+        if planetary_any != 0 {
+            for (k, &m) in mults.iter().enumerate().skip(5) {
+                if m != 0 {
+                    let (sk_abs, ck) = self.sc[k][m.unsigned_abs() as usize];
+                    let sk = if m > 0 { sk_abs } else { -sk_abs };
+                    (s, c) = (s * ck + c * sk, c * ck - s * sk);
+                }
+            }
+        }
+
+        (s, c)
+    }
+}
+
 /// Evaluate one CIP / CIO series in microarcseconds.
 ///
 /// `poly_uas` is the polynomial part (six coefficients for `t^0..t^5`),
@@ -264,7 +378,7 @@ pub(crate) fn rotation_x(phi: f64) -> Matrix3<f64> {
 /// trivial to verify.
 fn evaluate_series(
     t: f64,
-    fa: &FundamentalArguments,
+    trig: &FundamentalTrigTable,
     poly_uas: [f64; 6],
     terms_by_power: [&[CipTerm]; 5],
 ) -> f64 {
@@ -281,55 +395,17 @@ fn evaluate_series(
     for group in terms_by_power {
         let mut group_sum = 0.0_f64;
         for term in group {
-            let arg = compute_argument(fa, &term.arg);
             // sin/cos order matches the TN36 `a_{s,j}) sin + a_{c,j}) cos`
             // form of Eq. (5.16). Y's table header writes the cos term
             // first, but the data columns are still (sin, cos), so this
             // one shared evaluator works for X, Y and s + XY/2 alike.
-            let (sin_arg, cos_arg) = arg.sin_cos();
+            let (sin_arg, cos_arg) = trig.eval_sin_cos(&term.arg);
             group_sum += term.sin_uas * sin_arg + term.cos_uas * cos_arg;
         }
         total += group_sum * t_power;
         t_power *= t;
     }
     total
-}
-
-/// Compute the argument of one non-polynomial term:
-///
-/// ```text
-/// ARG = Σ_k N_k × F_k
-/// ```
-///
-/// Where `F_0..F_13` are the Delaunay (`l`, `l'`, `F`, `D`, `Ω`) and
-/// planetary (`L_Me..L_Ne`, `p_A`) fundamental arguments, and
-/// `N_0..N_13` are the integer multipliers stored in `term.arg` in the
-/// TN36 column order.
-#[inline]
-fn compute_argument(fa: &FundamentalArguments, mults: &[i8; 14]) -> f64 {
-    // Extract the fourteen fundamental arguments once so the addition
-    // chain is cheap and auto-vectorisable.
-    let f: [f64; 14] = [
-        fa.l.raw(),
-        fa.l_prime.raw(),
-        fa.f.raw(),
-        fa.d.raw(),
-        fa.omega.raw(),
-        fa.l_me.raw(),
-        fa.l_ve.raw(),
-        fa.l_e.raw(),
-        fa.l_ma.raw(),
-        fa.l_j.raw(),
-        fa.l_sa.raw(),
-        fa.l_u.raw(),
-        fa.l_ne.raw(),
-        fa.p_a.raw(),
-    ];
-    let mut arg = 0.0_f64;
-    for (n, &fk) in mults.iter().zip(f.iter()) {
-        arg += f64::from(*n) * fk;
-    }
-    arg
 }
 
 /// Horner evaluation of `c0 + c1 t + c2 t² + c3 t³ + c4 t⁴ + c5 t⁵`.
