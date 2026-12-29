@@ -14,7 +14,7 @@ const ROW = "6778,0,0,0,7.669,0,6778,0,0.9,0,0,0";
 function chartSpan(page: Page): Promise<[number, number] | null> {
   return page.evaluate(() => {
     const t = (
-      (window as unknown as Record<string, unknown>).__debug_chart_data as {
+      (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
         t?: ArrayLike<number>;
       } | null
     )?.t;

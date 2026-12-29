@@ -78,7 +78,7 @@ test("a CSV longer than a stream's trail is loaded, charted and replayed whole",
     .poll(
       () =>
         page.evaluate(() => {
-          const data = (window as unknown as Record<string, unknown>).__debug_chart_data as {
+          const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
             t?: ArrayLike<number>;
           } | null;
           if (!data?.t || data.t.length === 0) return null;

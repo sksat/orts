@@ -26,7 +26,7 @@ async function loadCsv(page: Page, name: string, lines: string[]): Promise<void>
 
 function chartTimes(page: Page): Promise<number[] | null> {
   return page.evaluate(() => {
-    const data = (window as unknown as Record<string, unknown>).__debug_chart_data as {
+    const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
       t?: ArrayLike<number>;
     } | null;
     return data?.t ? Array.from(data.t) : null;
@@ -55,7 +55,7 @@ test("a file without velocity charts gaps for what needs it", async ({ page }) =
   await expect.poll(() => chartTimes(page), { timeout: 30_000 }).toEqual([0, 10, 20]);
 
   const columns = await page.evaluate(() => {
-    const data = (window as unknown as Record<string, unknown>).__debug_chart_data as Record<
+    const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as Record<
       string,
       ArrayLike<number>
     >;

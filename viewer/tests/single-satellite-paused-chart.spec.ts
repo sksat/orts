@@ -63,7 +63,7 @@ test("a paused single-satellite chart is drawn from DuckDB", async ({ page }) =>
     .poll(
       () =>
         page.evaluate(() => {
-          const data = (window as unknown as Record<string, unknown>).__debug_chart_data as {
+          const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
             t?: ArrayLike<number>;
           } | null;
           return data?.t ? [data.t[0], data.t[data.t.length - 1]] : null;
