@@ -5,6 +5,14 @@ import { type OrbitPoint, torqueComponent } from "../orbit.js";
 const MU_EARTH = 398600.4418;
 const RADIUS_EARTH = 6378.137;
 
+/**
+ * `sql`, or a gap where the source recorded no velocity: it reaches the table as
+ * exactly zero, which no satellite's velocity is, and `orbit_derived_one`
+ * (arika-wasm) gives no value for it either.
+ */
+const needsVelocity = (sql: string): string =>
+  `CASE WHEN vx = 0 AND vy = 0 AND vz = 0 THEN 'NaN'::DOUBLE ELSE ${sql} END`;
+
 export function createOrbitSchema(
   mu: number = MU_EARTH,
   bodyRadius: number = RADIUS_EARTH,
@@ -51,17 +59,19 @@ export function createOrbitSchema(
       },
       {
         name: "energy",
-        sql: `(vx*vx + vy*vy + vz*vz)/2.0 - ${mu} / sqrt(x*x + y*y + z*z)`,
+        sql: needsVelocity(`(vx*vx + vy*vy + vz*vz)/2.0 - ${mu} / sqrt(x*x + y*y + z*z)`),
         unit: "km^2/s^2",
       },
       {
         name: "angular_momentum",
-        sql: `sqrt(power(y*vz - z*vy, 2) + power(z*vx - x*vz, 2) + power(x*vy - y*vx, 2))`,
+        sql: needsVelocity(
+          `sqrt(power(y*vz - z*vy, 2) + power(z*vx - x*vz, 2) + power(x*vy - y*vx, 2))`,
+        ),
         unit: "km^2/s",
       },
       {
         name: "velocity",
-        sql: `sqrt(vx*vx + vy*vy + vz*vz)`,
+        sql: needsVelocity(`sqrt(vx*vx + vy*vy + vz*vz)`),
         unit: "km/s",
       },
       {
