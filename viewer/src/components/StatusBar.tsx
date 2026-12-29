@@ -140,7 +140,12 @@ export function StatusBar({
             type="button"
             className={`${controlStyles.button} ${controlStyles.primary}`}
             data-testid="sim-configure-btn"
-            onClick={onOpenSimConfig}
+            onClick={(e) => {
+              // The dialog returns focus to what had it when it opened, and in
+              // Safari a click does not give it to the button.
+              e.currentTarget.focus();
+              onOpenSimConfig();
+            }}
           >
             Configure simulation
           </button>

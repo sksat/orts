@@ -956,6 +956,9 @@ export function App() {
       ref={fileNoticeRef}
       className={panelStyles.notice}
       role="status"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a long message scrolls, and a keyboard needs a tab stop to do it
+      tabIndex={0}
+      title={fileSource.fileName}
       data-testid="orbit-info-file"
     >
       {fileSource.orbitInfo}

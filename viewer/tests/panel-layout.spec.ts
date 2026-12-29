@@ -314,6 +314,12 @@ test("a long file message leaves the panel buttons usable in a short window", as
 
   const button = page.locator('[data-testid="panel-frame-btn"]');
   await button.scrollIntoViewIfNeeded();
+  const notice = page.locator('[data-testid="orbit-info-file"]');
+  await expect(notice, "a keyboard can scroll it").toHaveAttribute("tabindex", "0");
+  await expect(notice, "the whole name is there to read").toHaveAttribute(
+    "title",
+    `${"a-long-recording-name-".repeat(4)}.csv`,
+  );
   await expect(button, "the whole button shows").toBeInViewport({ ratio: 1 });
   await openPanel(page, "frame");
   await page.locator('[data-testid="frame-orientation-body-fixed"]').click();

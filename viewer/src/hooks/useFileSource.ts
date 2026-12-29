@@ -30,6 +30,8 @@ interface UseFileSourceOptions {
 interface FileSourceResult {
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   orbitInfo: string;
+  /** The whole name of the file `orbitInfo` is about, which shortens a long one. */
+  fileName: string;
   /** Set once a loaded file is large enough to say so (see `fileSize.ts`). */
   sizeWarning: string | null;
   fileSourceActive: boolean;
@@ -48,6 +50,7 @@ interface FileSourceResult {
 
 export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSourceResult {
   const [orbitInfo, setOrbitInfo] = useState<string>("");
+  const [fileName, setFileName] = useState("");
   const [sizeWarning, setSizeWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileSourceActive, setFileSourceActive] = useState(false);
@@ -197,6 +200,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
       // Stop any in-flight load first so two adapters never stream into
       // the same buffers concurrently.
       stopFileAdapter();
+      setFileName(file.name);
       if (file.name.endsWith(".rrd")) {
         loadRrdFile(file, onBeforeEmit);
       } else {
@@ -218,6 +222,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
   return {
     fileInputRef,
     orbitInfo,
+    fileName,
     sizeWarning,
     fileSourceActive,
     loadFile,
