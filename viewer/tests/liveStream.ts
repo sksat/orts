@@ -22,6 +22,10 @@ function state(id: string, t: number, radius: number): string {
     raan: 0,
     argument_of_periapsis: 0,
     true_anomaly: theta,
+    altitude: radius - 6378.137,
+    specific_energy: -398600.4418 / (2 * radius),
+    angular_momentum: radius * speed,
+    velocity_mag: speed,
   });
 }
 
@@ -84,8 +88,8 @@ export async function recordAxis(page: Page): Promise<() => Promise<[number, num
     let ticks: { x: number; value: number }[] = [];
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, max) {
       const first = document.querySelector(".uplot canvas");
-      // The x axis runs along the bottom of the chart.
-      if (this.canvas === first && y > this.canvas.height * 0.6 && /^[\d,.]+$/.test(text)) {
+      // uPlot centers the labels of the x axis on their ticks, not those of the y axis.
+      if (this.canvas === first && this.textAlign === "center" && /^[\d,.]+$/.test(text)) {
         ticks.push({ x, value: Number(text.replaceAll(",", "")) });
       }
       return fillText.call(this, text, x, y, max);
