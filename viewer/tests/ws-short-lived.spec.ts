@@ -131,6 +131,24 @@ test("a connection lost after it stayed open is dialled again", async ({ page })
   await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
 });
 
+test("a server that restarts is connected again", async ({ page }) => {
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    sockets.push(ws);
+    // Closed before it opens, as while nothing listens on the port.
+    if (sockets.length === 2) ws.close();
+    else ws.send(JSON.stringify({ type: "status", state: "idle" }));
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
+  await page.waitForTimeout(MIN_OPEN_MS);
+  await sockets[0].close();
+  await expect(page.getByTestId("ws-status-text")).toHaveText("Reconnecting…");
+  await expect.poll(() => sockets.length, { timeout: 15_000 }).toBe(3);
+  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
+});
+
 test("a malformed WebSocket URL is reported", async ({ page }) => {
   await page.goto("/?noAutoConnect=1");
   await page.getByTestId("ws-url-input").fill("ws://");
