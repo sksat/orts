@@ -61,7 +61,7 @@ use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector3};
 #[allow(unused_imports)]
 use crate::math::F64Ext;
 
-use super::cip::{cio_locator_s, cip_xy, gcrs_to_cirs_matrix, rotation_x, rotation_y, rotation_z};
+use super::cip::{cip_coordinates, gcrs_to_cirs_matrix, rotation_x, rotation_y, rotation_z};
 use super::{Arcsec, Mas, Rad, Uas};
 use crate::earth::eop::{NutationCorrections, PolarMotion, Ut1Offset};
 use crate::epoch::{Epoch, Tt, Ut1Epoch, Utc};
@@ -136,16 +136,14 @@ impl Rotation<Gcrs, Cirs> {
         let t = tt.centuries_since_j2000();
         let utc_mjd = utc.mjd();
 
-        let (x_model, y_model) = cip_xy(t);
+        let c = cip_coordinates(t);
         let dx = Mas::new(eop.dx(utc_mjd)).to_radians();
         let dy = Mas::new(eop.dy(utc_mjd)).to_radians();
-        let x_corrected = Rad::new(x_model.raw() + dx.raw());
-        let y_corrected = Rad::new(y_model.raw() + dy.raw());
+        let x_corrected = Rad::new(c.x.raw() + dx.raw());
+        let y_corrected = Rad::new(c.y.raw() + dy.raw());
 
         // CIO locator from model X, Y (SOFA iauC2i06a convention).
-        let s = cio_locator_s(t, x_model, y_model);
-
-        let m = gcrs_to_cirs_matrix(x_corrected, y_corrected, s);
+        let m = gcrs_to_cirs_matrix(x_corrected, y_corrected, c.s);
         Self::from_raw(matrix3_to_unit_quaternion(m))
     }
 
@@ -160,9 +158,10 @@ impl Rotation<Gcrs, Cirs> {
     /// [`EarthRotationPole`](crate::earth::transform::EarthRotationPole) uses.
     pub fn iau2006_model(tt: &Epoch<Tt>) -> Self {
         let t = tt.centuries_since_j2000();
-        let (x, y) = cip_xy(t);
-        let s = cio_locator_s(t, x, y);
-        Self::from_raw(matrix3_to_unit_quaternion(gcrs_to_cirs_matrix(x, y, s)))
+        let c = cip_coordinates(t);
+        Self::from_raw(matrix3_to_unit_quaternion(gcrs_to_cirs_matrix(
+            c.x, c.y, c.s,
+        )))
     }
 }
 
