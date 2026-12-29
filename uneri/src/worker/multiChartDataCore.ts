@@ -115,17 +115,19 @@ export class MultiChartDataCore {
   private readonly tableRepairSeqs = new Map<string, number>();
   private tableRepairSeq = 0;
   /**
-   * Bumped whenever a running query stops describing what should be broadcast:
-   * base-schema change, window or series-configuration change, or a dataset
-   * replacement. A query that started before the bump must not post its
+   * Bumped whenever the answer to the query changes: base-schema change, window
+   * or series-configuration change, a dataset replacement, rows inserted, or a
+   * table compacted. A query that started before the bump must not post its
    * answer.
    */
   private queryEpoch = 0;
+  /** `queryEpoch` of the last broadcast: while they are equal there is nothing to query. */
+  private answeredEpoch = -1;
   /** Per-satellite latestT (for unified tMin computation). */
   private readonly latestTs = new Map<string, number>();
 
   private tickCount = 0;
-  private queryCount = 0;
+  private queryCycleCount = 0;
   /** Whether the last broadcast carried any series, so an emptied dataset is sent once. */
   private lastBroadcastHadMetrics = false;
 
@@ -440,6 +442,7 @@ export class MultiChartDataCore {
         // Only claim the table holds data if it is still the same table: a
         // column change accepted during the insert makes these rows stale.
         if (epoch === (this.datasetEpochs.get(satId) ?? 0)) this.hasData.add(satId);
+        this.queryEpoch++;
         this.ingestRetryCounts.delete(satId);
       } catch (e) {
         console.warn(`multiChartDataWorker: insert failed for ${satId}:`, e);
@@ -461,6 +464,8 @@ export class MultiChartDataCore {
             "retries",
           );
           this.ingestRetryCounts.delete(satId);
+          // The window already follows their latestT.
+          this.queryEpoch++;
         }
       }
     }
@@ -476,6 +481,21 @@ export class MultiChartDataCore {
     if (this.queuedRebuilds.size > 0 || this.pendingRebuilds.size > 0) return;
     if (this.tableRepairs.size > 0) return;
 
+    if (this.queryEpoch !== this.answeredEpoch && !(await this.queryAndBroadcast())) return;
+
+    // Counted in cycles rather than queries, so that a table left above the
+    // limit by the last rows of a stream is still compacted.
+    this.queryCycleCount++;
+    if (this.queryCycleCount % this.compactEveryN === 0) await this.compactTables();
+  }
+
+  /**
+   * Query every satellite and broadcast the result. Returns false, leaving the
+   * query to the next cycle, when it failed or the answer was outdated by the
+   * time it arrived.
+   */
+  private async queryAndBroadcast(): Promise<boolean> {
+    if (!this.conn) return false;
     // The flush awaited DuckDB, so read the generation after it: a schema,
     // window or dataset change may have arrived in between.
     const epoch = this.queryEpoch;
@@ -508,33 +528,38 @@ export class MultiChartDataCore {
         // The schema, window, series configuration or a dataset changed while
         // these queries ran: the payload describes the old one. The next tick
         // re-queries.
-        return;
+        return false;
       }
-      if (this.tableRepairs.size > 0 || this.queuedRebuilds.size > 0) return;
+      if (this.tableRepairs.size > 0 || this.queuedRebuilds.size > 0) return false;
       this.sendMultiChartData(perSatData);
-
-      // Compaction
-      this.queryCount++;
-      if (this.queryCount % this.compactEveryN === 0) {
-        for (const satId of this.hasData) {
-          const cd = this.compactCooldowns.get(satId) ?? 0;
-          if (cd > 0) {
-            this.compactCooldowns.set(satId, cd - 1);
-            continue;
-          }
-          try {
-            await compactTable(
-              this.conn,
-              this.toTableSchema(makeSatelliteTableName(satId)),
-              COMPACT_DEFAULTS,
-            );
-          } catch (e) {
-            console.warn(`multiChartDataWorker: compact failed for ${satId}:`, e);
-          }
-        }
-      }
+      this.answeredEpoch = epoch;
+      return true;
     } catch (e) {
       console.warn("multiChartDataWorker: query cycle failed:", e);
+      return false;
+    }
+  }
+
+  private async compactTables(): Promise<void> {
+    if (!this.conn) return;
+    for (const satId of this.hasData) {
+      const cd = this.compactCooldowns.get(satId) ?? 0;
+      if (cd > 0) {
+        this.compactCooldowns.set(satId, cd - 1);
+        continue;
+      }
+      try {
+        const compacted = await compactTable(
+          this.conn,
+          this.toTableSchema(makeSatelliteTableName(satId)),
+          COMPACT_DEFAULTS,
+        );
+        if (compacted) this.queryEpoch++;
+      } catch (e) {
+        // It may have failed after deleting rows, so query again.
+        this.queryEpoch++;
+        console.warn(`multiChartDataWorker: compact failed for ${satId}:`, e);
+      }
     }
   }
 

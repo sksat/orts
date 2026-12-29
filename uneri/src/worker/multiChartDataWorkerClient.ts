@@ -31,6 +31,8 @@ export class MultiChartDataWorkerClient {
   private disposed = false;
   private pendingMessages: MultiMainToWorkerMessage[] = [];
   private onDataCallback: ((data: MultiChartDataResult) => void) | null = null;
+  /** The last broadcast: the Worker sends the next one only when it differs. */
+  private latestData: MultiChartDataResult | null = null;
   private onErrorCallback: ((message: string) => void) | null = null;
 
   // Ad-hoc zoom query: pending promise resolvers keyed by request id.
@@ -112,8 +114,13 @@ export class MultiChartDataWorkerClient {
     });
   }
 
+  /**
+   * Register the callback for chart data. It is called whenever the data
+   * changes, and right away with the current data if there already is any.
+   */
   onData(callback: (data: MultiChartDataResult) => void): void {
     this.onDataCallback = callback;
+    if (this.latestData != null) callback(this.latestData);
   }
 
   onError(callback: (message: string) => void): void {
@@ -163,7 +170,8 @@ export class MultiChartDataWorkerClient {
       }
 
       case "multi-chart-data": {
-        this.onDataCallback?.(deserializeMultiResult(msg.metrics));
+        this.latestData = deserializeMultiResult(msg.metrics);
+        this.onDataCallback?.(this.latestData);
         break;
       }
 

@@ -1,5 +1,6 @@
 import type { AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COMPACT_DEFAULTS } from "../db/store.js";
 import { FakeDuckDBConn, TEST_DUCKDB } from "../testing/fakeDuckDB.js";
 import { MultiChartDataCore, makeSatelliteTableName } from "./multiChartDataCore.js";
 import type { MultiWorkerToMainMessage, RowTuple, WorkerTableSchema } from "./protocol.js";
@@ -334,10 +335,9 @@ describe("MultiChartDataCore", () => {
       latestT: 1001,
     });
     await core.whenIdle();
+    const from = conn.queries.length;
     for (let i = 0; i < 4; i++) await core.tickOnce();
     conn.failOn(null);
-
-    const from = conn.queries.length;
     await core.tickOnce();
     const windowed = conn.queries.slice(from).filter((q) => q.includes("t >= "));
     expect(windowed.length).toBeGreaterThan(0);
@@ -353,6 +353,7 @@ describe("MultiChartDataCore", () => {
     expect(broadcastMetricCounts(posted)).toEqual([1]);
 
     // The window changes while the per-satellite SELECT is in flight.
+    core.handle({ type: "multi-ingest", satelliteId: SAT_ID, rows: rows(2), latestT: 2 });
     conn.stallOn((sql) => sql.includes("r - 6378.137"));
     const tick = core.tickOnce();
     await flush();
@@ -595,5 +596,108 @@ describe("MultiChartDataCore", () => {
     // 1 initial attempt + 3 retries, then the batch is dropped instead of
     // being retried forever (the single-satellite engine's bound).
     expect(conn.queries.filter((q) => q.startsWith("INSERT")).length).toBe(4);
+  });
+});
+
+describe("MultiChartDataCore with unchanged data", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => {
+      vi.useRealTimers();
+    };
+  });
+
+  async function setupQueried() {
+    const s = setup();
+    await initTwo(s.core);
+    for (const satelliteId of [SAT_ID, SAT_B]) {
+      s.core.handle({ type: "multi-ingest", satelliteId, rows: rows(0, 1), latestT: 1 });
+    }
+    await s.core.tickOnce();
+    expect(broadcastMetricCounts(s.posted)).toEqual([1]);
+    return s;
+  }
+
+  it("neither queries nor broadcasts until something changes", async () => {
+    const { core, conn, posted } = await setupQueried();
+    const before = conn.queries.length;
+    for (let i = 0; i < 5; i++) await core.tickOnce();
+    expect(conn.queries.length).toBe(before);
+    expect(broadcastMetricCounts(posted)).toHaveLength(1);
+  });
+
+  it.each<[string, Parameters<MultiChartDataCore["handle"]>[0]]>([
+    ["rows", { type: "multi-ingest", satelliteId: SAT_B, rows: rows(2), latestT: 2 }],
+    ["a rebuild", { type: "multi-rebuild", satelliteId: SAT_B, rows: rows(5, 6), latestT: 6 }],
+    ["the window", { type: "multi-configure", timeRange: 50, maxPoints: 2000 }],
+    ["the schema", { type: "multi-update-schema", baseSchema: MOON_SCHEMA }],
+    [
+      "the series",
+      {
+        type: "multi-update-configs",
+        satelliteConfigs: [{ id: SAT_ID, label: "A", color: "#fff" }],
+        metricNames: ["altitude"],
+      },
+    ],
+  ])("broadcasts once more when %s changed", async (_what, msg) => {
+    const { core, posted } = await setupQueried();
+    core.handle(msg);
+    await core.whenIdle();
+    for (let i = 0; i < 5; i++) await core.tickOnce();
+    expect(broadcastMetricCounts(posted)).toEqual([1, 1]);
+  });
+
+  it("queries again after a query that failed", async () => {
+    const { core, conn, posted } = await setupQueried();
+    core.handle({ type: "multi-ingest", satelliteId: SAT_B, rows: rows(2), latestT: 2 });
+    conn.failOn((sql) => sql.startsWith("WITH filtered"));
+    await core.tickOnce();
+    expect(broadcastMetricCounts(posted)).toHaveLength(1);
+    conn.failOn(null);
+    for (let i = 0; i < 5; i++) await core.tickOnce();
+    expect(broadcastMetricCounts(posted)).toHaveLength(2);
+  });
+
+  it("queries again after dropping rows that moved the window", async () => {
+    const { core, conn } = await setupQueried();
+    core.handle({ type: "multi-configure", timeRange: 50, maxPoints: 2000 });
+    await core.tickOnce();
+    conn.failOn((sql) => sql.startsWith("INSERT"));
+    core.handle({ type: "multi-ingest", satelliteId: SAT_B, rows: rows(1000), latestT: 1000 });
+    const before = conn.queries.length;
+    for (let i = 0; i < 5; i++) await core.tickOnce();
+    expect(conn.queries.slice(before).some((q) => q.includes("t >= 950"))).toBe(true);
+  });
+
+  it("compacts a table that stopped growing, and broadcasts what is left", async () => {
+    const { core, conn, posted } = setup();
+    core.handle({
+      type: "multi-init",
+      baseSchema: EARTH_SCHEMA,
+      satelliteConfigs: [{ id: SAT_ID, label: "A", color: "#fff" }],
+      metricNames: ["altitude"],
+      tickInterval: 1_000_000,
+      queryEveryN: 1,
+      compactEveryN: 3,
+      duckDB: TEST_DUCKDB,
+    });
+    const n = COMPACT_DEFAULTS.maxRows + 1;
+    core.handle({
+      type: "multi-ingest",
+      satelliteId: SAT_ID,
+      rows: rows(...Array.from({ length: n }, (_, i) => i)),
+      latestT: n - 1,
+    });
+    await core.whenIdle();
+    const compactions = () => conn.queries.filter((q) => q.startsWith("DELETE FROM")).length;
+
+    await core.tickOnce();
+    await core.tickOnce();
+    expect(compactions()).toBe(0);
+    await core.tickOnce();
+    expect(compactions()).toBe(1);
+    expect(broadcastMetricCounts(posted)).toHaveLength(1);
+    await core.tickOnce();
+    expect(broadcastMetricCounts(posted)).toHaveLength(2);
   });
 });

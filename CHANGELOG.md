@@ -2504,6 +2504,11 @@ section is subdivided by package.
   rejected promise after terminal failure so a later call retries. ([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
 
 #### Changed
+- The multi-satellite chart worker queries DuckDB and sends chart data only when
+  something changed since the last time; it did both every two seconds, also while
+  the viewer was paused. `MultiChartDataWorkerClient.onData()` calls back right away
+  with the current data if there already is any, as the worker no longer repeats
+  it. ([#665](https://github.com/sksat/orts/pull/665))
 - `insertPoints` is atomic: a failure in one of the 1,000-row batches leaves no
   rows behind instead of keeping the batches that succeeded. It opens its own
   transaction, so two concurrent calls on one connection now fail (DuckDB has
