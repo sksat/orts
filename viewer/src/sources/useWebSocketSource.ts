@@ -13,6 +13,7 @@ import {
   type SimInfo,
   useWebSocket,
 } from "../hooks/useWebSocket.js";
+import type { WsConnection } from "../hooks/wsConnection.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { ClientMessage } from "../protocol/generated/ClientMessage.js";
 import type { Pacing } from "../protocol/generated/Pacing.js";
@@ -27,6 +28,11 @@ export const WS_SOURCE_ID = "ws-0";
 
 export interface UseWebSocketSourceOptions {
   wsUrl: string;
+  /**
+   * Called when a server first says something the viewer can use, before that
+   * event is passed on. A socket that closes without it leaves the view alone.
+   */
+  onAnswer: () => void;
   handleEvent: (sourceId: string, event: SourceEvent) => void;
   /** For merging query_range responses with existing trail data */
   trailBuffers: Map<string, TrailBuffer>;
@@ -39,6 +45,9 @@ export interface WebSocketSourceResult {
   connect: () => void;
   disconnect: () => void;
   isConnected: boolean;
+  connection: WsConnection;
+  /** The socket is open and the server has answered (see `onAnswer`). */
+  isAnswered: boolean;
   send: (msg: ClientMessage) => void;
   /** `pacing` left out runs at the server's default. */
   handleStartSimulation: (config: SimConfig, pacing?: Pacing) => void;
@@ -56,7 +65,14 @@ export interface WebSocketSourceResult {
 // Hook
 
 export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocketSourceResult {
-  const { wsUrl, handleEvent, trailBuffers, simInfo, latestRequestedRangeRef } = options;
+  const {
+    wsUrl,
+    onAnswer,
+    handleEvent: passOn,
+    trailBuffers,
+    simInfo,
+    latestRequestedRangeRef,
+  } = options;
 
   // Keep mutable refs for values that change between renders but shouldn't
   // trigger re-creation of the callbacks passed to useWebSocket.
@@ -65,6 +81,21 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
 
   const simInfoRef = useRef(simInfo);
   simInfoRef.current = simInfo;
+
+  // An error is not an answer: a refused `info` is reported as one.
+  const awaitingAnswerRef = useRef(false);
+  const [answered, setAnswered] = useState(false);
+  const handleEvent = useCallback(
+    (sourceId: string, event: SourceEvent) => {
+      if (awaitingAnswerRef.current && event.kind !== "error") {
+        awaitingAnswerRef.current = false;
+        setAnswered(true);
+        onAnswer();
+      }
+      passOn(sourceId, event);
+    },
+    [onAnswer, passOn],
+  );
 
   // WS → SourceEvent bridge callbacks
 
@@ -156,6 +187,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     connect: openSocket,
     disconnect: closeSocket,
     isConnected,
+    connection,
     send,
   } = useWebSocket({
     url: wsUrl,
@@ -176,6 +208,8 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
   // label the config dialog with the wrong server's speed.
   const connect = useCallback(() => {
     setServerDefaultPacing(null);
+    awaitingAnswerRef.current = true;
+    setAnswered(false);
     openSocket();
   }, [openSocket]);
   const disconnect = useCallback(() => {
@@ -208,6 +242,8 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     connect,
     disconnect,
     isConnected,
+    connection,
+    isAnswered: isConnected && answered,
     send,
     handleStartSimulation,
     serverDefaultPacing,

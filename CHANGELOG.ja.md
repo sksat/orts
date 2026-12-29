@@ -1855,6 +1855,22 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   t = 250,010 s から、チャートが t = 500,000 s からになっていた。ファイルの trail と
   DuckDB のテーブルは全点を持ち、テーブルは compaction せず、点の無いファイルは前の
   ファイルのチャートを消す。([#608](https://github.com/sksat/orts/pull/608))
+- 読めない simulation info (使えない `mu` や半径の central body) を送る server に、
+  viewer が接続を繰り返さないようにした。viewer は読めない `info` を受けると socket
+  を閉じるが、自動接続はその close を切断と区別せずに再接続していた。同じ server は
+  同じ `info` を送るので、再接続のたびに読めずに閉じ、受信済みのデータも消していた。
+  すべての `info` が読めない mock server に対して、2 s で 82 回接続していた。
+  ブラウザが受け付けない WebSocket の URL は、console にエラーを出す。
+  ([#627](https://github.com/sksat/orts/pull/627))
+- 接続していた server が戻ってくると、viewer が自動でつながり直すようにした。`orts serve`
+  を再起動したときなどに効く。これまでは切れた瞬間に 1 回だけ再接続を試み、server が
+  まだ起動していなければ切断されたままだった。いまは、つながるまで、間隔を倍々に
+  (最大 30 秒まで) 延ばしながら再接続を続ける。Cancel を押す、URL を変える、file を開く、の
+  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と Retry now の button が
+  出て、再生バーの表示は Live から Offline に変わる。受信済みのデータは、server につながるまで
+  画面に残る。これまでは、切れた時点で消えていた。open した socket をすぐ閉じる server にも、
+  間隔を延ばしながら再接続する。これまでは間を置かずに接続を繰り返していた。
+  ([#627](https://github.com/sksat/orts/pull/627))
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、
   replay 速度が server の速さより遅い (dt = 0.1 s では約 9 sim s/s) と Play 中も

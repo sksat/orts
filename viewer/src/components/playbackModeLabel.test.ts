@@ -10,6 +10,13 @@ describe("playbackModeLabel", () => {
     expect(playbackModeLabel(true, true, false, undefined)).toBe("Live");
   });
 
+  it("says Offline while Live has no server to follow", () => {
+    expect(playbackModeLabel(true, true, false, "realtime", true)).toBe("Offline");
+    // The history already received can still be replayed.
+    expect(playbackModeLabel(true, false, true, "realtime", true)).toBe("Playing");
+    expect(playbackModeLabel(true, false, false, "realtime", true)).toBe("Paused");
+  });
+
   it("says Playing or Paused once the view has left Live", () => {
     expect(playbackModeLabel(true, false, true, "realtime")).toBe("Playing");
     expect(playbackModeLabel(true, false, false, "realtime")).toBe("Paused");

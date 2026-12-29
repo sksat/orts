@@ -4,6 +4,8 @@ import styles from "./StatusBar.module.css";
 interface StatusBarProps {
   // Connection
   isConnected: boolean;
+  /** The viewer is redialling a server it was connected to: retry now, or cancel. */
+  isReconnecting: boolean;
   serverState: ServerState;
   wsUrl: string;
   onWsUrlChange: (url: string) => void;
@@ -20,6 +22,7 @@ interface StatusBarProps {
 
 export function StatusBar({
   isConnected,
+  isReconnecting,
   serverState,
   wsUrl,
   onWsUrlChange,
@@ -37,7 +40,9 @@ export function StatusBar({
       : serverState === "paused"
         ? "Connected (Paused)"
         : "Connected"
-    : "Disconnected";
+    : isReconnecting
+      ? "Reconnecting…"
+      : "Disconnected";
 
   return (
     <div className={styles.statusBar} data-testid="ui-overlay">
@@ -64,19 +69,19 @@ export function StatusBar({
             data-testid="ws-connect-btn"
             onClick={onConnect}
           >
-            Connect
+            {isReconnecting ? "Retry now" : "Connect"}
           </button>
         </>
       )}
 
-      {isConnected && (
+      {(isConnected || isReconnecting) && (
         <button
           type="button"
           className={`${styles.btn} ${styles.disconnectBtn}`}
           data-testid="ws-disconnect-btn"
           onClick={onDisconnect}
         >
-          Disconnect
+          {isReconnecting ? "Cancel" : "Disconnect"}
         </button>
       )}
 

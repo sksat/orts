@@ -8,6 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import appStyles from "./App.module.css";
 import { unitAttitude } from "./attitude.js";
+import { autoConnectDelay, isReconnecting } from "./autoConnect.js";
 import { resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
@@ -253,8 +254,19 @@ export function App() {
     queryRange,
   });
 
+  // Start the view over for what the server is about to send.
+  const switchToServer = useCallback(() => {
+    resetBuffers();
+    setActiveSourceId(WS_SOURCE_ID, "websocket");
+    simData.resetZoomState();
+    goLiveRef.current();
+  }, [resetBuffers, setActiveSourceId, simData.resetZoomState]);
+
   const wsSource = useWebSocketSource({
     wsUrl,
+    // Not when the dial goes out: until the server answers, the data received
+    // before the connection was lost stays on screen.
+    onAnswer: switchToServer,
     handleEvent,
     trailBuffers: trailBuffersMap,
     simInfo,
@@ -329,18 +341,13 @@ export function App() {
     manualDisconnectRef.current = false;
     fileSource.stopFileAdapter();
     fileSource.clearFileSourceActive();
-    resetBuffers();
-    setActiveSourceId(WS_SOURCE_ID, "websocket");
-    simData.resetZoomState();
-    goLiveRef.current();
+    switchToServer();
     wsSource.connect();
   }, [
     wsSource.connect,
-    resetBuffers,
-    setActiveSourceId,
+    switchToServer,
     fileSource.stopFileAdapter,
     fileSource.clearFileSourceActive,
-    simData.resetZoomState,
   ]);
 
   const handleDisconnect = useCallback(() => {
@@ -348,6 +355,16 @@ export function App() {
     setSimConfigOpen(false);
     wsSource.disconnect();
   }, [wsSource.disconnect]);
+
+  // The URL is editable whenever no socket is open. An edit gives up the old
+  // server: a dial to it that is under way, and any later one.
+  const handleWsUrlChange = useCallback(
+    (url: string) => {
+      setWsUrl(url);
+      handleDisconnect();
+    },
+    [handleDisconnect],
+  );
 
   // Coordinator: file load
   // Source switching is deferred until the file is validated (CSV parsed / RRD ready)
@@ -362,7 +379,8 @@ export function App() {
         // Set manualDisconnectRef to suppress auto-connect until fileSourceActive
         // becomes true (set by useFileSource right after this callback returns).
         manualDisconnectRef.current = true;
-        if (wsSource.isConnected) wsSource.disconnect();
+        // Also closes a socket that is still connecting.
+        wsSource.disconnect();
         resetBuffers();
         simData.resetZoomState();
         setActiveSourceId(file.name.endsWith(".rrd") ? RRD_SOURCE_ID : CSV_SOURCE_ID, "file");
@@ -374,7 +392,6 @@ export function App() {
       });
     },
     [
-      wsSource.isConnected,
       wsSource.disconnect,
       fileSource.loadFile,
       resetBuffers,
@@ -421,20 +438,26 @@ export function App() {
   );
 
   // Auto-connect
-  const handleConnectRef = useRef(handleConnect);
-  handleConnectRef.current = handleConnect;
   const noAutoConnect = new URLSearchParams(window.location.search).has("noAutoConnect");
 
+  const dialDelay = autoConnectDelay({
+    connection: wsSource.connection,
+    fileSourceActive: fileSource.fileSourceActive,
+    manuallyDisconnected: manualDisconnectRef.current,
+    autoConnectDisabled: noAutoConnect,
+  });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each closed connection is dialled again, also after the same delay as the one before.
   useEffect(() => {
-    if (
-      !fileSource.fileSourceActive &&
-      !wsSource.isConnected &&
-      !manualDisconnectRef.current &&
-      !noAutoConnect
-    ) {
-      handleConnectRef.current();
+    if (dialDelay === null) return;
+    if (dialDelay === 0) {
+      wsSource.connect();
+      return;
     }
-  }, [fileSource.fileSourceActive, wsSource.isConnected, noAutoConnect]);
+    const timer = setTimeout(wsSource.connect, dialDelay);
+    return () => clearTimeout(timer);
+  }, [dialDelay, wsSource.connection, wsSource.connect]);
+  const reconnecting = isReconnecting(wsSource.connection, dialDelay);
 
   // Derived values
   const textureBaseUrl = useMemo(
@@ -839,10 +862,10 @@ export function App() {
 
   // Auto-close SimConfig modal when leaving idle state or disconnecting
   useEffect(() => {
-    if (serverState !== "idle" || !wsSource.isConnected) {
+    if (serverState !== "idle" || !wsSource.isAnswered) {
       setSimConfigOpen(false);
     }
-  }, [serverState, wsSource.isConnected]);
+  }, [serverState, wsSource.isAnswered]);
 
   const handleOpenSimConfig = useCallback(() => {
     setSimConfigOpen(true);
@@ -874,10 +897,12 @@ export function App() {
       {/* Top status bar (row 1, spans all columns) — minimal */}
       <StatusBar
         isConnected={wsSource.isConnected}
-        serverState={serverState}
+        isReconnecting={reconnecting}
+        // Until this server answers, the state is the one the last server left.
+        serverState={wsSource.isAnswered ? serverState : "unknown"}
         wsUrl={wsUrl}
-        onWsUrlChange={setWsUrl}
-        onConnect={handleConnect}
+        onWsUrlChange={handleWsUrlChange}
+        onConnect={reconnecting ? wsSource.connect : handleConnect}
         onDisconnect={handleDisconnect}
         onPause={wsSource.handlePause}
         onResume={wsSource.handleResume}
@@ -1060,12 +1085,13 @@ export function App() {
           onGoLive={fileLoaded ? undefined : realtimePlayback.goLive}
           epochJd={epoch}
           serverPacing={simInfo?.pacing}
+          isOffline={!wsSource.isAnswered && !fileSource.fileSourceActive}
         />
       )}
 
       {/* SimConfig modal (centered overlay) */}
       <SimConfigModal
-        isOpen={simConfigOpen && wsSource.isConnected && serverState === "idle"}
+        isOpen={simConfigOpen && wsSource.isAnswered && serverState === "idle"}
         onStart={wsSource.handleStartSimulation}
         serverDefaultPacing={wsSource.serverDefaultPacing}
         onClose={handleCloseSimConfig}
