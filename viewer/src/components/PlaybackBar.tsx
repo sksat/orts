@@ -169,7 +169,10 @@ export function PlaybackBar({
             {isOffline ? "Go to latest" : "Go to live"}
           </button>
         )}
-        <span className={`${styles.modeIndicator} ${isLive ? styles.live : ""}`} data-testid="playback-mode">
+        <span
+          className={`${styles.modeIndicator} ${isLive ? styles.live : ""}`}
+          data-testid="playback-mode"
+        >
           {modeLabel}
         </span>
       </div>
