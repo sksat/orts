@@ -2417,7 +2417,9 @@ section is subdivided by package.
   for a dropped connection: the same server sent the same `info`, so each
   redial was refused again and cleared the received data. Against a mock
   server that refuses every `info`, the viewer dialled 82 times in 2 s. A
-  connection lost after it opened still gets its one redial.
+  server that closes the socket within 1 s of opening it is not redialled
+  either; a connection lost after that still is. A WebSocket URL the browser
+  rejects is reported on the console.
   ([#627](https://github.com/sksat/orts/pull/627))
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept

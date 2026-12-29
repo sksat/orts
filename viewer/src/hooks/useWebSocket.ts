@@ -353,9 +353,10 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
-    } catch {
+    } catch (e) {
       // A malformed URL throws here instead of closing a socket.
-      dispatchConnection({ type: "close" });
+      dispatchConnection({ type: "close", at: performance.now() });
+      callbacksRef.current.onError?.(`cannot connect to "${url}": ${(e as Error).message}`);
       return;
     }
     wsRef.current = ws;
@@ -364,7 +365,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       // Only set connected if this is still the active WebSocket.
       // If connect() was called again, wsRef.current points to the new one.
       if (wsRef.current === ws) {
-        dispatchConnection({ type: "open" });
+        dispatchConnection({ type: "open", at: performance.now() });
       }
     });
 
@@ -373,7 +374,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       // A stale close handler from a previous connection must not
       // corrupt the new connection's state.
       if (wsRef.current === ws) {
-        dispatchConnection({ type: "close" });
+        dispatchConnection({ type: "close", at: performance.now() });
         wsRef.current = null;
       }
     });

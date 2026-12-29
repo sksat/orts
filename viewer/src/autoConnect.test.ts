@@ -32,6 +32,12 @@ describe("shouldAutoConnect", () => {
     ).toBe(false);
   });
 
+  it("does not redial a server that closed the socket right after it opened", () => {
+    expect(
+      shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "dropped" })),
+    ).toBe(false);
+  });
+
   it("does not redial a connection that never opened", () => {
     expect(
       shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "failed" })),
@@ -40,7 +46,9 @@ describe("shouldAutoConnect", () => {
 
   it("does not dial while a socket is connecting or open", () => {
     expect(shouldAutoConnect(withConnection({ status: "connecting", url: URL_A }))).toBe(false);
-    expect(shouldAutoConnect(withConnection({ status: "open", url: URL_A }))).toBe(false);
+    expect(shouldAutoConnect(withConnection({ status: "open", url: URL_A, openedAt: 0 }))).toBe(
+      false,
+    );
   });
 
   it("does not dial while a file is the source, after a disconnect, or with ?noAutoConnect", () => {

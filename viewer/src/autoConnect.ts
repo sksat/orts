@@ -14,8 +14,9 @@ export interface AutoConnectInput {
  * Whether the viewer should dial the WebSocket server on its own.
  *
  * It dials once on startup and once more after an open connection is lost.
- * It does not redial a server whose message it refused: that server sends the
- * same message again, so every redial would be refused the same way.
+ * It does not redial a server whose message it refused, or one that closed the
+ * socket right after it opened: the same server would do the same to every
+ * redial.
  */
 // TODO: redial a lost or failed connection with a backoff and keep the
 // received data across it; today one redial is all a lost connection gets.

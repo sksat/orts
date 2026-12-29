@@ -1859,8 +1859,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   viewer が接続を繰り返さないようにした。viewer は読めない `info` を受けると socket
   を閉じるが、自動接続はその close を切断と区別せずに再接続していた。同じ server は
   同じ `info` を送るので、再接続のたびに読めずに閉じ、受信済みのデータも消していた。
-  すべての `info` が読めない mock server に対して、2 s で 82 回接続していた。open の
-  後に切れた接続は、これまでどおり 1 回だけ再接続する。
+  すべての `info` が読めない mock server に対して、2 s で 82 回接続していた。open
+  から 1 s 以内に socket を閉じる server にも再接続しない。それより後に切れた接続は、
+  これまでどおり再接続する。ブラウザが受け付けない WebSocket の URL は、console に
+  エラーを出す。
   ([#627](https://github.com/sksat/orts/pull/627))
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、
