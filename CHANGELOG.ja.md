@@ -11,6 +11,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
+  間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
+  始まって終わる event も検出できる。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
 - `EntityPath::celestial_body("moon")` を追加した。天体を記録する path
   `/world/celestial_body/moon` を作る。viewer と `orts replay` は、この path に記録した entity を
   天体として扱う。`/world/moon` に記録していたプログラムは、この path に変えると viewer で月として
@@ -907,6 +910,13 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `dt` と同じなら、モデル評価の作業が 4 分の 1 ほど増える。([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- **`orts run` と `orts serve` が、短い大気圏突入・衝突・地上局の contact を `output_interval` に
+  関係なく検出するようになった。** `dp45` と `dop853` では、積分の step の終わりだけを見ていた。
+  `output_interval` が step より長いと、1 step のうちに大気圏に入って出た衛星がそのまま飛び続けたり、
+  100 km のすぐ下ではなく 83 km で止まったり、contact が報告されなかったりした。今は step の途中も
+  シミュレーション時間で 10 s ごとに見る。このため、これまで見落としていた突入で、実行が以前より早く
+  終わることがある。10 s より短いものは今も見落としうる。`rk4` は `dt` ごとに見る。controller を持つ衛星の
+  contact は、従来どおり controller の tick で判定する。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
 - `orts replay` で月を含む記録を開くと、月が衛星の一覧とチャートに衛星として並んでいた。衛星の一覧には
   `/world/sat/` の下の entity だけが並ぶ
 - `orts serve` の viewer で、地球の昼側・月・太陽が再び高解像度で表示される。NASA が画像を移転したため、
@@ -1462,6 +1472,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `utsuroi` (Rust, crates.io)
 
 #### Added
+- `AdaptiveStepper::sample_every` と `AdaptiveStepper853::sample_every` を指定すると、step の途中の
+  状態も、間隔の整数倍の時刻ごとに callback と event の判定に渡る。状態は solver の補間多項式
+  (DP45 は 4 次、DOP853 は 7 次) から求める。step の取り方は変わらない。微分の追加の評価は、
+  DP45 では不要で、DOP853 では途中を見る step ごとに 3 回増える。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
 - `RootEvent::leaves_zero_towards` が、step の開始値が 0 のときに「値がどちら向きに 0 を離れるか」を
   event に尋ねるようになった。そういう step の両端は、0 からまっすぐ落ちる場合と同じ組になるので、
   何かが向きを変えたかを言えない: $g(t) = t(0.5-t)$ を $[0,1]$ で見ると 0 から正に出て $0.5$ で正から
@@ -1568,10 +1582,6 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   軌道 1 周では、終端の誤差が 2.8e-9 km から 1.5e-6 km になった。これまでの精度を保つには
   `atol` と `rtol` を小さくする。`orts` を `--integrator dop853`、または `[integrator]` の
   `type = "dop853"` で実行する場合も同じように変わり、既定の `dp45` は変わらない。
-  `orts run` は地上局の contact と大気圏突入を step の終わりで判定するので、`output_interval` が
-  step より長いと、広くなった step が短い contact や突入を飛び越えることがある。1 日分を終端だけ
-  記録する設定では、6 回の contact のうち、4 分ほど続く 1 回を見落とした。`output_interval` が
-  10 s なら、contact は従来と同じになる。
   `error_norm` で状態の部分ごとの最大値を取る `OdeState` は、新しい `OdeState::error_norm_composite` も
   実装し、部分ごとに norm を求めてから最大値を取る。全成分の RMS を返す `OdeState` は、既定の実装で
   正しい値になる。([#673](https://github.com/sksat/orts/pull/673))

@@ -868,8 +868,9 @@ impl<Y: Clone> RootSet<'_, Y> {
     /// `raw_step(width)` must re-step from `(t0, y0)` by `width` with the same
     /// solver and the same right-hand side, and return the raw candidate:
     /// unprojected, and without touching any step-size control or cached stage
-    /// derivative. Bisection is the only localizer available, since neither
-    /// adaptive solver carries a dense output.
+    /// derivative. The search bisects by re-stepping rather than on the
+    /// solvers' interpolants, so every state it reads passed the solver's own
+    /// error control.
     pub(crate) fn scan_step<R>(
         &mut self,
         t0: f64,

@@ -8,6 +8,7 @@ use crate::error::{validate_step_size, validate_time_span};
 #[allow(unused_imports)]
 use crate::math::F64Ext;
 use crate::root::{RootOutcome, RootSet, StepRoots};
+use crate::sampling::{SampleTimes, offer_samples};
 use crate::{
     AdvanceOutcome, DynamicalSystem, IntegrationError, IntegrationOutcome, Integrator, OdeState,
     Tolerances,
@@ -23,17 +24,18 @@ pub struct DormandPrince;
 
 /// Internal 7-stage Dormand-Prince computation.
 ///
-/// Returns `(y5, error, k7)` where:
+/// Returns `(y5, error, k7, inner)` where:
 /// - `y5`: 5th-order solution
 /// - `error`: embedded error estimate
 /// - `k7`: 7th-stage derivative (FSAL, reusable as k1 of next step)
+/// - `inner`: `[k3, k4, k5, k6]`, for the interpolant
 fn dp_step_impl<S: DynamicalSystem>(
     system: &S,
     t: f64,
     state: &S::State,
     dt: f64,
     k1: &S::State,
-) -> (S::State, S::State, S::State) {
+) -> (S::State, S::State, S::State, [S::State; 4]) {
     // Stage 2
     let s2 = state.axpy(dt * DP_A21, k1);
     let k2 = system.derivatives(t + DP_C2 * dt, &s2);
@@ -87,7 +89,18 @@ fn dp_step_impl<S: DynamicalSystem>(
         .axpy(DP_E7, &k7)
         .scale(dt);
 
-    (y5, error, k7)
+    (y5, error, k7, [k3, k4, k5, k6])
+}
+
+/// The state at fraction `x` of the step of width `dt` from `start`.
+fn dp_interpolate<Y: OdeState>(start: &Y, dt: f64, k1: &Y, inner: &[Y; 4], k7: &Y, x: f64) -> Y {
+    let [k3, k4, k5, k6] = inner;
+    let mut y = start.clone();
+    for (k, p) in [k1, k3, k4, k5, k6, k7].into_iter().zip(&DP_P) {
+        let weight = x * (p[0] + x * (p[1] + x * (p[2] + x * p[3])));
+        y = y.axpy(dt * weight, k);
+    }
+    y
 }
 
 impl Integrator for DormandPrince {
@@ -99,7 +112,7 @@ impl Integrator for DormandPrince {
         dt: f64,
     ) -> S::State {
         let k1 = system.derivatives(t, state);
-        let (y5, _, _) = dp_step_impl(system, t, state, dt, &k1);
+        let (y5, _, _, _) = dp_step_impl(system, t, state, dt, &k1);
         y5
     }
 }
@@ -136,6 +149,8 @@ pub struct AdaptiveStepper<'a, S: DynamicalSystem> {
     /// calls would answer differently. Set through
     /// [`from_checked_state`](Self::from_checked_state).
     start_is_checked: bool,
+    /// See [`sample_every`](Self::sample_every).
+    sample_interval: Option<f64>,
 }
 
 impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
@@ -147,6 +162,37 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
     pub fn from_checked_state(mut self) -> Self {
         self.start_is_checked = true;
         self
+    }
+
+    /// Also offer the states inside each step to the callback and the
+    /// predicate, at every multiple of `interval` of the simulation time.
+    ///
+    /// The two are otherwise called at the ends of the accepted steps only, so
+    /// what begins and ends inside one step is passed over, and how wide a step
+    /// is follows from the tolerance. With this, a condition that holds for
+    /// longer than `interval` is always seen. The states come from the solver's
+    /// interpolant (4th order, no extra derivative evaluations), and are
+    /// projected like the end of a step. They come in time order with the ends
+    /// of the steps, and each gets the callback first and then the predicate.
+    ///
+    /// The steps taken stay the same. Where the predicate breaks on a state
+    /// inside a step, the stepper stops there: that state and its time are what
+    /// [`state`](Self::state) and [`t`](Self::t) then return.
+    ///
+    /// The multiples are counted from `t = 0`, so cutting a span into several
+    /// targets does not move them. [`advance_to`](Self::advance_to) and
+    /// [`advance_to_roots`](Self::advance_to_roots) return
+    /// [`IntegrationError::InvalidStepSize`] for an `interval` that is not
+    /// positive and finite.
+    pub fn sample_every(mut self, interval: f64) -> Self {
+        self.sample_interval = Some(interval);
+        self
+    }
+
+    /// The sample times inside `(self.t, t_end)`, or `None` where there are none.
+    fn sample_times(&self, t_end: f64) -> Option<SampleTimes> {
+        let times = SampleTimes::new(self.sample_interval?, self.t, t_end);
+        (!times.is_empty()).then_some(times)
     }
 
     /// Advance adaptively to `t_target`.
@@ -176,6 +222,9 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
     {
         self.tol.validate()?;
         validate_step_size(self.dt)?;
+        if let Some(interval) = self.sample_interval {
+            validate_step_size(interval)?;
+        }
         // Without this, a NaN or backward `t_target` makes `while self.t <
         // t_target` false on the first test and the stepper reports Reached
         // while sitting at its old time.
@@ -206,7 +255,7 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y5, error, k7) = dp_step_impl(self.system, self.t, &self.state, h, &k1);
+            let (y5, error, k7, inner) = dp_step_impl(self.system, self.t, &self.state, h, &k1);
 
             // NaN/Inf check
             if !y5.is_finite() {
@@ -236,6 +285,18 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                 // by a zero norm, say); the raw check above cannot see that.
                 if !y.is_finite() {
                     return Err(IntegrationError::NonFiniteState { t: t_next });
+                }
+                if let Some(times) = self.sample_times(t_next) {
+                    let (t0, start) = (self.t, &self.state);
+                    let state_at =
+                        |t: f64| dp_interpolate(start, h, &k1, &inner, &k7, (t - t0) / h);
+                    if let Some((t, state, reason)) =
+                        offer_samples(times, state_at, &mut callback, &event_check)?
+                    {
+                        self.state = state;
+                        self.t = t;
+                        return Ok(AdvanceOutcome::Event { reason });
+                    }
                 }
                 self.state = y;
                 self.t = t_next;
@@ -328,6 +389,9 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
     {
         self.tol.validate()?;
         validate_step_size(self.dt)?;
+        if let Some(interval) = self.sample_interval {
+            validate_step_size(interval)?;
+        }
         validate_time_span(self.t, t_target)?;
         // The same question `advance_to` asks before it steps, for the same
         // reason: a level-triggered event can already hold on the state the
@@ -352,7 +416,7 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y5, error, k7) = dp_step_impl(self.system, self.t, &self.state, h, &k1);
+            let (y5, error, k7, inner) = dp_step_impl(self.system, self.t, &self.state, h, &k1);
 
             if !y5.is_finite() {
                 return Err(IntegrationError::NonFiniteState { t: self.t + h });
@@ -374,7 +438,7 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                     // so it reuses that step's first stage rather than
                     // re-evaluating the derivative there.
                     let raw_step = |width: f64| {
-                        let (y, error, _) = dp_step_impl(system, t0, start, width, &k1);
+                        let (y, error, _, _) = dp_step_impl(system, t0, start, width, &k1);
                         if !y.is_finite() {
                             return Err(IntegrationError::NonFiniteState { t: t0 + width });
                         }
@@ -421,6 +485,22 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                 // walk that fails must leave the caller on the last state it
                 // accepted.
                 roots.check(t_committed, &y)?;
+                if let Some(times) = self.sample_times(t_committed) {
+                    let (t0, start) = (self.t, &self.state);
+                    // The whole step's interpolant, also where a root cut the
+                    // step short: it was accepted, and the root lies inside it.
+                    let state_at =
+                        |t: f64| dp_interpolate(start, h, &k1, &inner, &k7, (t - t0) / h);
+                    if let Some((t, state, reason)) =
+                        offer_samples(times, state_at, &mut callback, &event_check)?
+                    {
+                        // The walk stops before the root, which is not reached.
+                        roots.discard_hits();
+                        self.state = state;
+                        self.t = t;
+                        return Ok(RootOutcome::Event { reason });
+                    }
+                }
                 self.state = y;
                 self.t = t_committed;
                 // `k7 = f(t_next, y5)` is the next first stage only while the
@@ -518,6 +598,7 @@ impl DormandPrince {
             tol,
             dt_min,
             start_is_checked: false,
+            sample_interval: None,
         }
     }
 
@@ -547,7 +628,8 @@ impl DormandPrince {
         dt: f64,
     ) -> (S::State, S::State, S::State) {
         let k1 = system.derivatives(t, state);
-        dp_step_impl(system, t, state, dt, &k1)
+        let (y5, error, k7, _) = dp_step_impl(system, t, state, dt, &k1);
+        (y5, error, k7)
     }
 
     /// Integrate adaptively with event detection and NaN/Inf checking.

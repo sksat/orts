@@ -566,6 +566,7 @@ impl ServeEngine {
             };
             let mut sc_group = IndependentGroup::new(config)
                 .with_root_search(params.root_search)
+                .with_sample_interval(crate::sim::core::EVENT_SAMPLE_INTERVAL_S)
                 .with_event_checker(sc_event_checker);
 
             for spec in &params.satellites {
@@ -613,6 +614,7 @@ impl ServeEngine {
             };
             let mut orbit_group = IndependentGroup::new(config)
                 .with_root_search(params.root_search)
+                .with_sample_interval(crate::sim::core::EVENT_SAMPLE_INTERVAL_S)
                 .with_event_checker(orbit_event_checker);
 
             for spec in &params.satellites {

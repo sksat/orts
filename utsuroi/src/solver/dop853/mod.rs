@@ -8,6 +8,7 @@ use crate::error::{validate_step_size, validate_time_span};
 #[allow(unused_imports)]
 use crate::math::F64Ext;
 use crate::root::{RootOutcome, RootSet, StepRoots};
+use crate::sampling::{SampleTimes, offer_samples};
 use crate::{
     AdvanceOutcome, DynamicalSystem, IntegrationError, IntegrationOutcome, Integrator, OdeState,
     Tolerances,
@@ -23,11 +24,12 @@ pub struct Dop853;
 
 /// Internal DOP853 candidate computation: stages 2..12 (11 evaluations).
 ///
-/// Returns `(y8, err5, err3)` where:
+/// Returns `(y8, err5, err3, inner)` where:
 /// - `y8`: 8th-order solution
 /// - `err5`: 5th-order embedded difference `y8 - y5`
 /// - `err3`: 3rd-order embedded difference `y8 - y3` (combined with `err5`
 ///   by [`OdeState::error_norm_composite`] for Hairer's `O(h⁸)` step control)
+/// - `inner`: `[k6, ..., k12]`, for the interpolant
 ///
 /// The 13th stage `k13 = f(t + dt, y8)` is *not* computed here. It plays no
 /// part in the error estimate, so a rejected candidate never needs it, and an
@@ -39,7 +41,7 @@ fn dop853_candidate<S: DynamicalSystem>(
     state: &S::State,
     dt: f64,
     k1: &S::State,
-) -> (S::State, S::State, S::State) {
+) -> (S::State, S::State, S::State, [S::State; 7]) {
     // Stage 2
     let s2 = state.axpy(dt * A21, k1);
     let k2 = system.derivatives(t + C2 * dt, &s2);
@@ -169,7 +171,95 @@ fn dop853_candidate<S: DynamicalSystem>(
         .axpy(B12 - BHH3, &k12)
         .scale(dt);
 
-    (y8, err5, err3)
+    (y8, err5, err3, [k6, k7, k8, k9, k10, k11, k12])
+}
+
+/// Interpolant over one step.
+struct Dense853<'a, Y> {
+    start: &'a Y,
+    /// The seven terms, lowest first.
+    terms: [Y; 7],
+    /// `f(t + dt, y8)`, at the raw candidate.
+    k13: Y,
+}
+
+impl<'a, Y: OdeState> Dense853<'a, Y> {
+    /// Four derivative evaluations: `k13` and the three stages of its own.
+    fn new<S: DynamicalSystem<State = Y>>(
+        system: &S,
+        t: f64,
+        start: &'a Y,
+        dt: f64,
+        k1: &Y,
+        inner: &[Y; 7],
+        y8: &Y,
+    ) -> Self {
+        let [k6, k7, k8, k9, k10, k11, k12] = inner;
+        let k13 = system.derivatives(t + dt, y8);
+        let s14 = start
+            .axpy(dt * A14_1, k1)
+            .axpy(dt * A14_7, k7)
+            .axpy(dt * A14_8, k8)
+            .axpy(dt * A14_9, k9)
+            .axpy(dt * A14_10, k10)
+            .axpy(dt * A14_11, k11)
+            .axpy(dt * A14_12, k12)
+            .axpy(dt * A14_13, &k13);
+        let k14 = system.derivatives(t + C14 * dt, &s14);
+        let s15 = start
+            .axpy(dt * A15_1, k1)
+            .axpy(dt * A15_6, k6)
+            .axpy(dt * A15_7, k7)
+            .axpy(dt * A15_8, k8)
+            .axpy(dt * A15_11, k11)
+            .axpy(dt * A15_12, k12)
+            .axpy(dt * A15_13, &k13)
+            .axpy(dt * A15_14, &k14);
+        let k15 = system.derivatives(t + C15 * dt, &s15);
+        let s16 = start
+            .axpy(dt * A16_1, k1)
+            .axpy(dt * A16_6, k6)
+            .axpy(dt * A16_7, k7)
+            .axpy(dt * A16_8, k8)
+            .axpy(dt * A16_9, k9)
+            .axpy(dt * A16_13, &k13)
+            .axpy(dt * A16_14, &k14)
+            .axpy(dt * A16_15, &k15);
+        let k16 = system.derivatives(t + C16 * dt, &s16);
+
+        let delta = y8.axpy(-1.0, start);
+        let high = D.map(|row| {
+            let stages = [k6, k7, k8, k9, k10, k11, k12, &k13, &k14, &k15, &k16];
+            stages
+                .into_iter()
+                .zip(&row[1..])
+                .fold(k1.scale(dt * row[0]), |sum, (k, d)| sum.axpy(dt * d, k))
+        });
+        let [t4, t5, t6, t7] = high;
+        let terms = [
+            delta.clone(),
+            k1.scale(dt).axpy(-1.0, &delta),
+            delta.scale(2.0).axpy(-dt, &k13).axpy(-dt, k1),
+            t4,
+            t5,
+            t6,
+            t7,
+        ];
+        Self { start, terms, k13 }
+    }
+
+    /// The state at fraction `x` of the step.
+    fn at(&self, x: f64) -> Y {
+        // `y = start + x (t1 + (1 - x) (t2 + x (t3 + (1 - x) (...))))`, summed
+        // with the product of the factors in front of each term.
+        let mut y = self.start.clone();
+        let mut weight = 1.0;
+        for (i, term) in self.terms.iter().enumerate() {
+            weight *= if i % 2 == 0 { x } else { 1.0 - x };
+            y = y.axpy(weight, term);
+        }
+        y
+    }
 }
 
 /// [`dop853_candidate`] plus the FSAL stage `k13 = f(t + dt, y8)`, evaluated
@@ -185,7 +275,7 @@ fn dop853_step_with_fsal<S: DynamicalSystem>(
     dt: f64,
     k1: &S::State,
 ) -> (S::State, S::State, S::State) {
-    let (y8, err5, _err3) = dop853_candidate(system, t, state, dt, k1);
+    let (y8, err5, _err3, _) = dop853_candidate(system, t, state, dt, k1);
     let k13 = system.derivatives(t + dt, &y8);
     (y8, err5, k13)
 }
@@ -199,7 +289,7 @@ impl Integrator for Dop853 {
         dt: f64,
     ) -> S::State {
         let k1 = system.derivatives(t, state);
-        let (y8, _, _) = dop853_candidate(system, t, state, dt, &k1);
+        let (y8, _, _, _) = dop853_candidate(system, t, state, dt, &k1);
         y8
     }
 }
@@ -235,6 +325,8 @@ pub struct AdaptiveStepper853<'a, S: DynamicalSystem> {
     /// calls would answer differently. Set through
     /// [`from_checked_state`](Self::from_checked_state).
     start_is_checked: bool,
+    /// See [`sample_every`](Self::sample_every).
+    sample_interval: Option<f64>,
 }
 
 impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
@@ -246,6 +338,38 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
     pub fn from_checked_state(mut self) -> Self {
         self.start_is_checked = true;
         self
+    }
+
+    /// Also offer the states inside each step to the callback and the
+    /// predicate, at every multiple of `interval` of the simulation time.
+    ///
+    /// The two are otherwise called at the ends of the accepted steps only, so
+    /// what begins and ends inside one step is passed over, and how wide a step
+    /// is follows from the tolerance. With this, a condition that holds for
+    /// longer than `interval` is always seen. The states come from the solver's
+    /// interpolant (7th order; three more derivative evaluations for a step that
+    /// holds a sample), and are projected like the end of a step. They come in
+    /// time order with the ends of the steps, and each gets the callback first
+    /// and then the predicate.
+    ///
+    /// The steps taken stay the same. Where the predicate breaks on a state
+    /// inside a step, the stepper stops there: that state and its time are what
+    /// [`state`](Self::state) and [`t`](Self::t) then return.
+    ///
+    /// The multiples are counted from `t = 0`, so cutting a span into several
+    /// targets does not move them. [`advance_to`](Self::advance_to) and
+    /// [`advance_to_roots`](Self::advance_to_roots) return
+    /// [`IntegrationError::InvalidStepSize`] for an `interval` that is not
+    /// positive and finite.
+    pub fn sample_every(mut self, interval: f64) -> Self {
+        self.sample_interval = Some(interval);
+        self
+    }
+
+    /// The sample times inside `(self.t, t_end)`, or `None` where there are none.
+    fn sample_times(&self, t_end: f64) -> Option<SampleTimes> {
+        let times = SampleTimes::new(self.sample_interval?, self.t, t_end);
+        (!times.is_empty()).then_some(times)
     }
 
     /// Advance adaptively to `t_target`.
@@ -275,6 +399,9 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
     {
         self.tol.validate()?;
         validate_step_size(self.dt)?;
+        if let Some(interval) = self.sample_interval {
+            validate_step_size(interval)?;
+        }
         // Without this, a NaN or backward `t_target` makes `while self.t <
         // t_target` false on the first test and the stepper reports Reached
         // while sitting at its old time.
@@ -305,7 +432,8 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y8, err5, err3) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
+            let (y8, err5, err3, inner) =
+                dop853_candidate(self.system, self.t, &self.state, h, &k1);
 
             // NaN/Inf check
             if !y8.is_finite() {
@@ -334,13 +462,31 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 let mut y = y8;
                 // FSAL stage 13 is `f(t_next, y)`, which is exactly what the
                 // next step's first stage evaluates: the cache stays empty and
-                // the next step does it, at the projected state. Whether the
-                // projection changed anything is therefore irrelevant here.
-                let _ = y.project(t_next);
+                // the next step does it, at the projected state. Only sampling
+                // evaluates it here, and then the cache keeps it.
+                let raw_end = self.sample_interval.is_some().then(|| y.clone());
+                let projection = y.project(t_next);
                 // A projection can also produce non-finite values (a division
                 // by a zero norm, say); the raw check above cannot see that.
                 if !y.is_finite() {
                     return Err(IntegrationError::NonFiniteState { t: t_next });
+                }
+                if let (Some(times), Some(raw_end)) = (self.sample_times(t_next), &raw_end) {
+                    let (t0, start) = (self.t, &self.state);
+                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, raw_end);
+                    if let Some((t, state, reason)) = offer_samples(
+                        times,
+                        |t: f64| dense.at((t - t0) / h),
+                        &mut callback,
+                        &event_check,
+                    )? {
+                        self.state = state;
+                        self.t = t;
+                        return Ok(AdvanceOutcome::Event { reason });
+                    }
+                    if !projection.changed() {
+                        self.k1 = Some(dense.k13);
+                    }
                 }
                 self.state = y;
                 self.t = t_next;
@@ -426,6 +572,9 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
     {
         self.tol.validate()?;
         validate_step_size(self.dt)?;
+        if let Some(interval) = self.sample_interval {
+            validate_step_size(interval)?;
+        }
         validate_time_span(self.t, t_target)?;
         // The same question `advance_to` asks before it steps, for the same
         // reason: a level-triggered event can already hold on the state the
@@ -450,7 +599,8 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y8, err5, err3) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
+            let (y8, err5, err3, inner) =
+                dop853_candidate(self.system, self.t, &self.state, h, &k1);
 
             if !y8.is_finite() {
                 return Err(IntegrationError::NonFiniteState { t: self.t + h });
@@ -474,7 +624,7 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                     // so it reuses that step's first stage rather than
                     // re-evaluating the derivative there.
                     let raw_step = |width: f64| {
-                        let (y, err5, err3) = dop853_candidate(system, t0, start, width, &k1);
+                        let (y, err5, err3, _) = dop853_candidate(system, t0, start, width, &k1);
                         if !y.is_finite() {
                             return Err(IntegrationError::NonFiniteState { t: t0 + width });
                         }
@@ -494,6 +644,7 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                     roots.scan_step(t0, h, &y8, raw_step)?
                 };
 
+                let raw_end = self.sample_interval.is_some().then(|| y8.clone());
                 let (mut y, t_committed, outcome) = match located {
                     StepRoots::None => (y8, t_next, None),
                     StepRoots::Found {
@@ -511,10 +662,10 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                         }),
                     ),
                 };
-                // The cache stays empty either way: stage 13 is `f(t_next, y8)`,
-                // which the next step evaluates for itself at the projected
-                // state.
-                let _ = y.project(t_committed);
+                // The cache stays empty unless sampling evaluates stage 13,
+                // `f(t_next, y8)`: the next step evaluates it for itself at the
+                // projected state.
+                let projection = y.project(t_committed);
                 if !y.is_finite() {
                     roots.discard_hits();
                     return Err(IntegrationError::NonFiniteState { t: t_committed });
@@ -524,6 +675,27 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 // walk that fails must leave the caller on the last state it
                 // accepted.
                 roots.check(t_committed, &y)?;
+                if let (Some(times), Some(raw_end)) = (self.sample_times(t_committed), &raw_end) {
+                    let (t0, start) = (self.t, &self.state);
+                    // The whole step's interpolant, also where a root cut the
+                    // step short: it was accepted, and the root lies inside it.
+                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, raw_end);
+                    if let Some((t, state, reason)) = offer_samples(
+                        times,
+                        |t: f64| dense.at((t - t0) / h),
+                        &mut callback,
+                        &event_check,
+                    )? {
+                        // The walk stops before the root, which is not reached.
+                        roots.discard_hits();
+                        self.state = state;
+                        self.t = t;
+                        return Ok(RootOutcome::Event { reason });
+                    }
+                    if outcome.is_none() && !projection.changed() {
+                        self.k1 = Some(dense.k13);
+                    }
+                }
                 self.state = y;
                 self.t = t_committed;
                 roots.apply(self.t, &self.state);
@@ -614,6 +786,7 @@ impl Dop853 {
             tol,
             dt_min,
             start_is_checked: false,
+            sample_interval: None,
         }
     }
 
@@ -1187,7 +1360,7 @@ mod tests {
         ];
         for (h, expected) in reference {
             let k1 = DrivenKepler.derivatives(t0, &y0);
-            let (y8, err5, err3) = dop853_candidate(&DrivenKepler, t0, &y0, h, &k1);
+            let (y8, err5, err3, _) = dop853_candidate(&DrivenKepler, t0, &y0, h, &k1);
             let norm = y0.error_norm_composite(&y8, &err5, &err3, &tol);
             // Narrower steps lose digits to cancellation in `err5`: at h = 0.2
             // the two implementations agree to 5e-8.

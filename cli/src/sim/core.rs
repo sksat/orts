@@ -321,6 +321,14 @@ pub fn spacecraft_dynamics_for(
     .map_err(|e| format!("solar force models: {e}"))
 }
 
+/// How far apart [s] the states are that an adaptive integrator is asked about
+/// for surface impact, atmospheric entry and ground-station contacts.
+///
+/// Its steps can be minutes wide, so their ends alone would pass over a contact
+/// or an entry that lasts for less. 10 s is the `dt` the CLI defaults to: a
+/// satellite in low orbit moves about 75 km.
+pub const EVENT_SAMPLE_INTERVAL_S: f64 = 10.0;
+
 /// Terminate a satellite on surface impact or atmospheric entry.
 ///
 /// Generic over the state so the orbit-only, spacecraft and controlled paths

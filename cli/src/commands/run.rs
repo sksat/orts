@@ -509,9 +509,11 @@ fn feed_visibility<F: RunFrame>(
 
 /// Print all detected contact windows to stderr, chronologically by AOS.
 ///
-/// AOS/LOS are linear interpolations between visibility samples (accepted
-/// integrator steps on the uncontrolled path, control ticks on the
-/// controlled path); passes shorter than one sample gap can still be missed.
+/// AOS/LOS are linear interpolations between visibility samples. On the
+/// uncontrolled path those are the accepted integrator steps and, inside the
+/// adaptive ones, every [`EVENT_SAMPLE_INTERVAL_S`](crate::sim::core::EVENT_SAMPLE_INTERVAL_S);
+/// on the controlled path, the control ticks. Passes shorter than one sample gap
+/// can still be missed.
 fn report_contact_windows<F: RunFrame>(params: &SimParams, monitors: Vec<VisibilityMonitor<F>>) {
     let Some(epoch) = params.epoch else { return };
     let mut rows: Vec<(&str, StationContact)> = monitors
@@ -572,6 +574,7 @@ fn run_simulation_in_frame<F: RunFrame>(params: &SimParams) -> Result<Recording,
 
     let mut group = IndependentGroup::new(params.integrator_config())
         .with_root_search(params.root_search)
+        .with_sample_interval(crate::sim::core::EVENT_SAMPLE_INTERVAL_S)
         .with_event_checker(crate::sim::core::body_event_checker::<OrbitalState<F>>(
             params,
         ));
@@ -622,6 +625,7 @@ pub fn run_spacecraft_simulation(params: &SimParams) -> Result<Recording, CmdErr
 
     let mut group = IndependentGroup::new(params.integrator_config())
         .with_root_search(params.root_search)
+        .with_sample_interval(crate::sim::core::EVENT_SAMPLE_INTERVAL_S)
         .with_event_checker(crate::sim::core::body_event_checker::<
             orts::effector::AugmentedState<SpacecraftState>,
         >(params));
@@ -714,8 +718,9 @@ where
     // Track entity paths per satellite for recording
     let sat_paths: Vec<EntityPath> = params.satellites.iter().map(|s| s.entity_path()).collect();
 
-    // Ground-station visibility monitors, fed from accepted integrator
-    // steps via the propagation observer (independent of output_interval).
+    // Ground-station visibility monitors, fed through the propagation observer
+    // from the accepted steps and the samples inside them (independent of
+    // output_interval).
     let mut visibility = build_visibility_monitors::<F>(params);
     let mut vis_last_t: Vec<f64> = vec![f64::NEG_INFINITY; params.satellites.len()];
     let sat_index: std::collections::HashMap<&str, usize> = params
