@@ -1814,6 +1814,16 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - 読み込みを終えたファイルは、末尾で一時停止して replay する。再生バーは Replay の
   表示で Live の button は出ず、再生が末尾に届くとそこで一時停止し、チャートは DuckDB
   から描く。([#608](https://github.com/sksat/orts/pull/608))
+- 軌道ビューと姿勢ビューをウィンドウ全面に表示し、パネルをその上に重ねるようにした。フレーム、
+  表示設定、実行条件は左のボタンから、チャートは右の `Charts` から開く。以前はチャートを畳むと
+  scene の大きさが変わったが、いまはどのパネルを開閉しても変わらない。幅 900 px 以下の
+  ウィンドウでは 1 つずつ開き、チャートは閉じた状態で始まる。スマートフォンの幅 (390 px) では、
+  以前はチャートが場所を取り、scene の幅が 29 px しかなかった。
+  ([#661](https://github.com/sksat/orts/pull/661))
+- ボタンの名前に操作の対象を入れた。`Pause simulation` と `Stop simulation` はサーバーの
+  simulation を、`Pause playback` は viewer の再生を止める。以前は一時停止のボタンがどちらも
+  `Pause` だった。`Load File` は `Open file` になり、simulation の設定画面は `Cancel` か Escape で
+  閉じられる。([#661](https://github.com/sksat/orts/pull/661))
 - **破壊的変更:** `SatelliteState` が、衛星が姿勢について述べる 3 つの事実のどれかを言えるように
   した。従来の `attitude` には「姿勢を名乗ったが回転として使えない」を表す方法が無かったため、
   その事実を持つ呼び出し側は、viewer が有効でないと判定する値 (NaN や全 0) を渡すしかなく、
