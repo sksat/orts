@@ -11,6 +11,7 @@
  */
 
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { MIN_OPEN_MS } from "../src/hooks/wsConnection.js";
 
 /** Simulation info that `resolveCentralBody` refuses: `mu` must be positive. */
 const REFUSED_INFO = JSON.stringify({
@@ -47,6 +48,8 @@ test("a refused server info is not redialled by auto-connect", async ({ page }) 
   // real server's arrives after the open has rendered. Sent together, the open
   // and the refusal can land in one render and hide the close from auto-connect.
   await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
+  // Past this, a plain close is redialled, so only the refusal can stop it.
+  await page.waitForTimeout(MIN_OPEN_MS);
   const refused = page.waitForEvent("console", {
     predicate: (msg) => msg.type() === "error" && msg.text().includes("simulation info"),
   });

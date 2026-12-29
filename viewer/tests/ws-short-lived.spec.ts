@@ -6,7 +6,8 @@
  * seen the connection open.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { MIN_OPEN_MS } from "../src/hooks/wsConnection.js";
 
 const RETRY_WINDOW_MS = 2_000;
 
@@ -26,15 +27,18 @@ test("a server that closes the socket right after it opens is dialled once", asy
 });
 
 test("a connection lost after it stayed open is dialled again", async ({ page }) => {
-  let dials = 0;
+  const sockets: WebSocketRoute[] = [];
   await page.routeWebSocket(/\/ws$/, (ws) => {
-    dials++;
+    sockets.push(ws);
     ws.send(JSON.stringify({ type: "status", state: "idle" }));
-    if (dials === 1) setTimeout(() => ws.close(), 1_500);
   });
 
   await page.goto("/");
-  await expect.poll(() => dials, { timeout: 10_000 }).toBe(2);
+  // Counted from when the viewer shows the socket open, not from the dial.
+  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
+  await page.waitForTimeout(MIN_OPEN_MS);
+  await sockets[0].close();
+  await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
   await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
 });
 
