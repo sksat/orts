@@ -1270,8 +1270,8 @@ section is subdivided by package.
   under RK4 when `output_interval` equals `dt`. ([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
-- **`orts run` and `orts serve` see a short atmospheric entry, impact or
-  ground-station contact at any `output_interval`.** With `dp45` or `dop853`,
+- **`orts run` and `orts serve` see a short atmospheric entry or impact, and
+  `orts run` a short ground-station contact, at any `output_interval`.** With `dp45` or `dop853`,
   they looked at the ends of the integrator's steps only. With an
   `output_interval` longer than a step, a satellite could enter the atmosphere
   and leave it inside one step and fly on, be stopped at 83 km instead of just

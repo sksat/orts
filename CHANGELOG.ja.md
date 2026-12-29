@@ -910,8 +910,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `dt` と同じなら、モデル評価の作業が 4 分の 1 ほど増える。([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
-- **`orts run` と `orts serve` が、短い大気圏突入・衝突・地上局の contact を `output_interval` に
-  関係なく検出するようになった。** `dp45` と `dop853` では、積分の step の終わりだけを見ていた。
+- **`orts run` と `orts serve` が短い大気圏突入と衝突を、`orts run` が地上局の短い contact を、
+  `output_interval` に関係なく検出するようになった。** `dp45` と `dop853` では、積分の step の終わりだけを見ていた。
   `output_interval` が step より長いと、1 step のうちに大気圏に入って出た衛星がそのまま飛び続けたり、
   100 km のすぐ下ではなく 83 km で止まったり、contact が報告されなかったりした。今は step の途中も
   シミュレーション時間で 10 s ごとに見る。このため、これまで見落としていた突入で、実行が以前より早く
