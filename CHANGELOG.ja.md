@@ -1928,6 +1928,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   された reject promise を破棄して次回呼び出しでリトライする。([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
 
 #### Changed
+- 複数衛星のチャートの worker は、前回から何かが変わったときだけ DuckDB に query して
+  チャートのデータを送る。これまでは、viewer が一時停止していても 2 秒ごとに繰り返して
+  いた。worker が同じデータを送り直さなくなるので、`MultiChartDataWorkerClient.onData()` は、
+  データが既にあれば登録した時点でそれを渡す。([#665](https://github.com/sksat/orts/pull/665))
 - `insertPoints` が atomic になった。1,000 行ごとの batch の途中で失敗した場合、
   成功済みの batch も残らない。自前でトランザクションを開くため、同一 connection
   で並行呼び出しすると後続がエラーになる (DuckDB にネストしたトランザクションが
