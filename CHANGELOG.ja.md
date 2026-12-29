@@ -13,7 +13,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 #### Added
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
-  始まって終わる event も検出できる。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
 - `EntityPath::celestial_body("moon")` を追加した。天体を記録する path
   `/world/celestial_body/moon` を作る。viewer と `orts replay` は、この path に記録した entity を
   天体として扱う。`/world/moon` に記録していたプログラムは、この path に変えると viewer で月として
@@ -916,7 +916,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   100 km のすぐ下ではなく 83 km で止まったり、contact が報告されなかったりした。今は step の途中も
   シミュレーション時間で 10 s ごとに見る。このため、これまで見落としていた突入で、実行が以前より早く
   終わることがある。10 s より短いものは今も見落としうる。`rk4` は `dt` ごとに見る。controller を持つ衛星の
-  contact は、従来どおり controller の tick で判定する。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  contact は、従来どおり controller の tick で判定する。([#677](https://github.com/sksat/orts/pull/677))
 - `orts replay` で月を含む記録を開くと、月が衛星の一覧とチャートに衛星として並んでいた。衛星の一覧には
   `/world/sat/` の下の entity だけが並ぶ
 - `orts serve` の viewer で、地球の昼側・月・太陽が再び高解像度で表示される。NASA が画像を移転したため、
@@ -1475,7 +1475,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `AdaptiveStepper::sample_every` と `AdaptiveStepper853::sample_every` を指定すると、step の途中の
   状態も、間隔の整数倍の時刻ごとに callback と event の判定に渡る。状態は solver の補間多項式
   (DP45 は 4 次、DOP853 は 7 次) から求める。step の取り方は変わらない。微分の追加の評価は、
-  DP45 では不要で、DOP853 では途中を見る step ごとに 3 回増える。([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  DP45 では不要で、DOP853 では途中を見る step ごとに 3 回増える。([#677](https://github.com/sksat/orts/pull/677))
 - `RootEvent::leaves_zero_towards` が、step の開始値が 0 のときに「値がどちら向きに 0 を離れるか」を
   event に尋ねるようになった。そういう step の両端は、0 からまっすぐ落ちる場合と同じ組になるので、
   何かが向きを変えたかを言えない: $g(t) = t(0.5-t)$ を $[0,1]$ で見ると 0 から正に出て $0.5$ で正から

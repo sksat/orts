@@ -17,7 +17,7 @@ section is subdivided by package.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
-  one step is then seen. ([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  one step is then seen. ([#677](https://github.com/sksat/orts/pull/677))
 - `EntityPath::celestial_body("moon")` builds `/world/celestial_body/moon`, the
   path a celestial body is recorded at. The viewer and `orts replay` treat what
   is recorded there as a body. A program that records the Moon at `/world/moon`
@@ -1279,7 +1279,7 @@ section is subdivided by package.
   simulation time inside the steps too. A run can therefore end earlier than
   before, at the entry it used to miss. What lasts less than 10 s can still be
   missed, `rk4` looks once per `dt`, and a satellite with a controller has its
-  contacts read at the controller's ticks, as before. ([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  contacts read at the controller's ticks, as before. ([#677](https://github.com/sksat/orts/pull/677))
 - `orts replay` of a recording that holds the Moon listed and charted the Moon as
   a satellite. The satellites are now the entities under `/world/sat/`.
 - The viewer of `orts serve` shows the day side of the Earth, the Moon and the
@@ -1947,7 +1947,7 @@ section is subdivided by package.
   the callback and the event check the states inside each step, at every multiple
   of an interval, from the solver's interpolant (4th order for DP45, 7th for
   DOP853). The steps stay the same. DP45 needs no extra derivative evaluation;
-  DOP853 needs three more for a step that holds a sample. ([#PRNUM](https://github.com/sksat/orts/pull/PRNUM))
+  DOP853 needs three more for a step that holds a sample. ([#677](https://github.com/sksat/orts/pull/677))
 - `RootEvent::leaves_zero_towards` asks an event which way its value is about
   to leave zero, where the step's own start value is zero. Such a step's two
   ends are the same pair a value falling straight from zero gives, so they
