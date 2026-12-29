@@ -927,6 +927,13 @@ export function App() {
   useEffect(() => {
     fileNoticeRef.current?.scrollIntoView({ block: "nearest" });
   }, [fileSource.orbitInfo]);
+  // After the effect above: when a load brings both and only one fits, the warning
+  // is the one to show.
+  const fileSizeWarningRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new warning
+  useEffect(() => {
+    fileSizeWarningRef.current?.scrollIntoView({ block: "nearest" });
+  }, [fileSource.sizeWarning]);
 
   if (!wasmReady) return null;
 
@@ -966,7 +973,12 @@ export function App() {
   );
 
   const fileSizeWarning = fileSource.sizeWarning && (
-    <div className={panelStyles.notice} role="status" data-testid="file-size-warning">
+    <div
+      ref={fileSizeWarningRef}
+      className={panelStyles.notice}
+      role="status"
+      data-testid="file-size-warning"
+    >
       {fileSource.sizeWarning}
     </div>
   );

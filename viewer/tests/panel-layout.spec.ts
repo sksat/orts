@@ -301,6 +301,17 @@ test("a file that fails to load scrolls its message into view", async ({ page })
   await expect(notice).toBeInViewport({ ratio: 1 });
 });
 
+test("a large file's warning is in sight once it loads, in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 180 });
+  await page.goto("/?noAutoConnect=1");
+  // A dev build takes the threshold from here, so 50 points stand in for a million.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__debug_large_file_points = 50;
+  });
+  await loadOrbit(page);
+  await expect(page.locator('[data-testid="file-size-warning"]')).toBeInViewport({ ratio: 1 });
+});
+
 test("a long file message leaves the panel buttons usable in a short window", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 300 });
   await page.goto("/?noAutoConnect=1");
