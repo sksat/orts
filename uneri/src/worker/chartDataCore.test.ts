@@ -639,6 +639,47 @@ describe("ChartDataCore rebuild", () => {
     expect(chartRowCounts(posted)).toHaveLength(sent);
   });
 
+  it("answers an empty rebuild even if it has sent no rows before", async () => {
+    const { core, posted } = setup();
+    await init(core);
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([0]);
+  });
+
+  it("leaves the answer to the dataset that superseded an empty rebuild", async () => {
+    const { core, conn, posted } = setup();
+    await init(core);
+    conn.stallOn((sql) => sql === "COMMIT");
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await flush();
+    expect(conn.stalledCount).toBe(1);
+
+    core.handle({ type: "rebuild", rows: rows(0, 1), latestT: 1 });
+    conn.stallOn(null);
+    conn.releaseStalled();
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([2]);
+  });
+
+  it("answers an empty rebuild whose columns change while it runs", async () => {
+    const { core, conn, posted } = setup();
+    await init(core);
+    conn.stallOn((sql) => sql === "COMMIT");
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await flush();
+    expect(conn.stalledCount).toBe(1);
+
+    core.handle({ type: "update-schema", schema: { ...EARTH_SCHEMA, tableName: "renamed" } });
+    conn.stallOn(null);
+    conn.releaseStalled();
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([0]);
+  });
+
   it("broadcasts an empty dataset after an empty rebuild", async () => {
     const { core, conn, posted } = setup();
     await init(core);
@@ -675,5 +716,32 @@ describe("ChartDataCore ingest", () => {
     conn.failOn(null);
     await core.tickOnce();
     expect(conn.tValuesOf("orbit")).toEqual([0, 1]);
+  });
+});
+
+describe("ChartDataCore compaction", () => {
+  /** The compaction check opens with a COUNT(*) on every 5th cold query. */
+  function compactionChecks(conn: FakeDuckDBConn): number {
+    return conn.queries.filter((q) => q.startsWith("SELECT COUNT(*)")).length;
+  }
+
+  async function ingestAndTick(core: ChartDataCore): Promise<void> {
+    core.handle({ type: "ingest", rows: rows(0, 1), latestT: 1 });
+    for (let i = 0; i < 10; i++) await core.tickOnce();
+  }
+
+  it("checks a stream's table for compaction", async () => {
+    const { core, conn } = setup();
+    await init(core, EARTH_SCHEMA, 1); // cold refresh on every tick
+    await ingestAndTick(core);
+    expect(compactionChecks(conn)).toBeGreaterThan(0);
+  });
+
+  it("never compacts once compaction is turned off", async () => {
+    const { core, conn } = setup();
+    await init(core, EARTH_SCHEMA, 1);
+    core.handle({ type: "set-compaction", enabled: false });
+    await ingestAndTick(core);
+    expect(compactionChecks(conn)).toBe(0);
   });
 });

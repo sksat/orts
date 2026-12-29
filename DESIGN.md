@@ -549,6 +549,7 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 
 - **DuckDB-WASM はローカルキャッシュ**: サーバーへのクエリを減らすための履歴ストア。リアルタイム表示のクリティカルパスには置かない
 - **live 表示は JS バッファが正**: 3D (TrailBuffer) はストリーミングデータを直接表示し、DuckDB を経由しない。チャートは単一衛星の live 表示なら ChartBuffer を直接読み、複数衛星では live 中も DuckDB から読む
+- **ファイル source は全体を持つ**: ファイルは有限で、読み込みを終えれば中身が決まる。そこでファイルを読み込むときは、TrailBuffer を切り詰めず、DuckDB も compaction しない。再生の範囲・3D の位置・点数・チャートは、どれもファイル全体を対象にする。TrailBuffer の上限 (75,000 点を超えると 50,000 点に切り詰める)、ChartBuffer の上限 (50,000 点) と DuckDB の compaction は、終わりの無いストリーム (WebSocket) で、メモリと描画の量を抑えるためにある
 - **derived 値の計算元**: WebSocket source では、altitude, energy 等のチャート用 derived 値をサーバーが計算して state メッセージに載せる。`.rrd` の file source は、位置と速度から Kepler 要素と derived 値を arika-wasm で求める (CLI が CSV に書くのと同じ `KeplerianElements::from_state_vector`)。CSV の file source は、Kepler 要素はファイルの列から読み、derived 値だけを同じ関数で求める。どの source も与えなかった値は 0 ではなく NaN にし、チャートでは線を途切れさせる。DuckDB から読むチャートは、altitude, energy 等を SQL の derived 列で求める
 
 ### チャートデータソースの切り替えポリシー
@@ -559,15 +560,21 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 | live (複数衛星) | DuckDB |
 | zoom (ChartBuffer の範囲外) | DuckDB (downsampled query)。query が失敗したらサーバーの query_range。複数衛星では結果が空のときも query_range |
 | paused / seek | DuckDB。単一衛星で zoom していなければ現在時刻までで切る |
-| ファイル source | 読み込み後は live と同じ (ChartBuffer に流し込む) |
+| ファイル source | 読み込みの途中は live と同じ。読み込み後は DuckDB |
 
 ChartBuffer を読むのは live 中だけで、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ常に DuckDB を読む (`viewer/src/hooks/useSimulationData.ts`)。
+
+ファイルは、読み込みを終えると末尾で一時停止し、そこから live-follow には戻らない。変わらない記録を live と表示しないためで、再生が末尾に届いたときも一時停止する。このため読み込みを終えたファイルのチャートは、いつも DuckDB から描く。読み込みの途中は live-follow で、届いた chunk を ChartBuffer と TrailBuffer で描く。
+
+### ファイル source のメモリ
+
+読み込んだ点は、TrailBuffer の JS の object と DuckDB の行と GPU の頂点 buffer になり、どれも点数に比例する。Chromium で衛星 1 機の CSV を読み込むと、page の JS heap は 30 万点で 237 MB、100 万点で 582 MB 増えた (1 点あたり約 0.5 KB。DuckDB の Worker の memory は含まない)。ファイルの全体を持つので、メモリには上限を置かない。その代わり、点数が多いファイルでは、メモリを多く使うことを画面に出す (閾値と測定は `viewer/src/sources/fileSize.ts`)。`orts run` の既定 (出力の間隔 10 s で 1 周) では 1 衛星あたり数百点で、閾値に届くのは、細かい間隔か長い期間で回した出力である。
 
 ### 一貫性の定義
 
 JS バッファと DuckDB の完全一致は求めない。
 「live source が正、DuckDB は eventually consistent cache」と定義する。
-DuckDB は compaction で古いデータが間引かれうる。
+ストリームのとき、DuckDB は compaction で古いデータが間引かれうる (ファイル source では compaction しない)。
 チャートは 1 回の描画で ChartBuffer と DuckDB のどちらか一方だけを読み、両者をつなぎ合わせない。
 
 ### 再接続時の履歴転送

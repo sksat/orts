@@ -47,6 +47,11 @@ export interface UseMultiSatelliteStoreWorkerOptions<T extends TimePoint> {
    * source (see `DuckDBInitOptions`).
    */
   duckDB: DuckDBInitOptions;
+  /**
+   * Whether the Worker compacts the satellites' tables (default true): off for
+   * a loaded file, which keeps every row. May change while mounted.
+   */
+  compaction?: boolean;
 }
 
 export interface UseMultiSatelliteStoreWorkerReturn {
@@ -129,6 +134,7 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
     enabled = true,
     clientRef: externalClientRef,
     duckDB,
+    compaction = true,
   } = options;
   const duckDBRef = useRef(duckDB);
   duckDBRef.current = duckDB;
@@ -150,9 +156,13 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
   timeRangeRef.current = timeRange;
   const maxPointsRef = useRef(maxPoints);
   maxPointsRef.current = maxPoints;
-  // `enabled` is depended on directly by the effect below (it is a
-  // lifecycle gate, not a drain-time read), so no ref snapshot is
-  // needed.
+  const compactionRef = useRef(compaction);
+  compactionRef.current = compaction;
+  // `enabled` gates the Worker's lifecycle through the effect below. The drain
+  // reads it too: a render that disables the hook may already have given it the
+  // next source's buffers, and the timer runs until the effect is cleaned up.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const prevTimeRange = useRef(timeRange);
   const prevMaxPoints = useRef(maxPoints);
@@ -169,6 +179,10 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
   // every `noAutoConnect` entry flow.
   useEffect(() => {
     if (!enabled) return;
+
+    // What the previous Worker answered describes the source it served.
+    setData(null);
+    setIsLoading(true);
 
     // Dynamic import to avoid bundling the Worker when not used
     let cancelled = false;
@@ -210,15 +224,23 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
       sentSchemaRef.current = baseSchemaRef.current;
 
       client.configure(timeRangeRef.current, maxPointsRef.current);
+      // What a new Worker starts with; the first drain sends a change.
+      let sentCompaction = true;
 
       const drain = () => {
-        if (cancelled) return;
+        if (cancelled || !enabledRef.current) return;
 
         sentSchemaRef.current = forwardBaseSchema(
           client,
           baseSchemaRef.current,
           sentSchemaRef.current,
         );
+
+        // Before the rows, so the rows of a file are never compacted.
+        if (compactionRef.current !== sentCompaction) {
+          client.setCompaction(compactionRef.current);
+          sentCompaction = compactionRef.current;
+        }
 
         // Drain each satellite's IngestBuffer
         for (const [satId, buf] of buffersRef.current.entries()) {

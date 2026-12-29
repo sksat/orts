@@ -84,6 +84,7 @@ export class ChartDataCore {
   private coldQueryCount = 0;
   private hasData = false;
   private compactCooldown = 0;
+  private compactionEnabled = true;
   /**
    * Rows of the last broadcast, so an emptied dataset is broadcast exactly
    * once. Starts at 0: before anything has been sent there is nothing to
@@ -179,6 +180,10 @@ export class ChartDataCore {
         }
         break;
       }
+
+      case "set-compaction":
+        this.compactionEnabled = msg.enabled;
+        break;
 
       case "dispose": {
         // Stop the tick loop synchronously; the connection is closed once the
@@ -470,8 +475,11 @@ export class ChartDataCore {
     this.hotBuffer = null;
 
     // A rebuild is a full replacement, so an empty one must empty the chart.
-    // The tick loop stops querying once hasData is false, so send it here.
-    if (!this.hasData) this.sendEmptyChartData();
+    // The tick loop stops querying once hasData is false, so send it here. Even
+    // if nothing was sent before: the main thread is waiting to hear that the
+    // dataset is loaded. A newer dataset waiting behind this one sends its own
+    // answer.
+    if (!this.hasData && this.queuedRebuild == null) this.postEmptyChartData();
   }
 
   private async tick(): Promise<void> {
@@ -582,7 +590,7 @@ export class ChartDataCore {
         this.coldQueryCount++;
         if (this.compactCooldown > 0) {
           this.compactCooldown--;
-        } else if (this.coldQueryCount % COMPACT_EVERY_N === 0) {
+        } else if (this.compactionEnabled && this.coldQueryCount % COMPACT_EVERY_N === 0) {
           const compacted = await compactTable(this.conn, tableSchema, COMPACT_DEFAULTS);
           if (compacted) this.coldRefreshNeeded = true;
         }
@@ -756,6 +764,10 @@ export class ChartDataCore {
   /** Broadcast an empty dataset once, so the chart clears instead of freezing. */
   private sendEmptyChartData(): void {
     if (this.lastSentRowCount === 0) return;
+    this.postEmptyChartData();
+  }
+
+  private postEmptyChartData(): void {
     const empty: ChartDataMap = { t: new Float64Array(0) };
     for (const d of this.schema?.derived ?? []) {
       empty[d.name] = new Float64Array(0);

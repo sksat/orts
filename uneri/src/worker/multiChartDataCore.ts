@@ -81,6 +81,7 @@ export class MultiChartDataCore {
   private tickInterval = 500;
   private queryEveryN = 4;
   private compactEveryN = 20;
+  private compactionEnabled = true;
 
   // Per-satellite state
   private readonly createdTables = new Set<string>();
@@ -160,6 +161,10 @@ export class MultiChartDataCore {
         this.maxPoints = msg.maxPoints;
         break;
       }
+
+      case "multi-set-compaction":
+        this.compactionEnabled = msg.enabled;
+        break;
 
       case "multi-update-configs": {
         this.satelliteConfigs = msg.satelliteConfigs;
@@ -486,7 +491,9 @@ export class MultiChartDataCore {
     // Counted in cycles rather than queries, so that a table left above the
     // limit by the last rows of a stream is still compacted.
     this.queryCycleCount++;
-    if (this.queryCycleCount % this.compactEveryN === 0) await this.compactTables();
+    if (this.compactionEnabled && this.queryCycleCount % this.compactEveryN === 0) {
+      await this.compactTables();
+    }
   }
 
   /**
