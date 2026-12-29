@@ -87,3 +87,7 @@ required-features = ["plugin-wasm"]
 [[bench]]
 name = "panel_shadow"
 harness = false
+
+[[bench]]
+name = "numerical_hotpaths"
+harness = false
