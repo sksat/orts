@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { DirectionVectorKind, DirectionVectorOptions } from "../directionVectors.js";
 import type { SatelliteInfo } from "../hooks/useWebSocket.js";
 import type { OverlayPanelId } from "../panelState.js";
@@ -24,8 +23,6 @@ export interface OrbitOverlayProps {
   onTogglePanel: (id: OverlayPanelId) => void;
   /** The run's conditions, once a source has said what they are. */
   runPanel: OverlayPanel | null;
-  /** Shown below the panels. */
-  children?: ReactNode;
   /** Global default marker shape (null = automatic). */
   defaultMarkerShape: MarkerShape | null;
   onDefaultMarkerShapeChange: (shape: MarkerShape | null) => void;
@@ -89,7 +86,6 @@ export function OrbitOverlay({
   openPanel,
   onTogglePanel,
   runPanel,
-  children,
   defaultMarkerShape,
   onDefaultMarkerShapeChange,
   markerShapeOverrides,
@@ -195,8 +191,6 @@ export function OrbitOverlay({
         },
         ...(runPanel ? [runPanel] : []),
       ]}
-    >
-      {children}
-    </OverlayPanels>
+    />
   );
 }

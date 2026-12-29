@@ -940,13 +940,10 @@ export function App() {
     ),
   };
 
-  // In sight whichever panel is open: a file that fails to load says so here.
+  // Outside the panels' scrolling column: a file that fails to load says so here,
+  // in sight and clear of the controls whichever panel is open.
   const fileNotice = fileSource.orbitInfo && (
-    <div
-      className={`${panelStyles.notice} ${panelStyles.fileNotice}`}
-      role="status"
-      data-testid="orbit-info-file"
-    >
+    <div className={panelStyles.notice} role="status" data-testid="orbit-info-file">
       {fileSource.orbitInfo}
     </div>
   );
@@ -1104,10 +1101,7 @@ export function App() {
               centreIsPlaceable={
                 centredSatellite != null && centrePositionIsUsable(centredSatellite.position)
               }
-            >
-              {fileNotice}
-              {fileSizeWarning}
-            </OrbitOverlay>
+            />
           ) : (
             <AttitudeOverlay
               satellites={attitudeSubjects}
@@ -1136,11 +1130,10 @@ export function App() {
               openPanel={panels.overlay}
               onTogglePanel={handleTogglePanel}
               runPanel={runPanel}
-            >
-              {fileNotice}
-              {fileSizeWarning}
-            </AttitudeOverlay>
+            />
           )}
+          {fileNotice}
+          {fileSizeWarning}
         </div>
         <div className={hudStyles.right}>
           {showGraph && (

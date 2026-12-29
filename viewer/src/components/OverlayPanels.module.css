@@ -1,10 +1,15 @@
+/* What does not fit scrolls as one column instead of running over what is below.
+   The padding leaves room for the focus outline of a button at the edge. */
 .column {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--orts-space-md);
+  align-self: stretch;
   min-height: 0;
-  max-height: 100%;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
 }
 
 .buttons {
@@ -69,7 +74,6 @@
   pointer-events: auto;
 }
 
-/* Stays in sight whichever panel is open: the panel gives up the height. */
 .notice {
   flex: none;
   box-sizing: border-box;
@@ -82,12 +86,6 @@
   border-radius: var(--orts-control-radius);
   color: var(--orts-text-secondary);
   pointer-events: auto;
-}
-
-/* The file's result: it stays at the edge of the column when the column scrolls. */
-.fileNotice {
-  position: sticky;
-  bottom: 0;
 }
 
 .panel[hidden] {

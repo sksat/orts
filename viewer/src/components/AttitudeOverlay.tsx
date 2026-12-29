@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { AttitudeFrame } from "../lib/types.js";
 import type { OverlayPanelId } from "../panelState.js";
@@ -41,8 +40,6 @@ export interface AttitudeOverlayProps {
   onTogglePanel: (id: OverlayPanelId) => void;
   /** The run's conditions, once a source has said what they are. */
   runPanel: OverlayPanel | null;
-  /** Shown below the panels. */
-  children?: ReactNode;
   directionVectors: DirectionVectorOptions;
   onDirectionVectorsChange: (value: DirectionVectorOptions) => void;
   /**
@@ -81,7 +78,6 @@ export function AttitudeOverlay({
   openPanel,
   onTogglePanel,
   runPanel,
-  children,
   directionVectors,
   onDirectionVectorsChange,
   hasBody,
@@ -176,7 +172,6 @@ export function AttitudeOverlay({
         ...(runPanel ? [runPanel] : []),
       ]}
     >
-      {children}
       {hasBody && <SceneLegend showBodyAxes={bodyAxesDrawn} />}
       <div className={styles.notice} data-testid="attitude-info">
         Attitude view — no central body or trails

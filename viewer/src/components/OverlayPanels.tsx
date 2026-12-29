@@ -20,7 +20,7 @@ interface OverlayPanelsProps {
   panels: readonly OverlayPanel[];
   open: OverlayPanelId | null;
   onToggle: (id: OverlayPanelId) => void;
-  /** Shown below the panels whichever of them is open. */
+  /** Shown below the panels, and scrolled with them, whichever is open. */
   children?: ReactNode;
 }
 

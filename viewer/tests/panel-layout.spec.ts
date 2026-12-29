@@ -259,6 +259,12 @@ test("a file that fails to load says so under a panel taller than the window", a
   await expect(notice).toBeInViewport({ ratio: 1 });
   const shown = await notice.evaluate((el) => [el.clientHeight, el.scrollHeight]);
   expect(shown[0], "the whole message is in sight").toBe(shown[1]);
+
+  // The panel's own controls are clear of the message: a click fails when
+  // something covers its target.
+  await openPanel(page, "frame");
+  await page.locator('[data-testid="attitude-spacecraft-select"]').click({ trial: true });
+  await page.locator('[data-testid="attitude-orientation-inertial"]').click();
 });
 
 test("a narrow window shows the charts or a panel, one at a time", async ({ page }) => {
