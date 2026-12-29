@@ -120,7 +120,7 @@ export function AttitudeOverlay({
       : "This spacecraft has no attitude";
 
   const subject = satellites.find((sat) => sat.id === selectedSatelliteId);
-  const orientationText = orientationOptions.find((o) => o.value === orientation)?.label;
+  const orientationText = orientationOptions.find((o) => o.value === orientation)?.label ?? "";
 
   return (
     <OverlayPanels
@@ -130,7 +130,10 @@ export function AttitudeOverlay({
         {
           id: "frame",
           name: "Frame",
-          summary: subject ? `${subject.name ?? subject.id}, ${orientationText}` : orientationText,
+          summary: {
+            centre: subject && (subject.name ?? subject.id),
+            axes: orientationText,
+          },
           content: (
             <div className={selectorStyles.frameSelector}>
               <div className={selectorStyles.row}>

@@ -22,7 +22,17 @@
   background: var(--orts-bg-panel);
 }
 
-.openerText {
+.summary {
+  display: flex;
+  min-width: 0;
+}
+
+.axes {
+  flex: none;
+  white-space: pre;
+}
+
+.centre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -49,7 +59,8 @@
   flex-direction: column;
   gap: 10px;
   width: 100%;
-  min-height: 0;
+  /* One row of controls, when what is below it needs the rest. */
+  min-height: 56px;
   padding: var(--orts-space-lg);
   overflow-y: auto;
   overflow-wrap: anywhere;

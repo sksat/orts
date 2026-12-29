@@ -11,18 +11,23 @@ import { NARROW_MAX_WIDTH } from "../src/panelState.js";
 import { openPanel } from "./panels.js";
 
 /** One circular orbit, under a file name close to the longest a file system takes. */
-async function loadOrbit(page: Page): Promise<void> {
+async function loadOrbit(page: Page, entity?: string): Promise<void> {
   const r = 6778;
   const rows = Array.from({ length: 50 }, (_, i) => {
     const a = (7.669 / r) * i * 10;
     const [c, s] = [Math.cos(a), Math.sin(a)];
-    return `${i * 10},${r * c},${r * s},0,${-7.669 * s},${7.669 * c},0,${r},0,0.9,0,0,${a}`;
+    return `${entity ? `${entity},` : ""}${i * 10},${r * c},${r * s},0,${-7.669 * s},${7.669 * c},0,${r},0,0.9,0,0,${a}`;
   });
   const header = [
     "# mu = 398600.4418 km^3/s^2",
     "# epoch_jd = 2451545.0",
     "# central_body = earth",
     "# central_body_radius = 6378.137 km",
+    ...(entity
+      ? [
+          "# entity,t[s],x[km],y[km],z[km],vx[km/s],vy[km/s],vz[km/s],a[km],e[-],i[rad],raan[rad],omega[rad],nu[rad]",
+        ]
+      : []),
   ];
   await page.locator('input[type="file"]').setInputFiles({
     name: `${"a-long-recording-name-".repeat(11)}.csv`,
@@ -203,6 +208,39 @@ test("a window too short for every bar scrolls to a panel's controls, the charts
   await page.locator('[data-testid="charts-toggle"]').click();
   await expect(page.locator("#panel-frame")).not.toBeVisible();
   await page.getByRole("button", { name: "5 min", exact: true }).click();
+});
+
+test("the frame button shows the axes however long the centre's name is", async ({ page }) => {
+  const entity = `/world/sat/${"long-name-".repeat(8)}`;
+  await page.goto("/?noAutoConnect=1");
+  await loadOrbit(page, entity);
+  await openPanel(page, "frame");
+  await page
+    .locator('[data-testid="frame-selector-select"]')
+    .selectOption({ value: `satellite:${entity}` });
+
+  const axes = page.locator('[data-testid="panel-frame-axes"]');
+  await expect(axes).toHaveText(", LVLH");
+  const button = await page.locator('[data-testid="panel-frame-btn"]').boundingBox();
+  const text = await axes.boundingBox();
+  if (!button || !text) throw new Error("the button is not laid out");
+  expect(text.x + text.width).toBeLessThanOrEqual(button.x + button.width);
+});
+
+test("the attitude view's controls stay in reach in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 320 });
+  await page.goto("/?noAutoConnect=1");
+  await loadOrbit(page);
+  await page.locator('[data-testid="view-attitude"]').click();
+  await openPanel(page, "frame");
+  const panel = await page.locator("#panel-frame").boundingBox();
+  expect(panel?.height).toBeGreaterThanOrEqual(56);
+
+  // The notes below the panel scroll in the column, clear of the playback.
+  const info = page.locator('[data-testid="attitude-info"]');
+  await info.scrollIntoViewIfNeeded();
+  await expect(info).toBeInViewport();
+  await page.locator('[data-testid="play-pause-btn"]').click();
 });
 
 test("a file that fails to load says so under a panel taller than the window", async ({ page }) => {

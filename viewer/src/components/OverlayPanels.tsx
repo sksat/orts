@@ -7,8 +7,12 @@ export interface OverlayPanel {
   id: OverlayPanelId;
   /** What the panel is, for its accessible name. */
   name: string;
-  /** The button's text, when it says more than the name: the frame it shows. */
-  summary?: string;
+  /**
+   * The button's text, when it says more than the name: what the scene is
+   * centred on and the axes it is drawn in. A long centre is cut short, and the
+   * axes stay readable.
+   */
+  summary?: { centre?: string; axes: string };
   content: ReactNode;
 }
 
@@ -61,10 +65,22 @@ export function OverlayPanels({ panels, open, onToggle, children }: OverlayPanel
             data-testid={`panel-${id}-btn`}
             aria-expanded={open === id}
             aria-controls={`panel-${id}`}
-            aria-label={summary == null ? undefined : `${name}: ${summary}`}
+            aria-label={
+              summary && `${name}: ${summary.centre ? `${summary.centre}, ` : ""}${summary.axes}`
+            }
             onClick={() => onToggle(id)}
           >
-            <span className={styles.openerText}>{summary ?? name}</span>
+            {summary ? (
+              <span className={styles.summary}>
+                {summary.centre && <span className={styles.centre}>{summary.centre}</span>}
+                <span className={styles.axes} data-testid={`panel-${id}-axes`}>
+                  {summary.centre && ", "}
+                  {summary.axes}
+                </span>
+              </span>
+            ) : (
+              name
+            )}
             <span className={styles.caret} aria-hidden="true" />
           </button>
         ))}

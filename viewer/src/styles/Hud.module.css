@@ -31,10 +31,15 @@
   max-width: 1120px;
 }
 
+/* What does not fit scrolls as one column instead of running over the bars. The
+   padding leaves room for the focus outline of a button at the edge. */
 .left {
   grid-row: 2;
   grid-column: 1;
   min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
 }
 
 .right {
@@ -69,13 +74,8 @@
     max-height: 55%;
   }
 
-  /* What does not fit scrolls here instead of running over the bars. The padding
-     leaves room for the focus outline of a button at the edge. */
   .left {
     min-height: 88px;
-    margin: -4px;
-    padding: 4px;
-    overflow-y: auto;
   }
 
   .right {

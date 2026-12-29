@@ -143,7 +143,10 @@ export function OrbitOverlay({
         {
           id: "frame",
           name: "Frame",
-          summary: `${centreName}, ${orientationLabel(drawnOrientation ?? referenceFrame.orientation, centralBody)}`,
+          summary: {
+            centre: centreName,
+            axes: orientationLabel(drawnOrientation ?? referenceFrame.orientation, centralBody),
+          },
           content: (
             <FrameSelector
               referenceFrame={referenceFrame}
