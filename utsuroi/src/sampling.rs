@@ -84,6 +84,11 @@ where
 {
     for t in times {
         let mut y = state_at(t);
+        // Before the projection as well as after it, as for the end of a step: a
+        // clamp turns an infinite component into its bound.
+        if !y.is_finite() {
+            return Err(IntegrationError::NonFiniteState { t });
+        }
         // The sample feeds no later step, so no cached derivative depends on it.
         let _ = y.project(t);
         if !y.is_finite() {
@@ -156,6 +161,45 @@ mod tests {
     fn sample_times_end_where_the_clock_cannot_resolve_the_interval() {
         assert_eq!(times(1e-300, 1e10, 2e10), []);
         assert_eq!(times(1e-3, 1e17, 2e17), []);
+    }
+
+    /// A value whose projection clamps it to at most 1.
+    #[derive(Clone, Debug)]
+    struct Clamped(State<1, 2>);
+
+    impl OdeState for Clamped {
+        fn zero_like(&self) -> Self {
+            Clamped(self.0.zero_like())
+        }
+        fn axpy(&self, scale: f64, other: &Self) -> Self {
+            Clamped(self.0.axpy(scale, &other.0))
+        }
+        fn scale(&self, factor: f64) -> Self {
+            Clamped(self.0.scale(factor))
+        }
+        fn is_finite(&self) -> bool {
+            self.0.is_finite()
+        }
+        fn error_norm(&self, y_next: &Self, error: &Self, tol: &Tolerances) -> f64 {
+            self.0.error_norm(&y_next.0, &error.0, tol)
+        }
+        fn project(&mut self, _t: f64) -> Projection {
+            self.0 = State::new(vector![self.0.y()[0].min(1.0)], *self.0.dy());
+            Projection::Changed
+        }
+    }
+
+    #[test]
+    fn a_projection_does_not_hide_a_state_that_is_not_finite() {
+        let offered = Cell::new(0);
+        let result = offer_samples(
+            SampleTimes::new(1.0, 0.0, 3.0),
+            |_| Clamped(State::new(vector![f64::INFINITY], vector![0.0])),
+            &mut |_, _| offered.set(offered.get() + 1),
+            &|_, _| ControlFlow::<()>::Continue(()),
+        );
+        assert!(matches!(result, Err(IntegrationError::NonFiniteState { t }) if t == 1.0));
+        assert_eq!(offered.get(), 0);
     }
 
     /// Kepler motion (`mu = 1`) with a time-dependent drive on each axis.
