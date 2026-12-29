@@ -156,34 +156,96 @@ fn ap_3hour_factor(input: &Nrlmsise00Input, p: &[f64]) -> Option<f64> {
 
 // 150-term geographic/temporal variation
 
+/// Precomputed trigonometric and solar-activity values shared across all
+/// `geographic_variation` / `geographic_variation_lower` calls within a single
+/// NRLMSISE-00 evaluation.
+struct GeoPrecomp {
+    doy: f64,
+    df: f64,
+    dfa: f64,
+    ctloc: f64,
+    stloc: f64,
+    c2tloc: f64,
+    s2tloc: f64,
+    c3tloc: f64,
+    s3tloc: f64,
+    clon: f64,
+    slon: f64,
+    lon_rad: f64,
+}
+
+impl GeoPrecomp {
+    fn new(input: &Nrlmsise00Input) -> Self {
+        let doy = input.day_of_year as f64;
+        let df = input.f107_daily - input.f107_avg;
+        let dfa = input.f107_avg - 150.0;
+
+        // Local solar time harmonics via angle-addition (1 sin_cos instead of 6 trig calls)
+        let (stloc, ctloc) = (HOURS_TO_RAD * input.local_solar_time_hours).sin_cos();
+        let c2tloc = ctloc * ctloc - stloc * stloc;
+        let s2tloc = 2.0 * stloc * ctloc;
+        let c3tloc = c2tloc * ctloc - s2tloc * stloc;
+        let s3tloc = s2tloc * ctloc + c2tloc * stloc;
+
+        let lon_rad = input.longitude_deg * DEG_TO_RAD;
+        let (slon, clon) = lon_rad.sin_cos();
+
+        Self {
+            doy,
+            df,
+            dfa,
+            ctloc,
+            stloc,
+            c2tloc,
+            s2tloc,
+            c3tloc,
+            s3tloc,
+            clon,
+            slon,
+            lon_rad,
+        }
+    }
+}
+
 /// Evaluate the 150-term geographic/temporal variation function.
 ///
 /// Returns the fractional perturbation for a 150-coefficient array `p`.
 /// `sw` are the variation switches (all 1.0 for standard model).
+#[cfg(test)]
 fn geographic_variation(
     p: &[f64],
     input: &Nrlmsise00Input,
     sw: &[f64; 24],
     plg: &[[f64; 9]; 9],
 ) -> f64 {
+    let pre = GeoPrecomp::new(input);
+    geographic_variation_cached(p, input, sw, plg, &pre)
+}
+
+fn geographic_variation_cached(
+    p: &[f64],
+    input: &Nrlmsise00Input,
+    sw: &[f64; 24],
+    plg: &[[f64; 9]; 9],
+    pre: &GeoPrecomp,
+) -> f64 {
     let mut t = [0.0f64; 14];
 
-    let doy = input.day_of_year as f64;
-    let df = input.f107_daily - input.f107_avg;
-    let dfa = input.f107_avg - 150.0;
+    let doy = pre.doy;
+    let df = pre.df;
+    let dfa = pre.dfa;
 
     // F10.7 modulation of asymmetric annual and diurnal
     let f1 = 1.0 + (p[47] * dfa + p[19] * df + p[20] * df * df) * sw[1].abs();
     let f2 = 1.0 + (p[49] * dfa + p[19] * df + p[20] * df * df) * sw[1].abs();
 
-    // Local solar time harmonics
     let tloc = input.local_solar_time_hours;
-    let ctloc = (HOURS_TO_RAD * tloc).cos();
-    let stloc = (HOURS_TO_RAD * tloc).sin();
-    let c2tloc = (2.0 * HOURS_TO_RAD * tloc).cos();
-    let s2tloc = (2.0 * HOURS_TO_RAD * tloc).sin();
-    let c3tloc = (3.0 * HOURS_TO_RAD * tloc).cos();
-    let s3tloc = (3.0 * HOURS_TO_RAD * tloc).sin();
+    let ctloc = pre.ctloc;
+    let stloc = pre.stloc;
+    let c2tloc = pre.c2tloc;
+    let s2tloc = pre.s2tloc;
+    let c3tloc = pre.c3tloc;
+    let s3tloc = pre.s3tloc;
 
     // t[0]: F10.7 effect
     t[0] = p[19] * df * (1.0 + p[59] * dfa) + p[20] * df * df + p[21] * dfa + p[29] * dfa * dfa;
@@ -201,14 +263,14 @@ fn geographic_variation(
     // t[3]: Symmetric semiannual
     t[3] = (p[15] + p[16] * plg[0][2]) * (2.0 * DAY_ANGLE_RATE * (doy - p[17])).cos();
 
+    // Pre-compute annual cosine for asymmetric annual and diurnal/semidiurnal modulation
+    let cd14 = (DAY_ANGLE_RATE * (doy - p[13])).cos();
+
     // t[4]: Asymmetric annual
-    t[4] = f1 * (p[9] * plg[0][1] + p[10] * plg[0][3]) * (DAY_ANGLE_RATE * (doy - p[13])).cos();
+    t[4] = f1 * (p[9] * plg[0][1] + p[10] * plg[0][3]) * cd14;
 
     // t[5]: Asymmetric semiannual
     t[5] = p[37] * plg[0][1] * (2.0 * DAY_ANGLE_RATE * (doy - p[38])).cos();
-
-    // Pre-compute annual cosine for diurnal/semidiurnal modulation
-    let cd14 = (DAY_ANGLE_RATE * (doy - p[13])).cos();
 
     // t[6]: Diurnal (with annual modulation)
     let t71 = p[11] * plg[1][2] * cd14 * sw[5].abs();
@@ -230,6 +292,14 @@ fn geographic_variation(
     } else {
         None
     };
+    let apdf_daily = if sw[9] != -1.0 {
+        let apd = input.ap_daily - 4.0;
+        let p44 = p[43].abs().max(1.0e-5);
+        let p45 = p[44];
+        apd + (p45 - 1.0) * (apd + ((-p44 * apd).exp() - 1.0) / p44)
+    } else {
+        0.0
+    };
     if sw[9] == -1.0 {
         // 3-hour Ap mode
         if let Some(apt0) = apt0 {
@@ -246,11 +316,7 @@ fn geographic_variation(
         }
     } else {
         // Daily Ap mode with saturation
-        let apd = input.ap_daily - 4.0;
-        let p44 = p[43].abs().max(1.0e-5);
-        let p45 = p[44];
-        let apdf = apd + (p45 - 1.0) * (apd + ((-p44 * apd).exp() - 1.0) / p44);
-        t[8] = apdf
+        t[8] = apdf_daily
             * (p[32]
                 + p[45] * plg[0][2]
                 + p[34] * plg[0][4]
@@ -264,7 +330,6 @@ fn geographic_variation(
 
     // t[10]: Longitudinal
     if sw[11].abs() > 0.0 && input.longitude_deg > -1000.0 {
-        let lon_rad = input.longitude_deg * DEG_TO_RAD;
         t[10] = (1.0 + p[80] * dfa * sw[1].abs())
             * ((p[64] * plg[1][2]
                 + p[65] * plg[1][4]
@@ -275,7 +340,7 @@ fn geographic_variation(
                 + sw[5].abs()
                     * (p[109] * plg[1][1] + p[110] * plg[1][3] + p[111] * plg[1][5])
                     * cd14)
-                * lon_rad.cos()
+                * pre.clon
                 + (p[90] * plg[1][2]
                     + p[91] * plg[1][4]
                     + p[92] * plg[1][6]
@@ -285,7 +350,7 @@ fn geographic_variation(
                     + sw[5].abs()
                         * (p[112] * plg[1][1] + p[113] * plg[1][3] + p[114] * plg[1][5])
                         * cd14)
-                    * lon_rad.sin());
+                    * pre.slon);
     }
 
     // t[11]: UT and mixed UT/longitude
@@ -298,10 +363,9 @@ fn geographic_variation(
             * (p[68] * plg[0][1] + p[69] * plg[0][3] + p[70] * plg[0][5])
             * (sr * (input.ut_seconds - p[71])).cos();
         // Mixed UT/longitude coupling
-        let lon_rad = input.longitude_deg * DEG_TO_RAD;
         t[11] += sw[11].abs()
             * (p[76] * plg[2][3] + p[77] * plg[2][5] + p[78] * plg[2][7])
-            * (sr * (input.ut_seconds - p[79]) + 2.0 * lon_rad).cos()
+            * (sr * (input.ut_seconds - p[79]) + 2.0 * pre.lon_rad).cos()
             * (1.0 + p[137] * dfa * sw[1].abs());
     }
 
@@ -325,12 +389,7 @@ fn geographic_variation(
         }
     } else if sw[13].abs() > 0.0 {
         let sr = 7.2722e-5;
-        let apdf_local = {
-            let apd = input.ap_daily - 4.0;
-            let p44 = p[43].abs().max(1.0e-5);
-            let p45 = p[44];
-            apd + (p45 - 1.0) * (apd + ((-p44 * apd).exp() - 1.0) / p44)
-        };
+        let apdf_local = apdf_daily;
         // Longitude/Ap coupling
         t[12] = apdf_local * sw[11].abs() * (1.0 + p[120] * plg[0][1])
             * ((p[60] * plg[1][2] + p[61] * plg[1][4] + p[62] * plg[1][6])
@@ -363,6 +422,7 @@ fn geographic_variation(
 
 // Simplified variation for lower atmosphere (100-term arrays)
 
+#[cfg(test)]
 fn geographic_variation_lower(
     p: &[f64],
     input: &Nrlmsise00Input,
@@ -371,9 +431,22 @@ fn geographic_variation_lower(
     apdf: f64,
     apt0: f64,
 ) -> f64 {
+    let pre = GeoPrecomp::new(input);
+    geographic_variation_lower_cached(p, input, sw, plg, apdf, apt0, &pre)
+}
+
+fn geographic_variation_lower_cached(
+    p: &[f64],
+    input: &Nrlmsise00Input,
+    sw: &[f64; 24],
+    plg: &[[f64; 9]; 9],
+    apdf: f64,
+    apt0: f64,
+    pre: &GeoPrecomp,
+) -> f64 {
     let mut t = [0.0f64; 14];
-    let doy = input.day_of_year as f64;
-    let dfa = input.f107_avg - 150.0;
+    let doy = pre.doy;
+    let dfa = pre.dfa;
 
     // Pre-compute seasonal cosines
     let cd32 = (DAY_ANGLE_RATE * (doy - p[31])).cos();
@@ -381,13 +454,12 @@ fn geographic_variation_lower(
     let cd14 = (DAY_ANGLE_RATE * (doy - p[13])).cos();
     let cd39 = (2.0 * DAY_ANGLE_RATE * (doy - p[38])).cos();
 
-    let tloc = input.local_solar_time_hours;
-    let ctloc = (HOURS_TO_RAD * tloc).cos();
-    let stloc = (HOURS_TO_RAD * tloc).sin();
-    let c2tloc = (2.0 * HOURS_TO_RAD * tloc).cos();
-    let s2tloc = (2.0 * HOURS_TO_RAD * tloc).sin();
-    let s3tloc = (3.0 * HOURS_TO_RAD * tloc).sin();
-    let c3tloc = (3.0 * HOURS_TO_RAD * tloc).cos();
+    let ctloc = pre.ctloc;
+    let stloc = pre.stloc;
+    let c2tloc = pre.c2tloc;
+    let s2tloc = pre.s2tloc;
+    let s3tloc = pre.s3tloc;
+    let c3tloc = pre.c3tloc;
 
     // t[0]: F10.7
     t[0] = p[21] * dfa;
@@ -439,7 +511,6 @@ fn geographic_variation_lower(
 
     // t[10]: Longitudinal (with seasonal modulation)
     if sw[10].abs() > 0.0 && sw[11].abs() > 0.0 && input.longitude_deg > -1000.0 {
-        let lon_rad = input.longitude_deg * DEG_TO_RAD;
         t[10] = (1.0
             + plg[0][1]
                 * (p[80] * sw[5].abs() * (DAY_ANGLE_RATE * (doy - p[81])).cos()
@@ -452,14 +523,14 @@ fn geographic_variation_lower(
                 + p[74] * plg[1][1]
                 + p[75] * plg[1][3]
                 + p[76] * plg[1][5])
-                * lon_rad.cos()
+                * pre.clon
                 + (p[90] * plg[1][2]
                     + p[91] * plg[1][4]
                     + p[92] * plg[1][6]
                     + p[77] * plg[1][1]
                     + p[78] * plg[1][3]
                     + p[79] * plg[1][5])
-                    * lon_rad.sin());
+                    * pre.slon);
     }
 
     // t[13]: Terdiurnal
@@ -911,6 +982,7 @@ pub fn compute(input: &Nrlmsise00Input, ap_mode: ApMode) -> ([f64; 9], f64, f64)
 
     let sw = switches(ap_mode);
     let plg = compute_legendre((input.latitude_deg * DEG_TO_RAD).sin());
+    let pre = GeoPrecomp::new(input);
     let (gsurf, re) = surface_gravity_and_radius(input.latitude_deg);
     let apdf = ap_daily_factor(input.ap_daily);
     // The last `geographic_variation` call inside `gts7` is the one for
@@ -932,13 +1004,14 @@ pub fn compute(input: &Nrlmsise00Input, ap_mode: ApMode) -> ([f64; 9], f64, f64)
         tn2[k + 1] = MID_ATMO_COEFFICIENTS[k][0] * MID_ATMO_AVERAGES[k]
             / (1.0
                 - gate
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &MID_ATMO_COEFFICIENTS[k],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ));
     }
     tgn2[1] = MID_ATMO_AVERAGES[8]
@@ -946,13 +1019,14 @@ pub fn compute(input: &Nrlmsise00Input, ap_mode: ApMode) -> ([f64; 9], f64, f64)
         * (1.0
             + sw[19]
                 * sw[21]
-                * geographic_variation_lower(
+                * geographic_variation_lower_cached(
                     &MID_ATMO_COEFFICIENTS[9],
                     input,
                     &sw,
                     &plg,
                     apdf,
                     apt0,
+                    &pre,
                 ))
         * tn2[3]
         * tn2[3]
@@ -975,26 +1049,28 @@ pub fn compute(input: &Nrlmsise00Input, ap_mode: ApMode) -> ([f64; 9], f64, f64)
             tn3[k + 1] = MID_ATMO_COEFFICIENTS[k + 3][0] * MID_ATMO_AVERAGES[k + 3]
                 / (1.0
                     - sw[21]
-                        * geographic_variation_lower(
+                        * geographic_variation_lower_cached(
                             &MID_ATMO_COEFFICIENTS[k + 3],
                             input,
                             &sw,
                             &plg,
                             apdf,
                             apt0,
+                            &pre,
                         ));
         }
         tgn3[1] = MID_ATMO_COEFFICIENTS[7][0]
             * MID_ATMO_AVERAGES[7]
             * (1.0
                 + sw[21]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &MID_ATMO_COEFFICIENTS[7],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ))
             * tn3[4]
             * tn3[4]
@@ -1058,6 +1134,7 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     let sin_lat = (input.latitude_deg * DEG_TO_RAD).sin();
     let plg = compute_legendre(sin_lat);
+    let pre = GeoPrecomp::new(input);
 
     let (gsurf, re) = surface_gravity_and_radius(input.latitude_deg);
 
@@ -1073,7 +1150,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
     let tinf = if alt > za {
         (TEMP_BOUNDARY[0]
             * TEMP_COEFFICIENTS[0]
-            * (1.0 + sw[16] * geographic_variation(&TEMP_COEFFICIENTS, input, &sw, &plg)))
+            * (1.0
+                + sw[16] * geographic_variation_cached(&TEMP_COEFFICIENTS, input, &sw, &plg, &pre)))
         .max(0.0)
     } else {
         TEMP_BOUNDARY[0] * TEMP_COEFFICIENTS[0]
@@ -1082,14 +1160,18 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
     // Temperature at lower boundary (120 km)
     let tlb = TEMP_BOUNDARY[1]
         * DENSITY_COEFFICIENTS[3][0]
-        * (1.0 + sw[17] * geographic_variation(&DENSITY_COEFFICIENTS[3], input, &sw, &plg));
+        * (1.0
+            + sw[17]
+                * geographic_variation_cached(&DENSITY_COEFFICIENTS[3], input, &sw, &plg, &pre));
 
     // Gradient parameter (g0) and normalized s
     // Gradient variations not important below bottom of spline (72.5 km)
     let g0 = if alt > SPLINE_ALTITUDES[4] {
         TEMP_BOUNDARY[3]
             * GRADIENT_COEFFICIENTS[0]
-            * (1.0 + sw[19] * geographic_variation(&GRADIENT_COEFFICIENTS, input, &sw, &plg))
+            * (1.0
+                + sw[19]
+                    * geographic_variation_cached(&GRADIENT_COEFFICIENTS, input, &sw, &plg, &pre))
     } else {
         TEMP_BOUNDARY[3] * GRADIENT_COEFFICIENTS[0]
     };
@@ -1119,60 +1201,65 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
         tn1[1] = TEMP_BOUNDARY[6] * TEMP_NODE_COEFFICIENTS[0][0]
             / (1.0
                 - sw[18]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &TEMP_NODE_COEFFICIENTS[0],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ));
         tn1[2] = TEMP_BOUNDARY[2] * TEMP_NODE_COEFFICIENTS[1][0]
             / (1.0
                 - sw[18]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &TEMP_NODE_COEFFICIENTS[1],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ));
         tn1[3] = TEMP_BOUNDARY[7] * TEMP_NODE_COEFFICIENTS[2][0]
             / (1.0
                 - sw[18]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &TEMP_NODE_COEFFICIENTS[2],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ));
         tn1[4] = TEMP_BOUNDARY[4] * TEMP_NODE_COEFFICIENTS[3][0]
             / (1.0
                 - sw[18]
                     * sw[20]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &TEMP_NODE_COEFFICIENTS[3],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ));
         tgn1[1] = TEMP_BOUNDARY[8]
             * MID_ATMO_COEFFICIENTS[8][0]
             * (1.0
                 + sw[18]
                     * sw[20]
-                    * geographic_variation_lower(
+                    * geographic_variation_lower_cached(
                         &MID_ATMO_COEFFICIENTS[8],
                         input,
                         &sw,
                         &plg,
                         apdf,
                         apt0,
+                        &pre,
                     ))
             * tn1[4]
             * tn1[4]
@@ -1208,11 +1295,12 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
         * (1.0
             + sw[5]
                 * CORRECTION_PARAMS[0][24]
-                * (input.latitude_deg * DEG_TO_RAD).sin()
-                * (DAY_ANGLE_RATE * (input.day_of_year as f64 - TEMP_COEFFICIENTS[13])).cos());
+                * sin_lat
+                * (DAY_ANGLE_RATE * (pre.doy - TEMP_COEFFICIENTS[13])).cos());
 
     // N2 reference density at ZLB
-    let g28 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[2], input, &sw, &plg);
+    let g28 =
+        sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[2], input, &sw, &plg, &pre);
     let db28 = DENSITY_BOUNDARY[2][0] * g28.exp() * DENSITY_COEFFICIENTS[2][0];
 
     // N2 mixing reference at turbopause height (shared by all species for rl)
@@ -1235,7 +1323,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // He
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[0], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[0], input, &sw, &plg, &pre);
         let db04 = DENSITY_BOUNDARY[0][0] * g1.exp() * DENSITY_COEFFICIENTS[0][0];
         #[cfg(test)]
         eprintln!("  He: g1={g1:.8} db04={db04:.6e}");
@@ -1275,7 +1364,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // O
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[1], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[1], input, &sw, &plg, &pre);
         let db16 = DENSITY_BOUNDARY[1][0] * g1.exp() * DENSITY_COEFFICIENTS[1][0];
         let (_, dd) = density_temperature_profile(
             alt, db16, tinf, tlb, 16.0, ALPHA[1], zlb, s, &zn1, &tn1, &tgn1, gsurf, re,
@@ -1345,7 +1435,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // O2
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[4], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[4], input, &sw, &plg, &pre);
         let db32 = DENSITY_BOUNDARY[3][0] * g1.exp() * DENSITY_COEFFICIENTS[4][0];
         let (_, dd) = density_temperature_profile(
             alt, db32, tinf, tlb, 32.0, ALPHA[3], zlb, s, &zn1, &tn1, &tgn1, gsurf, re,
@@ -1391,7 +1482,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // Ar
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[5], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[5], input, &sw, &plg, &pre);
         let db40 = DENSITY_BOUNDARY[4][0] * g1.exp() * DENSITY_COEFFICIENTS[5][0];
         let (_, dd) = density_temperature_profile(
             alt, db40, tinf, tlb, 40.0, ALPHA[4], zlb, s, &zn1, &tn1, &tgn1, gsurf, re,
@@ -1429,7 +1521,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // H
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[6], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[6], input, &sw, &plg, &pre);
         let db01 = DENSITY_BOUNDARY[5][0] * g1.exp() * DENSITY_COEFFICIENTS[6][0];
         let (_, dd) = density_temperature_profile(
             alt, db01, tinf, tlb, 1.0, ALPHA[6], zlb, s, &zn1, &tn1, &tgn1, gsurf, re,
@@ -1472,7 +1565,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // N
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[7], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[7], input, &sw, &plg, &pre);
         let db14 = DENSITY_BOUNDARY[6][0] * g1.exp() * DENSITY_COEFFICIENTS[7][0];
         let (_, dd) = density_temperature_profile(
             alt, db14, tinf, tlb, 14.0, ALPHA[7], zlb, s, &zn1, &tn1, &tgn1, gsurf, re,
@@ -1515,7 +1609,8 @@ fn gts7(input: &Nrlmsise00Input, alt: f64, ap_mode: ApMode) -> Gts7 {
 
     // Anomalous O
     {
-        let g1 = sw[20] * geographic_variation(&DENSITY_COEFFICIENTS[8], input, &sw, &plg);
+        let g1 =
+            sw[20] * geographic_variation_cached(&DENSITY_COEFFICIENTS[8], input, &sw, &plg, &pre);
         let db16h = DENSITY_BOUNDARY[7][0] * g1.exp() * DENSITY_COEFFICIENTS[8][0];
         let tho = DENSITY_BOUNDARY[7][9] * CORRECTION_PARAMS[0][6];
         let (_, dd) = density_temperature_profile(

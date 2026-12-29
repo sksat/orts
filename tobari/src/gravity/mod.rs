@@ -76,7 +76,7 @@ use core::fmt;
 
 use nalgebra::Vector3;
 
-use legendre::{HfRecursion, SCALE_UP, tri_index, tri_len};
+use legendre::{HfRecursion, SCALE_UP, col_offset, tri_index, tri_len};
 
 pub use icgem::{IcgemParseError, TideSystem};
 
@@ -373,17 +373,28 @@ impl SphericalHarmonicCoefficients {
     }
 }
 
+/// Maximum degree handled with stack-allocated scratch buffers (zero heap
+/// allocations per [`SphericalHarmonicField::evaluate`] call). Covers 70×70
+/// and 120×120 geopotentials; higher degrees fall back to a single scratch
+/// `Vec`.
+const STACK_SCRATCH_MAX_DEGREE: usize = 128;
+
 /// Evaluator of a `degree × order` window of a
 /// [`SphericalHarmonicCoefficients`] set in its body-fixed frame.
 ///
-/// Holds the coefficients by `Arc` and the Holmes–Featherstone recursion
-/// table for `degree`; see the [module docs](self) for the model and its
-/// conventions.
+/// Holds the coefficients by `Arc`, an order-major copy of the active
+/// `degree × order` window for contiguous inner-loop streaming, and the
+/// Holmes–Featherstone recursion table for `degree`; see the
+/// [module docs](self) for the model and its conventions.
 pub struct SphericalHarmonicField {
     coefficients: Arc<SphericalHarmonicCoefficients>,
     degree: usize,
     order: usize,
     recursion: HfRecursion,
+    /// `C̄nm` for `m ≤ order, m ≤ n ≤ degree` in order-major layout.
+    c_col: Vec<f64>,
+    /// `S̄nm`, same layout.
+    s_col: Vec<f64>,
 }
 
 impl fmt::Debug for SphericalHarmonicField {
@@ -421,11 +432,24 @@ impl SphericalHarmonicField {
         if order > degree {
             return Err(TruncationError::OrderExceedsDegree { degree, order });
         }
+        let col_len = col_offset(degree, order) + (degree - order + 1);
+        let mut c_col = vec![0.0; col_len];
+        let mut s_col = vec![0.0; col_len];
+        for m in 0..=order {
+            let base = col_offset(degree, m);
+            for n in m..=degree {
+                let ti = tri_index(n, m);
+                c_col[base + (n - m)] = coefficients.c[ti];
+                s_col[base + (n - m)] = coefficients.s[ti];
+            }
+        }
         Ok(Self {
             coefficients,
             degree,
             order,
             recursion: HfRecursion::new(degree),
+            c_col,
+            s_col,
         })
     }
 
@@ -491,6 +515,42 @@ impl SphericalHarmonicField {
 
     /// Potential and acceleration together (they share every intermediate).
     fn evaluate(&self, position: &Vector3<f64>) -> (f64, Vector3<f64>) {
+        let n_max = self.degree;
+        if n_max <= STACK_SCRATCH_MAX_DEGREE {
+            let mut q = [0.0; STACK_SCRATCH_MAX_DEGREE + 1];
+            let mut cos_m = [0.0; STACK_SCRATCH_MAX_DEGREE + 1];
+            let mut sin_m = [0.0; STACK_SCRATCH_MAX_DEGREE + 1];
+            let mut col = [0.0; STACK_SCRATCH_MAX_DEGREE + 1];
+            let mut col_next = [0.0; STACK_SCRATCH_MAX_DEGREE + 1];
+            self.evaluate_with_scratch(
+                position,
+                &mut q[..=n_max],
+                &mut cos_m[..=self.order],
+                &mut sin_m[..=self.order],
+                &mut col[..=n_max],
+                &mut col_next[..=n_max],
+            )
+        } else {
+            let stride = n_max + 1;
+            let m_stride = self.order + 1;
+            let mut buf = vec![0.0; 3 * stride + 2 * m_stride];
+            let (q, rest) = buf.split_at_mut(stride);
+            let (col, rest) = rest.split_at_mut(stride);
+            let (col_next, rest) = rest.split_at_mut(stride);
+            let (cos_m, sin_m) = rest.split_at_mut(m_stride);
+            self.evaluate_with_scratch(position, q, cos_m, sin_m, col, col_next)
+        }
+    }
+
+    fn evaluate_with_scratch<'a>(
+        &self,
+        position: &Vector3<f64>,
+        q: &mut [f64],
+        cos_m: &mut [f64],
+        sin_m: &mut [f64],
+        mut col: &'a mut [f64],
+        mut col_next: &'a mut [f64],
+    ) -> (f64, Vector3<f64>) {
         let (x, y, z) = (position.x, position.y, position.z);
         let rho2 = x * x + y * y;
         let r2 = rho2 + z * z;
@@ -508,17 +568,16 @@ impl SphericalHarmonicField {
 
         let n_max = self.degree;
         let m_max = self.order;
-        let (c, s) = (&self.coefficients.c, &self.coefficients.s);
 
         // (a/r)^n
         let a_over_r = self.coefficients.radius_km / r;
-        let mut q = vec![1.0; n_max + 1];
+        q[0] = 1.0;
         for n in 1..=n_max {
             q[n] = q[n - 1] * a_over_r;
         }
         // cos mλ, sin mλ by the angle-addition recurrence.
-        let mut cos_m = vec![1.0; m_max + 1];
-        let mut sin_m = vec![0.0; m_max + 1];
+        cos_m[0] = 1.0;
+        sin_m[0] = 0.0;
         for m in 1..=m_max {
             cos_m[m] = cos_m[m - 1] * cos_l - sin_m[m - 1] * sin_l;
             sin_m[m] = sin_m[m - 1] * cos_l + cos_m[m - 1] * sin_l;
@@ -526,10 +585,8 @@ impl SphericalHarmonicField {
 
         // Legendre columns for the current order m and for m + 1 (the latter
         // feeds the θ-derivative). Both scaled by 2⁻⁹³⁰.
-        let mut col = vec![0.0; n_max + 1];
-        let mut col_next = vec![0.0; n_max + 1];
         if m_max < n_max {
-            self.recursion.column(m_max + 1, t, &mut col_next);
+            self.recursion.column(m_max + 1, t, col_next);
         }
 
         // Horner accumulators over descending m (see module docs).
@@ -540,28 +597,60 @@ impl SphericalHarmonicField {
         let mut g_l = 0.0; // Σ_{m≥1} u^(m−1) m W_m   → (1/u) ∂U/∂λ
 
         for m in (0..=m_max).rev() {
-            self.recursion.column(m, t, &mut col);
+            self.recursion.column(m, t, col);
+
+            let base = col_offset(n_max, m);
+            let len = n_max - m + 1;
+            let c_slice = &self.c_col[base..base + len];
+            let s_slice = &self.s_col[base..base + len];
+            let e_slice = self.recursion.e_column(m);
+            let q_slice = &q[m..=n_max];
+            let col_slice = &col[m..=n_max];
+            let col_next_slice = &col_next[m..=n_max];
 
             let (mut a_c, mut a_s) = (0.0, 0.0); // Σ q P̃ C, Σ q P̃ S
             let (mut r_c, mut r_s) = (0.0, 0.0); // Σ n q P̃ C, …
             let (mut e_c, mut e_s) = (0.0, 0.0); // Σ q e P̃_{n,m+1} C, …
-            for n in m.max(2)..=n_max {
-                let i = tri_index(n, m);
-                let (cnm, snm) = (c[i], s[i]);
-                let qp = q[n] * col[n];
-                let nqp = n as f64 * qp;
-                // e_nn = 0 and col_next[n] is only defined for n > m.
-                let qe = if n > m {
-                    q[n] * self.recursion.e(n, m) * col_next[n]
-                } else {
-                    0.0
-                };
+
+            // Handle n == m (k == 0) separately when m >= 2 so the main loop
+            // has no `n > m` branch (e_mm = 0 and col_next[m] is unused).
+            let k_start = if m >= 2 {
+                let cnm = c_slice[0];
+                let snm = s_slice[0];
+                let qp = q_slice[0] * col_slice[0];
+                let nqp = m as f64 * qp;
+                a_c += qp * cnm;
+                a_s += qp * snm;
+                r_c += nqp * cnm;
+                r_s += nqp * snm;
+                1
+            } else {
+                2 - m
+            };
+
+            let loop_len = len - k_start;
+            let c_loop = &c_slice[k_start..len];
+            let s_loop = &s_slice[k_start..len];
+            let q_loop = &q_slice[k_start..len];
+            let p_loop = &col_slice[k_start..len];
+            let e_loop = &e_slice[k_start..len];
+            let pn_loop = &col_next_slice[k_start..len];
+
+            let mut nf = (m + k_start) as f64;
+            for k in 0..loop_len {
+                let cnm = c_loop[k];
+                let snm = s_loop[k];
+                let qn = q_loop[k];
+                let qp = qn * p_loop[k];
+                let nqp = nf * qp;
+                let qe = qn * e_loop[k] * pn_loop[k];
                 a_c += qp * cnm;
                 a_s += qp * snm;
                 r_c += nqp * cnm;
                 r_s += nqp * snm;
                 e_c += qe * cnm;
                 e_s += qe * snm;
+                nf += 1.0;
             }
 
             let (cm, sm) = (cos_m[m], sin_m[m]);

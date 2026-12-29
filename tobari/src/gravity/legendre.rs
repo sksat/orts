@@ -58,14 +58,24 @@ pub(crate) const fn tri_len(max_degree: usize) -> usize {
     (max_degree + 1) * (max_degree + 2) / 2
 }
 
-/// Precomputed recursion coefficients for degrees `0..=max_degree`.
+/// Start index of order `m` in an order-major (column-major) triangular table
+/// of degree `max_degree`, where each column `m` stores `n = m..=max_degree`
+/// contiguously.
+#[inline]
+pub(crate) const fn col_offset(max_degree: usize, m: usize) -> usize {
+    m * (2 * max_degree + 3 - m) / 2
+}
+
+/// Precomputed recursion coefficients for degrees `0..=max_degree`, stored in
+/// order-major (column-major) layout so each [`column`](Self::column) call
+/// streams contiguously through memory.
 ///
 /// Built once per field (the coefficients depend only on `(n, m)`), then
 /// [`column`](Self::column) evaluates one order at a time.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HfRecursion {
     max_degree: usize,
-    /// `a_nm` at [`tri_index`]`(n, m)`; unused entries (n ≤ m) are 0.
+    /// `a_nm` in order-major layout (`col_offset(max_degree, m) + (n - m)`).
     a: Vec<f64>,
     /// `b_nm`, same layout.
     b: Vec<f64>,
@@ -81,16 +91,19 @@ impl HfRecursion {
         let mut a = vec![0.0; len];
         let mut b = vec![0.0; len];
         let mut e = vec![0.0; len];
-        for n in 0..=max_degree {
-            for m in 0..=n {
-                let (nf, mf) = (n as f64, m as f64);
-                let j = if m == 0 { 2.0 } else { 1.0 };
-                e[tri_index(n, m)] = (((nf - mf) * (nf + mf + 1.0)) / j).sqrt();
+        for m in 0..=max_degree {
+            let base = col_offset(max_degree, m);
+            let mf = m as f64;
+            let j = if m == 0 { 2.0 } else { 1.0 };
+            for n in m..=max_degree {
+                let idx = base + (n - m);
+                let nf = n as f64;
+                e[idx] = (((nf - mf) * (nf + mf + 1.0)) / j).sqrt();
                 if n > m {
                     let denom = (nf - mf) * (nf + mf);
-                    a[tri_index(n, m)] = ((2.0 * nf + 1.0) * (2.0 * nf - 1.0) / denom).sqrt();
+                    a[idx] = ((2.0 * nf + 1.0) * (2.0 * nf - 1.0) / denom).sqrt();
                     if n > m + 1 {
-                        b[tri_index(n, m)] = ((2.0 * nf + 1.0) * (nf + mf - 1.0) * (nf - mf - 1.0)
+                        b[idx] = ((2.0 * nf + 1.0) * (nf + mf - 1.0) * (nf - mf - 1.0)
                             / (denom * (2.0 * nf - 3.0)))
                             .sqrt();
                     }
@@ -123,9 +136,18 @@ impl HfRecursion {
     }
 
     /// `e_nm` (derivative coupling to order `m + 1`).
+    #[cfg(test)]
     #[inline]
     pub(crate) fn e(&self, n: usize, m: usize) -> f64 {
-        self.e[tri_index(n, m)]
+        self.e[col_offset(self.max_degree, m) + (n - m)]
+    }
+
+    /// Contiguous slice of `e_{n,m}` for `n = m..=max_degree`.
+    #[inline]
+    pub(crate) fn e_column(&self, m: usize) -> &[f64] {
+        let base = col_offset(self.max_degree, m);
+        let len = self.max_degree - m + 1;
+        &self.e[base..base + len]
     }
 
     /// Fill `out[n] = P̃nm(t) · 2⁻⁹³⁰` for `n = m..=max_degree`.
@@ -135,14 +157,19 @@ impl HfRecursion {
     pub(crate) fn column(&self, m: usize, t: f64, out: &mut [f64]) {
         debug_assert!(m <= self.max_degree);
         debug_assert!(out.len() > self.max_degree);
-        out[m] = self.sectorial[m];
-        if m < self.max_degree {
+        let base = col_offset(self.max_degree, m);
+        let len = self.max_degree - m + 1;
+        let a_col = &self.a[base..base + len];
+        let b_col = &self.b[base..base + len];
+        let out_col = &mut out[m..=self.max_degree];
+
+        out_col[0] = self.sectorial[m];
+        if len > 1 {
             // First off-diagonal term: b_{m+1,m} = 0 (there is no P̃m-1,m).
-            out[m + 1] = self.a[tri_index(m + 1, m)] * t * out[m];
+            out_col[1] = a_col[1] * t * out_col[0];
         }
-        for n in (m + 2)..=self.max_degree {
-            let i = tri_index(n, m);
-            out[n] = self.a[i] * t * out[n - 1] - self.b[i] * out[n - 2];
+        for k in 2..len {
+            out_col[k] = a_col[k] * t * out_col[k - 1] - b_col[k] * out_col[k - 2];
         }
     }
 }

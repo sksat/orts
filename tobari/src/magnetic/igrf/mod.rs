@@ -110,22 +110,23 @@ impl MagneticFieldModel for Igrf {
         let lat = input.geodetic.latitude;
         let lon = input.geodetic.longitude;
         let h = input.geodetic.altitude;
-        let sin_lat = lat.sin();
-        let cos_lat = lat.cos();
+        let (sin_lat, cos_lat) = lat.sin_cos();
+        let (sin_lon, cos_lon) = lon.sin_cos();
         let n = WGS84_A / (1.0 - WGS84_E2 * sin_lat * sin_lat).sqrt();
-        let x = (n + h) * cos_lat * lon.cos();
-        let y = (n + h) * cos_lat * lon.sin();
+        let x = (n + h) * cos_lat * cos_lon;
+        let y = (n + h) * cos_lat * sin_lon;
         let z = (n * (1.0 - WGS84_E2) + h) * sin_lat;
 
         // ECEF Cartesian → geocentric spherical
-        let r_km = (x * x + y * y + z * z).sqrt();
+        let p2 = x * x + y * y;
+        let r_km = (p2 + z * z).sqrt();
         if r_km < 1.0 {
             return [0.0, 0.0, 0.0];
         }
-        let p = (x * x + y * y).sqrt();
+        let p = p2.sqrt();
         let cos_theta = z / r_km;
         let sin_theta = p / r_km;
-        let phi = y.atan2(x);
+        let (cos_phi, sin_phi) = if p > 0.0 { (x / p, y / p) } else { (1.0, 0.0) };
 
         // Interpolate Gauss coefficients to epoch
         let year = decimal_year(input.utc);
@@ -135,13 +136,14 @@ impl MagneticFieldModel for Igrf {
         };
 
         // Evaluate spherical harmonic expansion
-        let (b_r, b_theta, b_phi) = evaluate_sh(
+        let (b_r, b_theta, b_phi) = evaluate_sh_sincos(
             &g,
             &h_coeff,
             r_km,
             cos_theta,
             sin_theta,
-            phi,
+            cos_phi,
+            sin_phi,
             self.max_degree,
         );
 
@@ -151,9 +153,6 @@ impl MagneticFieldModel for Igrf {
         let b_phi_t = b_phi * 1e-9;
 
         // Spherical (B_r, B_theta, B_phi) → ECEF Cartesian
-        let cos_phi = phi.cos();
-        let sin_phi = phi.sin();
-
         [
             sin_theta * cos_phi * b_r_t + cos_theta * cos_phi * b_theta_t - sin_phi * b_phi_t,
             sin_theta * sin_phi * b_r_t + cos_theta * sin_phi * b_theta_t + cos_phi * b_phi_t,
@@ -282,6 +281,72 @@ fn interpolate_custom(
 /// Number of rows/columns in the fixed-size Legendre tables.
 const ND: usize = IGRF_MAX_DEGREE + 1;
 
+/// Compile-time square root via Newton-Raphson (for `no_std`-compatible const tables).
+const fn const_sqrt(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let mut g = if x > 1.0 { x * 0.5 } else { 1.0 };
+    let mut i = 0;
+    while i < 32 {
+        let next = 0.5 * (g + x / g);
+        if next == g {
+            break;
+        }
+        g = next;
+        i += 1;
+    }
+    g
+}
+
+struct SchmidtTables {
+    diag: [f64; ND],
+    subdiag: [f64; ND],
+    rec_a: [[f64; ND]; ND],
+    rec_b: [[f64; ND]; ND],
+    pole_limit: [f64; ND],
+}
+
+const SCHMIDT_TABLES: SchmidtTables = {
+    let mut diag = [0.0; ND];
+    let mut subdiag = [0.0; ND];
+    let mut rec_a = [[0.0; ND]; ND];
+    let mut rec_b = [[0.0; ND]; ND];
+    let mut pole_limit = [0.0; ND];
+
+    let mut n = 1;
+    while n < ND {
+        diag[n] = if n == 1 {
+            1.0
+        } else {
+            const_sqrt((2 * n - 1) as f64 / (2 * n) as f64)
+        };
+        subdiag[n] = const_sqrt((2 * n - 1) as f64);
+        let nf = n as f64;
+        pole_limit[n] = const_sqrt(nf * (nf + 1.0) * 0.5);
+        if n >= 2 {
+            let mut m = 0;
+            while m <= n - 2 {
+                let mf = m as f64;
+                let denom = const_sqrt(nf * nf - mf * mf);
+                let k = const_sqrt((nf - 1.0) * (nf - 1.0) - mf * mf);
+                rec_a[n][m] = (2.0 * nf - 1.0) / denom;
+                rec_b[n][m] = k / denom;
+                m += 1;
+            }
+        }
+        n += 1;
+    }
+
+    SchmidtTables {
+        diag,
+        subdiag,
+        rec_a,
+        rec_b,
+        pole_limit,
+    }
+};
+
 /// Schmidt semi-normalized associated Legendre functions `P[n][m]` and their
 /// colatitude derivatives `dP/dtheta`, for `n, m <= max_degree`.
 ///
@@ -310,41 +375,25 @@ pub(crate) fn schmidt_legendre(
 
     // Diagonal: P[n][n]
     for n in 1..nd {
-        let factor = if n == 1 {
-            1.0
-        } else {
-            ((2 * n - 1) as f64 / (2 * n) as f64).sqrt()
-        };
+        let factor = SCHMIDT_TABLES.diag[n];
         p[n][n] = factor * sin_theta * p[n - 1][n - 1];
         dp[n][n] = factor * (sin_theta * dp[n - 1][n - 1] + cos_theta * p[n - 1][n - 1]);
     }
 
     // Sub-diagonal: P[n][n-1]
-    //
-    // The coefficient is `sqrt(2n-1)`, not `2n-1`: substituting `m = n-1` into
-    // the general recursion below gives `denom = sqrt(n^2 - (n-1)^2) =
-    // sqrt(2n-1)` and `k = 0`, so
-    //   P[n][n-1] = (2n-1) cos(theta) P[n-1][n-1] / sqrt(2n-1)
-    //             = sqrt(2n-1) cos(theta) P[n-1][n-1].
-    // Using `2n-1` broke Schmidt semi-normalization for every intermediate
-    // order (0 < m < n), since these values also seed the general recursion.
     for n in 1..nd {
-        let c = ((2 * n - 1) as f64).sqrt();
+        let c = SCHMIDT_TABLES.subdiag[n];
         p[n][n - 1] = cos_theta * c * p[n - 1][n - 1];
         dp[n][n - 1] = c * (cos_theta * dp[n - 1][n - 1] - sin_theta * p[n - 1][n - 1]);
     }
 
     // General recursion: P[n][m] for m < n-1
     for n in 2..nd {
-        for m in 0..=(n.saturating_sub(2)) {
-            let n_f = n as f64;
-            let m_f = m as f64;
-            let k = ((n_f - 1.0) * (n_f - 1.0) - m_f * m_f).sqrt();
-            let denom = (n_f * n_f - m_f * m_f).sqrt();
-            p[n][m] = ((2.0 * n_f - 1.0) * cos_theta * p[n - 1][m] - k * p[n - 2][m]) / denom;
-            dp[n][m] = ((2.0 * n_f - 1.0) * (cos_theta * dp[n - 1][m] - sin_theta * p[n - 1][m])
-                - k * dp[n - 2][m])
-                / denom;
+        for m in 0..=(n - 2) {
+            let a = SCHMIDT_TABLES.rec_a[n][m];
+            let b = SCHMIDT_TABLES.rec_b[n][m];
+            p[n][m] = a * cos_theta * p[n - 1][m] - b * p[n - 2][m];
+            dp[n][m] = a * (cos_theta * dp[n - 1][m] - sin_theta * p[n - 1][m]) - b * dp[n - 2][m];
         }
     }
 
@@ -357,6 +406,7 @@ pub(crate) fn schmidt_legendre(
 /// - B_r: radial (outward)
 /// - B_theta: southward (colatitude direction)
 /// - B_phi: eastward (longitude direction)
+#[cfg(test)]
 fn evaluate_sh(
     g: &[f64],
     h: &[f64],
@@ -366,11 +416,41 @@ fn evaluate_sh(
     phi: f64,
     max_degree: usize,
 ) -> (f64, f64, f64) {
+    let (sin_phi, cos_phi) = phi.sin_cos();
+    evaluate_sh_sincos(
+        g, h, r_km, cos_theta, sin_theta, cos_phi, sin_phi, max_degree,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_sh_sincos(
+    g: &[f64],
+    h: &[f64],
+    r_km: f64,
+    cos_theta: f64,
+    sin_theta: f64,
+    cos_phi: f64,
+    sin_phi: f64,
+    max_degree: usize,
+) -> (f64, f64, f64) {
     let a = IGRF_REFERENCE_RADIUS;
     let ratio = a / r_km;
 
     let (p, dp) = schmidt_legendre(cos_theta, sin_theta, max_degree);
     let nd = max_degree + 1;
+
+    // cos(m*phi), sin(m*phi) by angle-addition recurrence (zero trig calls).
+    let mut cos_m = [0.0; ND];
+    let mut sin_m = [0.0; ND];
+    cos_m[0] = 1.0;
+    sin_m[0] = 0.0;
+    for m in 1..nd {
+        cos_m[m] = cos_m[m - 1] * cos_phi - sin_m[m - 1] * sin_phi;
+        sin_m[m] = sin_m[m - 1] * cos_phi + cos_m[m - 1] * sin_phi;
+    }
+
+    let away_from_pole = sin_theta.abs() > 1e-10;
+    let inv_sin_theta = if away_from_pole { 1.0 / sin_theta } else { 0.0 };
 
     // Accumulate field components
     let mut b_r = 0.0;
@@ -382,44 +462,43 @@ fn evaluate_sh(
     for n in 1..nd {
         r_power *= ratio; // (a/r)^(n+2)
         let n_plus_1 = (n + 1) as f64;
+        let row_base = coeff_index(n, 0);
 
-        for m in 0..=n {
-            let idx = coeff_index(n, m);
-            let g_nm = g[idx];
-            let h_nm = h[idx];
-            let m_f = m as f64;
+        // m = 0 term (sin(0) = 0, cos(0) = 1, contributes nothing to B_phi)
+        let g_n0 = g[row_base];
+        b_r += n_plus_1 * r_power * g_n0 * p[n][0];
+        b_theta -= r_power * g_n0 * dp[n][0];
 
-            let cos_m_phi = (m_f * phi).cos();
-            let sin_m_phi = (m_f * phi).sin();
+        if away_from_pole {
+            for m in 1..=n {
+                let idx = row_base + m;
+                let g_nm = g[idx];
+                let h_nm = h[idx];
+                let cm = cos_m[m];
+                let sm = sin_m[m];
 
-            let gh_cos_sin = g_nm * cos_m_phi + h_nm * sin_m_phi;
+                let gh_cos_sin = g_nm * cm + h_nm * sm;
+                let gh_sin_cos = g_nm * sm - h_nm * cm;
 
-            // B_r = -dV/dr = sum (n+1)(a/r)^(n+2) * (g cos + h sin) * P
-            b_r += n_plus_1 * r_power * gh_cos_sin * p[n][m];
+                b_r += n_plus_1 * r_power * gh_cos_sin * p[n][m];
+                b_theta -= r_power * gh_cos_sin * dp[n][m];
+                b_phi += r_power * (m as f64) * gh_sin_cos * p[n][m] * inv_sin_theta;
+            }
+        } else {
+            for m in 1..=n {
+                let idx = row_base + m;
+                let g_nm = g[idx];
+                let h_nm = h[idx];
+                let cm = cos_m[m];
+                let sm = sin_m[m];
 
-            // B_theta = -(1/r) dV/dtheta = -sum (a/r)^(n+2) * (g cos + h sin) * dP/dtheta
-            b_theta -= r_power * gh_cos_sin * dp[n][m];
+                let gh_cos_sin = g_nm * cm + h_nm * sm;
+                b_r += n_plus_1 * r_power * gh_cos_sin * p[n][m];
+                b_theta -= r_power * gh_cos_sin * dp[n][m];
 
-            // B_phi = -(1/(r sin theta)) dV/dphi
-            //       = sum (a/r)^(n+2) * m * (g sin - h cos) * P / sin(theta)
-            //
-            // Note the outer minus sign: d/dphi (g cos m.phi + h sin m.phi) is
-            // m(-g sin + h cos), and B_phi negates it. Dropping that negation
-            // inverts the whole eastward component. This is the standard
-            // `Y = m (g sin m.phi - h cos m.phi) P / sin(theta)`.
-            if m > 0 {
-                let gh_sin_cos = g_nm * sin_m_phi - h_nm * cos_m_phi;
-                if sin_theta.abs() > 1e-10 {
-                    b_phi += r_power * m_f * gh_sin_cos * p[n][m] / sin_theta;
-                } else if m == 1 {
-                    // At poles (sin_theta ≈ 0), only m=1 contributes a finite limit.
-                    // For Schmidt semi-normalized:
-                    //   lim_{θ→0,π} P_n^1(cos θ) / sin θ = sqrt(n*(n+1)/2)
-                    // Sign: at θ=0 (north pole) the limit is positive,
-                    //        at θ=π (south pole) it's (-1)^(n+1) * sqrt(n*(n+1)/2).
-                    let n_f = n as f64;
-                    let limit = (n_f * (n_f + 1.0) / 2.0).sqrt();
-                    // At south pole (cos_theta < 0), odd-(n+1) terms flip sign.
+                if m == 1 {
+                    let gh_sin_cos = g_nm * sm - h_nm * cm;
+                    let limit = SCHMIDT_TABLES.pole_limit[n];
                     let sign = if cos_theta < 0.0 && (n + 1) % 2 != 0 {
                         -1.0
                     } else {
@@ -427,7 +506,6 @@ fn evaluate_sh(
                     };
                     b_phi += r_power * gh_sin_cos * sign * limit;
                 }
-                // For m > 1: P_n^m / sin(theta) → 0 at the poles.
             }
         }
     }
