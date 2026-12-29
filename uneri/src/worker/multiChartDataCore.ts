@@ -22,7 +22,7 @@ import {
 } from "../db/store.js";
 import type { TimeRange } from "../hooks/useTimeSeriesStore.js";
 import type { ChartDataMap, TableSchema } from "../types.js";
-import { alignTimeSeries, type NamedTimeSeries } from "../utils/alignTimeSeries.js";
+import { applyTimeAxisPlan, buildTimeAxisPlan } from "../utils/alignTimeSeries.js";
 import {
   type MultiMainToWorkerMessage,
   type MultiWorkerToMainMessage,
@@ -734,7 +734,12 @@ export class MultiChartDataCore {
     metrics: SerializedMultiSeriesData[];
     transfers: ArrayBuffer[];
   } {
-    const activeSats = this.satelliteConfigs.filter((cfg) => perSatData.has(cfg.id));
+    const activeSats = this.satelliteConfigs
+      .map((cfg) => {
+        const data = perSatData.get(cfg.id);
+        return data ? { cfg, data } : null;
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     const serializedMetrics: SerializedMultiSeriesData[] = [];
     const allTransfers: ArrayBuffer[] = [];
 
@@ -742,35 +747,52 @@ export class MultiChartDataCore {
       return { metrics: serializedMetrics, transfers: allTransfers };
     }
 
+    // Cache the shared time-axis plan for the common case where every active
+    // satellite has the metric (avoids re-merging the same timestamps per metric).
+    let fullPlan: ReturnType<typeof buildTimeAxisPlan> | null = null;
+    const allTimeArrays = activeSats.map((entry) => entry.data.t);
+
     for (const metric of this.metricNames) {
-      const inputs: NamedTimeSeries[] = [];
+      const satIndices: number[] = [];
       const seriesLabels: string[] = [];
       const seriesColors: string[] = [];
+      const metricArrays: Float64Array[] = [];
 
-      for (const sat of activeSats) {
-        const data = perSatData.get(sat.id);
-        if (!data || !data[metric]) continue;
-        inputs.push({ label: sat.label, t: data.t, values: data[metric] });
-        seriesLabels.push(sat.label);
-        seriesColors.push(sat.color);
+      for (let i = 0; i < activeSats.length; i++) {
+        const { cfg, data } = activeSats[i];
+        const col = data[metric];
+        if (!col) continue;
+        satIndices.push(i);
+        seriesLabels.push(cfg.label);
+        seriesColors.push(cfg.color);
+        metricArrays.push(col);
       }
 
-      if (inputs.length === 0) continue;
+      if (satIndices.length === 0) continue;
 
-      const aligned = alignTimeSeries(inputs);
+      let plan: ReturnType<typeof buildTimeAxisPlan>;
+      if (satIndices.length === activeSats.length) {
+        if (!fullPlan) {
+          fullPlan = buildTimeAxisPlan(allTimeArrays);
+        }
+        plan = fullPlan;
+      } else {
+        plan = buildTimeAxisPlan(satIndices.map((idx) => allTimeArrays[idx]));
+      }
 
       // Pack: [t, values[0], values[1], ...]
+      // Each metric gets its own transferable copy of `t`; value arrays are
+      // freshly allocated by `applyTimeAxisPlan` and transferred zero-copy.
       const buffers: ArrayBuffer[] = [];
-      const tCopy = new Float64Array(aligned.t.length);
-      tCopy.set(aligned.t);
+      const tCopy = new Float64Array(plan.t.length);
+      tCopy.set(plan.t);
       buffers.push(tCopy.buffer as ArrayBuffer);
       allTransfers.push(tCopy.buffer as ArrayBuffer);
 
-      for (const vals of aligned.values) {
-        const copy = new Float64Array(vals.length);
-        copy.set(vals);
-        buffers.push(copy.buffer as ArrayBuffer);
-        allTransfers.push(copy.buffer as ArrayBuffer);
+      for (let j = 0; j < metricArrays.length; j++) {
+        const vals = applyTimeAxisPlan(plan, j, metricArrays[j]);
+        buffers.push(vals.buffer as ArrayBuffer);
+        allTransfers.push(vals.buffer as ArrayBuffer);
       }
 
       serializedMetrics.push({ metricName: metric, seriesLabels, seriesColors, buffers });

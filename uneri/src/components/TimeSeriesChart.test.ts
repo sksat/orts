@@ -1,9 +1,53 @@
-import { describe, expect, it } from "vitest";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const uPlotMocks = vi.hoisted(() => {
+  const instances: Array<{
+    opts: any;
+    data: any;
+    setData: ReturnType<typeof vi.fn>;
+    setSize: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+    setSeries: ReturnType<typeof vi.fn>;
+    root: HTMLDivElement;
+    series: any[];
+  }> = [];
+  const ctorSpy = vi.fn();
+  return { instances, ctorSpy };
+});
+
+vi.mock("uplot", async () => {
+  const actual = await vi.importActual<typeof import("uplot")>("uplot");
+  const MockUPlot = vi.fn(function (this: any, opts: any, data: any, container: HTMLElement) {
+    uPlotMocks.ctorSpy(opts, data, container);
+    const root = document.createElement("div");
+    const inst = {
+      opts,
+      data,
+      root,
+      series: opts.series ?? [],
+      setData: vi.fn((next: any) => {
+        inst.data = next;
+      }),
+      setSize: vi.fn(),
+      destroy: vi.fn(),
+      setSeries: vi.fn(),
+    };
+    uPlotMocks.instances.push(inst);
+    return inst;
+  }) as any;
+  MockUPlot.rangeNum = actual.default.rangeNum;
+  return { default: MockUPlot };
+});
+
 import {
   buildMultiSeriesConfig,
   computeLegendIsolation,
   float64NanToNull,
+  type MultiSeriesData,
   safeYRange,
+  TimeSeriesChart,
 } from "./TimeSeriesChart.js";
 
 const mockU = {} as any;
@@ -187,5 +231,235 @@ describe("computeLegendIsolation", () => {
     expect(computeLegendIsolation(0, input)).toEqual(input);
     expect(computeLegendIsolation(3, input)).toEqual(input);
     expect(computeLegendIsolation(-1, input)).toEqual(input);
+  });
+});
+
+describe("TimeSeriesChart lifecycle", () => {
+  let host: HTMLDivElement;
+  let observeCalls: number;
+  let disconnectCalls: number;
+  const origResizeObserver = globalThis.ResizeObserver;
+  const origRaf = globalThis.requestAnimationFrame;
+
+  beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    uPlotMocks.instances.length = 0;
+    uPlotMocks.ctorSpy.mockClear();
+    observeCalls = 0;
+    disconnectCalls = 0;
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    globalThis.ResizeObserver = class {
+      observe() {
+        observeCalls++;
+      }
+      unobserve() {}
+      disconnect() {
+        disconnectCalls++;
+      }
+    } as any;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    }) as any;
+  });
+
+  afterEach(() => {
+    host.remove();
+    globalThis.ResizeObserver = origResizeObserver;
+    globalThis.requestAnimationFrame = origRaf;
+  });
+
+  it("updates streaming single-series data via setData without recreating uPlot or ResizeObserver", () => {
+    const root = createRoot(host);
+    const d0: [Float64Array, Float64Array] = [new Float64Array([0, 1]), new Float64Array([10, 11])];
+
+    act(() => {
+      root.render(React.createElement(TimeSeriesChart, { title: "Alt", yLabel: "km", data: d0 }));
+    });
+
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(1);
+    const inst = uPlotMocks.instances[0];
+    // Initial mount passes data to constructor; no redundant immediate setData.
+    expect(inst.setData).toHaveBeenCalledTimes(0);
+    expect(observeCalls).toBe(1);
+    expect(disconnectCalls).toBe(0);
+
+    for (let tick = 1; tick <= 5; tick++) {
+      const next: [Float64Array, Float64Array] = [
+        new Float64Array([0, 1, tick + 1]),
+        new Float64Array([10, 11, 10 + tick]),
+      ];
+      act(() => {
+        root.render(
+          React.createElement(TimeSeriesChart, { title: "Alt", yLabel: "km", data: next }),
+        );
+      });
+    }
+
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(1);
+    expect(inst.destroy).toHaveBeenCalledTimes(0);
+    expect(inst.setData).toHaveBeenCalledTimes(5);
+    expect(observeCalls).toBe(1);
+    expect(disconnectCalls).toBe(0);
+
+    // Structural-only prop change (same data ref) recreates chart, and the very
+    // next data update must still be applied (not dropped).
+    const sameData: [Float64Array, Float64Array] = [
+      new Float64Array([0, 1, 6]),
+      new Float64Array([10, 11, 15]),
+    ];
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, {
+          title: "Alt",
+          yLabel: "km",
+          color: "#0f0",
+          data: sameData,
+        }),
+      );
+    });
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, {
+          title: "Alt",
+          yLabel: "km",
+          color: "#ff0",
+          data: sameData,
+        }),
+      );
+    });
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(2);
+    const inst2 = uPlotMocks.instances[1];
+    expect(inst2.setData).toHaveBeenCalledTimes(0);
+
+    const afterColor: [Float64Array, Float64Array] = [
+      new Float64Array([0, 1, 6, 7]),
+      new Float64Array([10, 11, 15, 16]),
+    ];
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, {
+          title: "Alt",
+          yLabel: "km",
+          color: "#ff0",
+          data: afterColor,
+        }),
+      );
+    });
+    expect(inst2.setData).toHaveBeenCalledTimes(1);
+    expect(inst2.data).toBe(afterColor);
+
+    // Leading NaN in single-series data is converted to null so uPlot still charts later values.
+    const withLeadingNan: [Float64Array, Float64Array] = [
+      new Float64Array([0, 1, 2]),
+      new Float64Array([NaN, 11, 12]),
+    ];
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, {
+          title: "Alt",
+          yLabel: "km",
+          color: "#ff0",
+          data: withLeadingNan,
+        }),
+      );
+    });
+    expect(inst2.setData).toHaveBeenCalledTimes(2);
+    expect(inst2.data[1]).toEqual([null, 11, 12]);
+
+    act(() => {
+      root.unmount();
+    });
+    expect(inst2.destroy).toHaveBeenCalledTimes(1);
+    expect(disconnectCalls).toBe(1);
+  });
+
+  it("reuses uPlot for multiData updates, passes NaN-free Float64Array zero-copy, and recreates only on series structure change", () => {
+    const root = createRoot(host);
+    const series2 = [
+      { label: "SAT-A", color: "#f00" },
+      { label: "SAT-B", color: "#0f0" },
+    ];
+    const cleanVals = new Float64Array([1, 2, 3]);
+    const gappedVals = new Float64Array([4, NaN, 6]);
+    const m0: MultiSeriesData = {
+      t: new Float64Array([0, 1, 2]),
+      values: [cleanVals, gappedVals],
+      series: series2,
+    };
+
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, { title: "Multi", yLabel: "km", multiData: m0 }),
+      );
+    });
+
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(1);
+    const inst0 = uPlotMocks.instances[0];
+    // Clean series passed zero-copy as the original Float64Array; NaN series converted to null[].
+    expect(inst0.data[1]).toBe(cleanVals);
+    expect(inst0.data[2]).toEqual([4, null, 6]);
+
+    // Streaming update with same series structure -> setData only, no recreate.
+    const nextClean = new Float64Array([1, 2, 3, 4]);
+    const m1: MultiSeriesData = {
+      t: new Float64Array([0, 1, 2, 3]),
+      values: [nextClean, new Float64Array([4, 5, 6, 7])],
+      series: [
+        { label: "SAT-A", color: "#f00" },
+        { label: "SAT-B", color: "#0f0" },
+      ],
+    };
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, { title: "Multi", yLabel: "km", multiData: m1 }),
+      );
+    });
+
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(1);
+    expect(inst0.destroy).toHaveBeenCalledTimes(0);
+    expect(inst0.setData).toHaveBeenCalledTimes(1);
+    expect(inst0.data[1]).toBe(nextClean);
+
+    // Adding a 3rd series -> must destroy & recreate uPlot.
+    const m2: MultiSeriesData = {
+      t: new Float64Array([0, 1, 2, 3]),
+      values: [nextClean, new Float64Array([4, 5, 6, 7]), new Float64Array([8, 9, 10, 11])],
+      series: [...series2, { label: "SAT-C", color: "#00f" }],
+    };
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, { title: "Multi", yLabel: "km", multiData: m2 }),
+      );
+    });
+
+    expect(uPlotMocks.ctorSpy).toHaveBeenCalledTimes(2);
+    expect(inst0.destroy).toHaveBeenCalledTimes(1);
+
+    // Clearing to <2 points pushes empty arrays matching series count (no stale data left on screen).
+    const inst1 = uPlotMocks.instances[1];
+    const emptyMulti: MultiSeriesData = {
+      t: new Float64Array([]),
+      values: [new Float64Array([]), new Float64Array([]), new Float64Array([])],
+      series: [...series2, { label: "SAT-C", color: "#00f" }],
+    };
+    act(() => {
+      root.render(
+        React.createElement(TimeSeriesChart, {
+          title: "Multi",
+          yLabel: "km",
+          data: [new Float64Array([0, 1]), new Float64Array([10, 11])],
+          multiData: emptyMulti,
+        }),
+      );
+    });
+    expect(inst1.setData).toHaveBeenCalledTimes(1);
+    expect(inst1.data).toHaveLength(4);
+    expect(inst1.data[0]).toHaveLength(0);
+
+    act(() => {
+      root.unmount();
+    });
   });
 });
