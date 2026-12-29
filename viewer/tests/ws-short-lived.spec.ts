@@ -239,7 +239,12 @@ test("the received data stays on screen until the server is back", async ({ page
   const sockets: WebSocketRoute[] = [];
   await page.routeWebSocket(/\/ws$/, (ws) => {
     sockets.push(ws);
-    if (sockets.length === 2 || sockets.length === 3) {
+    if (sockets.length === 2) {
+      // Opens, and closes without a word.
+      setTimeout(() => ws.close(), 100);
+      return;
+    }
+    if (sockets.length === 3) {
       ws.close();
       return;
     }
@@ -260,9 +265,17 @@ test("the received data stays on screen until the server is back", async ({ page
   expect(await chartTimes(page)).toEqual([100, 110, 120]);
   // Nothing claims to be live meanwhile.
   await expect(page.getByText("Offline", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Live" })).toBeDisabled();
+  // The data can still be replayed, and left for its newest point again.
+  const latest = page.getByRole("button", { name: "Latest" });
+  await expect(latest).toBeDisabled();
+  await page.getByTestId("play-pause-btn").click();
+  await latest.click();
+  await expect(latest).toBeDisabled();
 
+  // The dial comes from the button: the wait is not over yet.
+  expect(sockets).toHaveLength(3);
   await page.getByRole("button", { name: "Retry now" }).click();
+  await expect.poll(() => sockets.length, { timeout: REDIAL_BASE_MS }).toBe(4);
   await expect.poll(() => chartTimes(page), { timeout: 15_000 }).toEqual([0, 10, 20]);
   await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
   await expect(page.getByText("Offline", { exact: true })).toBeHidden();

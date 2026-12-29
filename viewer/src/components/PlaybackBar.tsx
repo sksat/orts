@@ -163,9 +163,9 @@ export function PlaybackBar({
           <button
             className={`${styles.liveBtn} ${isLive ? styles.active : ""}`}
             onClick={onGoLive}
-            disabled={isLive || isOffline}
+            disabled={followsNewest}
           >
-            Live
+            {isOffline ? "Latest" : "Live"}
           </button>
         )}
         <span className={`${styles.modeIndicator} ${indicatorTone}`} data-testid="playback-mode">

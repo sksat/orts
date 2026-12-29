@@ -266,7 +266,7 @@ export function App() {
     wsUrl,
     // Not when the dial goes out: until the server answers, the data received
     // before the connection was lost stays on screen.
-    onOpen: switchToServer,
+    onAnswer: switchToServer,
     handleEvent,
     trailBuffers: trailBuffersMap,
     simInfo,

@@ -28,8 +28,11 @@ export const WS_SOURCE_ID = "ws-0";
 
 export interface UseWebSocketSourceOptions {
   wsUrl: string;
-  /** Called when the server is reached, before any event from it. */
-  onOpen: () => void;
+  /**
+   * Called when a server first says something the viewer can use, before that
+   * event is passed on. A socket that closes without it leaves the view alone.
+   */
+  onAnswer: () => void;
   handleEvent: (sourceId: string, event: SourceEvent) => void;
   /** For merging query_range responses with existing trail data */
   trailBuffers: Map<string, TrailBuffer>;
@@ -60,7 +63,14 @@ export interface WebSocketSourceResult {
 // Hook
 
 export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocketSourceResult {
-  const { wsUrl, onOpen, handleEvent, trailBuffers, simInfo, latestRequestedRangeRef } = options;
+  const {
+    wsUrl,
+    onAnswer,
+    handleEvent: passOn,
+    trailBuffers,
+    simInfo,
+    latestRequestedRangeRef,
+  } = options;
 
   // Keep mutable refs for values that change between renders but shouldn't
   // trigger re-creation of the callbacks passed to useWebSocket.
@@ -69,6 +79,19 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
 
   const simInfoRef = useRef(simInfo);
   simInfoRef.current = simInfo;
+
+  // An error is not an answer: a refused `info` is reported as one.
+  const awaitingAnswerRef = useRef(false);
+  const handleEvent = useCallback(
+    (sourceId: string, event: SourceEvent) => {
+      if (awaitingAnswerRef.current && event.kind !== "error") {
+        awaitingAnswerRef.current = false;
+        onAnswer();
+      }
+      passOn(sourceId, event);
+    },
+    [onAnswer, passOn],
+  );
 
   // WS → SourceEvent bridge callbacks
 
@@ -164,7 +187,6 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     send,
   } = useWebSocket({
     url: wsUrl,
-    onOpen,
     onState: handleState,
     onInfo: handleInfo,
     onHistory: handleHistory,
@@ -182,6 +204,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
   // label the config dialog with the wrong server's speed.
   const connect = useCallback(() => {
     setServerDefaultPacing(null);
+    awaitingAnswerRef.current = true;
     openSocket();
   }, [openSocket]);
   const disconnect = useCallback(() => {
