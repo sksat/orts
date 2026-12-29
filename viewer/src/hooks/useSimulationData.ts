@@ -19,6 +19,7 @@ import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
 import { chartCursorTime } from "../utils/chartCursorTime.js";
 import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
+import { coversBuffered } from "../utils/coversBuffered.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -367,8 +368,8 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   }, [visibleArrays, duckdbColumns]);
 
   // What the live buffer holds of the interval shown, for while DuckDB has not
-  // answered: right after a pause, a seek or the end of a file load. It may be
-  // only the newest part, as the buffer drops its oldest points.
+  // answered for it: right after a pause, a seek or the end of a file load. It
+  // may be only the newest part, as the buffer drops its oldest points.
   const bufferedChartData = useMemo((): ChartDataMap | null => {
     void effectiveChartVersion;
     if (isLive || isMultiSatellite || chartBuffer.length === 0) return null;
@@ -395,12 +396,11 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // 2. Live + zoom covered by ChartBuffer → ChartBuffer.getWindow (instant)
   // 3. Zoom outside ChartBuffer → local DuckDB query result
   // 4. Non-live / fallback → DuckDB useTimeSeriesStore
-  // 5. DuckDB has nothing for the interval yet → what the live buffer holds of it
-  const duckdbAnswered = duckdbChartData !== null && duckdbChartData.t.length > 0;
+  // 5. DuckDB has not answered for the interval yet → what the live buffer holds of it
+  const duckdbLags =
+    bufferedChartData !== null && !coversBuffered(duckdbChartData?.t ?? [], bufferedChartData.t);
   const visibleChartData =
-    liveChartData ??
-    localZoomData ??
-    (duckdbAnswered ? duckdbChartData : (bufferedChartData ?? duckdbChartData));
+    liveChartData ?? localZoomData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
 
   // The same for one satellite: what the charts render, after the live buffer
   // or DuckDB has answered. A test can read a column's values here, where the

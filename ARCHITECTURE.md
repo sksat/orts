@@ -244,7 +244,8 @@ sequenceDiagram
   the ring buffer.
 - **A file source keeps every point:** a CSV/RRD load fills a `TrailBuffer`
   that is never trimmed and a DuckDB table that is never compacted. Once the
-  file is loaded the view pauses at its end and charts from DuckDB.
+  file is loaded the view pauses at its end and charts from DuckDB; until
+  DuckDB answers, `ChartBuffer` is drawn.
   `TrailBuffer`'s trim (past 75,000 points, back to 50,000), `ChartBuffer`'s
   50,000-point bound and DuckDB compaction are there for streams. See
   [DESIGN.md](DESIGN.md).
