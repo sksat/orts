@@ -3,12 +3,15 @@
  *
  * `idle` covers both "not dialled yet" and "the viewer disconnected": the two
  * look and behave alike to the user.
+ *
+ * `redials` counts the dials of the same URL since a connection to it last
+ * stayed open: 0 for a first dial.
  */
 export type WsConnection =
   | { status: "idle" }
-  | { status: "connecting"; url: string }
-  | { status: "open"; url: string; openedAt: number }
-  | { status: "closed"; url: string; reason: WsCloseReason };
+  | { status: "connecting"; url: string; redials: number }
+  | { status: "open"; url: string; redials: number; openedAt: number }
+  | { status: "closed"; url: string; redials: number; reason: WsCloseReason };
 
 /**
  * Why a socket the viewer did not close itself is closed.
@@ -23,8 +26,8 @@ export type WsCloseReason = "failed" | "dropped" | "lost" | "rejected";
 
 /**
  * How long a socket has to stay open for its close to count as a lost
- * connection [ms]. A server that closes a socket as soon as it opens would
- * close the next one the same way.
+ * connection [ms]. A server that closes a socket as soon as it opens may close
+ * the next one the same way, so that one is not dialled at once.
  */
 export const MIN_OPEN_MS = 1000;
 
@@ -43,25 +46,39 @@ export type WsConnectionEvent =
 export function nextWsConnection(state: WsConnection, event: WsConnectionEvent): WsConnection {
   switch (event.type) {
     case "connect":
-      return { status: "connecting", url: event.url };
+      return { status: "connecting", url: event.url, redials: redialsOf(state, event.url) };
     case "disconnect":
       return { status: "idle" };
     case "open":
       return state.status === "connecting"
-        ? { status: "open", url: state.url, openedAt: event.at }
+        ? { status: "open", url: state.url, redials: state.redials, openedAt: event.at }
         : state;
     case "close":
       if (state.status === "connecting") {
-        return { status: "closed", url: state.url, reason: "failed" };
+        return { status: "closed", url: state.url, redials: state.redials, reason: "failed" };
       }
       if (state.status === "open") {
-        const reason = event.at - state.openedAt < MIN_OPEN_MS ? "dropped" : "lost";
-        return { status: "closed", url: state.url, reason };
+        return event.at - state.openedAt < MIN_OPEN_MS
+          ? { status: "closed", url: state.url, redials: state.redials, reason: "dropped" }
+          : { status: "closed", url: state.url, redials: 0, reason: "lost" };
       }
       return state;
     case "reject":
       return state.status === "connecting" || state.status === "open"
-        ? { status: "closed", url: state.url, reason: "rejected" }
+        ? { status: "closed", url: state.url, redials: state.redials, reason: "rejected" }
         : state;
   }
+}
+
+/**
+ * Whether the server was reached before this close, so that dialling it again is
+ * a reconnection rather than another first try.
+ */
+export function wasConnected(closed: Extract<WsConnection, { status: "closed" }>): boolean {
+  return closed.reason === "lost" || closed.reason === "dropped" || closed.redials > 0;
+}
+
+function redialsOf(state: WsConnection, url: string): number {
+  if (state.status !== "closed" || state.url !== url || !wasConnected(state)) return 0;
+  return state.redials + 1;
 }

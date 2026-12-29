@@ -2417,9 +2417,16 @@ section is subdivided by package.
   for a dropped connection: the same server sent the same `info`, so each
   redial was refused again and cleared the received data. Against a mock
   server that refuses every `info`, the viewer dialled 82 times in 2 s. A
-  server that closes the socket within 1 s of opening it is not redialled
-  either; a connection lost after that still is. A WebSocket URL the browser
-  rejects is reported on the console.
+  WebSocket URL the browser rejects is reported on the console.
+  ([#627](https://github.com/sksat/orts/pull/627))
+- The viewer reconnects by itself when the server it was connected to comes
+  back, for example after `orts serve` is restarted. It used to redial once,
+  at the moment the connection was lost, and stay disconnected if the server
+  was not up yet. It now keeps redialling, 1, 2, 4, … and at most 30 s apart,
+  until it connects, or until you press Disconnect, change the URL or open a
+  file. A server that closes each socket as it opens is redialled at the same
+  intervals instead of in a tight loop. As before, reconnecting clears the data
+  already received.
   ([#627](https://github.com/sksat/orts/pull/627))
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept

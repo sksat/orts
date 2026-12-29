@@ -8,7 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import appStyles from "./App.module.css";
 import { unitAttitude } from "./attitude.js";
-import { shouldAutoConnect } from "./autoConnect.js";
+import { autoConnectDelay } from "./autoConnect.js";
 import { resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
@@ -427,17 +427,27 @@ export function App() {
   const noAutoConnect = new URLSearchParams(window.location.search).has("noAutoConnect");
 
   useEffect(() => {
-    if (
-      shouldAutoConnect({
-        connection: wsSource.connection,
-        fileSourceActive: fileSource.fileSourceActive,
-        manuallyDisconnected: manualDisconnectRef.current,
-        autoConnectDisabled: noAutoConnect,
-      })
-    ) {
+    const delay = autoConnectDelay({
+      connection: wsSource.connection,
+      url: wsUrl,
+      fileInUse: fileSource.fileSourceActive || fileSource.fileLoading,
+      manuallyDisconnected: manualDisconnectRef.current,
+      autoConnectDisabled: noAutoConnect,
+    });
+    if (delay === null) return;
+    if (delay === 0) {
       handleConnectRef.current();
+      return;
     }
-  }, [fileSource.fileSourceActive, wsSource.connection, noAutoConnect]);
+    const timer = setTimeout(() => handleConnectRef.current(), delay);
+    return () => clearTimeout(timer);
+  }, [
+    fileSource.fileSourceActive,
+    fileSource.fileLoading,
+    wsSource.connection,
+    wsUrl,
+    noAutoConnect,
+  ]);
 
   // Derived values
   const textureBaseUrl = useMemo(

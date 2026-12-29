@@ -1,59 +1,77 @@
 import { describe, expect, it } from "vitest";
-import { type AutoConnectInput, shouldAutoConnect } from "./autoConnect.js";
-import type { WsConnection } from "./hooks/wsConnection.js";
+import {
+  type AutoConnectInput,
+  autoConnectDelay,
+  REDIAL_BASE_MS,
+  REDIAL_MAX_MS,
+} from "./autoConnect.js";
+import type { WsCloseReason, WsConnection } from "./hooks/wsConnection.js";
 
 const URL_A = "ws://localhost:9001/ws";
+const URL_B = "ws://example.test:9001/ws";
 
 const base: AutoConnectInput = {
   connection: { status: "idle" },
-  fileSourceActive: false,
+  url: URL_A,
+  fileInUse: false,
   manuallyDisconnected: false,
   autoConnectDisabled: false,
 };
 
-const withConnection = (connection: WsConnection): AutoConnectInput => ({ ...base, connection });
+const delayFor = (connection: WsConnection) => autoConnectDelay({ ...base, connection });
+const closed = (reason: WsCloseReason, redials = 0): WsConnection => ({
+  status: "closed",
+  url: URL_A,
+  redials,
+  reason,
+});
 
-describe("shouldAutoConnect", () => {
+describe("autoConnectDelay", () => {
   it("dials a viewer that has not tried to connect yet", () => {
-    expect(shouldAutoConnect(base)).toBe(true);
+    expect(autoConnectDelay(base)).toBe(0);
   });
 
-  it("redials a connection that was lost after it opened", () => {
-    expect(
-      shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "lost" })),
-    ).toBe(true);
+  it("redials a lost connection at once", () => {
+    expect(delayFor(closed("lost"))).toBe(0);
+  });
+
+  it("redials a server that closes every socket at growing intervals", () => {
+    const delays = Array.from({ length: 8 }, (_, redials) => delayFor(closed("dropped", redials)));
+    expect(delays).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000]);
+    expect(delays[0]).toBe(REDIAL_BASE_MS);
+    expect(delays.at(-1)).toBe(REDIAL_MAX_MS);
+  });
+
+  it("keeps redialling a server that went away after it was connected", () => {
+    expect(delayFor(closed("failed", 1))).toBe(2000);
+    expect(delayFor(closed("failed", 20))).toBe(REDIAL_MAX_MS);
+  });
+
+  it("does not redial a server it never reached", () => {
+    expect(delayFor(closed("failed"))).toBeNull();
   });
 
   it("does not redial a server whose message the viewer refused", () => {
-    // The same server sends the same message again, so a redial is refused
-    // the same way: auto-connect would loop.
-    expect(
-      shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "rejected" })),
-    ).toBe(false);
+    // The same server sends the same message again.
+    expect(delayFor(closed("rejected"))).toBeNull();
+    expect(delayFor(closed("rejected", 3))).toBeNull();
   });
 
-  it("does not redial a server that closed the socket right after it opened", () => {
-    expect(
-      shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "dropped" })),
-    ).toBe(false);
-  });
-
-  it("does not redial a connection that never opened", () => {
-    expect(
-      shouldAutoConnect(withConnection({ status: "closed", url: URL_A, reason: "failed" })),
-    ).toBe(false);
+  it("does not redial the old URL once the user edits it", () => {
+    expect(autoConnectDelay({ ...base, connection: closed("dropped"), url: URL_B })).toBeNull();
+    expect(autoConnectDelay({ ...base, connection: closed("lost"), url: URL_B })).toBeNull();
   });
 
   it("does not dial while a socket is connecting or open", () => {
-    expect(shouldAutoConnect(withConnection({ status: "connecting", url: URL_A }))).toBe(false);
-    expect(shouldAutoConnect(withConnection({ status: "open", url: URL_A, openedAt: 0 }))).toBe(
-      false,
-    );
+    expect(delayFor({ status: "connecting", url: URL_A, redials: 0 })).toBeNull();
+    expect(delayFor({ status: "open", url: URL_A, redials: 0, openedAt: 0 })).toBeNull();
   });
 
-  it("does not dial while a file is the source, after a disconnect, or with ?noAutoConnect", () => {
-    expect(shouldAutoConnect({ ...base, fileSourceActive: true })).toBe(false);
-    expect(shouldAutoConnect({ ...base, manuallyDisconnected: true })).toBe(false);
-    expect(shouldAutoConnect({ ...base, autoConnectDisabled: true })).toBe(false);
+  it("does not dial while a file is in use, after a disconnect, or with ?noAutoConnect", () => {
+    for (const connection of [base.connection, closed("dropped")]) {
+      expect(autoConnectDelay({ ...base, connection, fileInUse: true })).toBeNull();
+      expect(autoConnectDelay({ ...base, connection, manuallyDisconnected: true })).toBeNull();
+      expect(autoConnectDelay({ ...base, connection, autoConnectDisabled: true })).toBeNull();
+    }
   });
 });
