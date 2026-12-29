@@ -875,6 +875,15 @@ export function App() {
     setSimConfigOpen(false);
   }, []);
 
+  // Any of the range buttons, the selected one included, leaves a zoom.
+  const handleTimeRangeChange = useCallback(
+    (range: TimeRange) => {
+      simData.clearZoom();
+      setTimeRange(range);
+    },
+    [simData.clearZoom],
+  );
+
   if (!wasmReady) return null;
 
   // The charts are orbital, so the attitude view hides them — and the layout
@@ -1063,8 +1072,10 @@ export function App() {
           multiChartData={simData.isMultiSatellite ? simData.multiChartData : undefined}
           isLoading={simData.chartsLoading}
           timeRange={timeRange}
-          onTimeRangeChange={setTimeRange}
+          onTimeRangeChange={handleTimeRangeChange}
+          zoomRange={simData.zoomRange}
           onZoom={simData.handleChartZoom}
+          onZoomReset={simData.clearZoom}
           activePerturbations={activePerturbations}
           activeTorqueModels={activeTorqueModels}
         />

@@ -218,11 +218,64 @@ function attachLegendIsolation(chart: uPlot): void {
   );
 }
 
+/** A range of the x axis. */
+interface XRange {
+  min: number;
+  max: number;
+}
+
+/** The value the line of a series has at `x`, null where none is drawn. */
+function lineAt(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number | null | undefined>,
+  x: number,
+  spanGaps: boolean,
+): number | null {
+  let b = 0;
+  for (let end = xs.length; b < end; ) {
+    const mid = (b + end) >>> 1;
+    if (xs[mid] < x) b = mid + 1;
+    else end = mid;
+  }
+  let a = b - 1;
+  if (spanGaps) {
+    while (a >= 0 && ys[a] == null) a--;
+    while (b < xs.length && ys[b] == null) b++;
+  }
+  const [ya, yb] = [ys[a], ys[b]];
+  if (ya == null || yb == null) return null;
+  return ya + ((x - xs[a]) / (xs[b] - xs[a])) * (yb - ya);
+}
+
+/**
+ * `min` and `max` of the samples uPlot scales the y axis to, widened to where
+ * the lines cross the ends of the x range shown. Between two samples there is
+ * only the line, which would be left out of the plot.
+ */
+export function withLinesAtEdges(
+  u: Pick<uPlot, "data" | "series">,
+  shown: XRange | null,
+  min: number,
+  max: number,
+): [number, number] {
+  if (!shown) return [min, max];
+  const values: (number | null)[] = [min, max];
+  for (let i = 1; i < u.series.length; i++) {
+    const { show, spanGaps } = u.series[i];
+    if (show === false) continue;
+    for (const x of [shown.min, shown.max]) {
+      values.push(lineAt(u.data[0], u.data[i], x, spanGaps === true));
+    }
+  }
+  const known = values.filter((value): value is number => value != null);
+  return known.length > 0 ? [Math.min(...known), Math.max(...known)] : [min, max];
+}
+
 /**
  * The range of the x axis under a selection. Null for none, for one that takes
  * in all of the axis, and without data, when uPlot keeps the axis it had.
  */
-function selectedRange(u: uPlot): { min: number; max: number } | null {
+function selectedRange(u: uPlot): XRange | null {
   const { left, width } = u.select;
   const [min, max] = [u.posToVal(left, "x"), u.posToVal(left + width, "x")];
   const shown = u.scales.x;
@@ -244,8 +297,15 @@ interface TimeSeriesChartProps {
   height?: number;
   /** Color for single-series mode. Ignored when multiData is used. */
   color?: string;
+  /**
+   * Show this interval of the x axis instead of all the data. Compared by value.
+   * Pass back what `onZoom` reports to keep a zoom as new data arrives.
+   */
+  xRange?: { min: number; max: number } | null;
   /** Called when the user zooms into a time range via drag. */
   onZoom?: (tMin: number, tMax: number) => void;
+  /** Called on a double click, which shows all the data again. */
+  onZoomReset?: () => void;
   /**
    * Whether to draw across gaps in multi-series data (default `true`).
    *
@@ -262,23 +322,37 @@ export function TimeSeriesChart({
   multiData,
   height = 200,
   color = "#0f0",
+  xRange,
   onZoom,
+  onZoomReset,
   spanGaps = true,
 }: TimeSeriesChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<uPlot | null>(null);
   const onZoomRef = useRef(onZoom);
   onZoomRef.current = onZoom;
+  const onZoomResetRef = useRef(onZoomReset);
+  onZoomResetRef.current = onZoomReset;
   // Latest props ref so structural/resize effects read current values without
   // re-running on every streaming data update.
-  const latestPropsRef = useRef({ title, yLabel, color, height, spanGaps, data, multiData });
-  latestPropsRef.current = { title, yLabel, color, height, spanGaps, data, multiData };
-  // Track the last (data, multiData) pair already applied to the live uPlot
+  const latestPropsRef = useRef({
+    title,
+    yLabel,
+    color,
+    height,
+    spanGaps,
+    data,
+    multiData,
+    xRange,
+  });
+  latestPropsRef.current = { title, yLabel, color, height, spanGaps, data, multiData, xRange };
+  // Track the last (data, multiData, xRange) already applied to the live uPlot
   // instance so the data effect skips the redundant setData() right after
   // construction without dropping a subsequent update after structural-only changes.
   const lastAppliedRef = useRef<{
     data: [Float64Array, Float64Array] | null | undefined;
     multiData: MultiSeriesData | null | undefined;
+    xRange: XRange | null | undefined;
   } | null>(null);
 
   const seriesStructureKey = computeSeriesStructureKey(multiData);
@@ -286,19 +360,26 @@ export function TimeSeriesChart({
   // The x axis rests while the button is down on the plot: under a selection it
   // would come to stand for other times than those pressed on.
   const isPressedRef = useRef(false);
-  /** Whether the axis has rested through an update of the data. */
+  /** Whether the axis has rested through an update of the data or `xRange`. */
   const isAxisBehindRef = useRef(false);
 
-  /** Give the chart the latest data. Its x axis shows all of it, or rests. */
+  /** The part of the x axis the chart is to show, null for all the data. */
+  const shownRangeRef = useRef<XRange | null>(null);
+
+  /** Give the chart the latest data, and `xRange` unless its x axis rests. */
   const drawRef = useRef((chart: uPlot) => {
     const p = latestPropsRef.current;
     const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
     const plotData = resolvePlotData(p.data, p.multiData) ?? emptyAlignedData(seriesConfig.length);
     const { min, max } = chart.scales.x;
-    isAxisBehindRef.current = isPressedRef.current;
+    const isResting = isPressedRef.current && min != null && max != null;
+    const range = isResting ? { min, max } : (p.xRange ?? null);
+    isAxisBehindRef.current = isResting;
+    shownRangeRef.current = range;
     chart.batch(() => {
       chart.setData(plotData);
-      if (isPressedRef.current && min != null && max != null) chart.setScale("x", { min, max });
+      // A copy, as uPlot writes to it when there is no data.
+      if (range) chart.setScale("x", { ...range });
     });
   });
 
@@ -310,6 +391,7 @@ export function TimeSeriesChart({
     ): uPlot => {
       const p = latestPropsRef.current;
       isPressedRef.current = false;
+      shownRangeRef.current = p.xRange ?? null;
       const chart = new uPlot(
         {
           title: p.title,
@@ -317,7 +399,10 @@ export function TimeSeriesChart({
           height: p.height,
           scales: {
             x: { time: false },
-            y: { range: safeYRange },
+            y: {
+              range: (u, min, max, key) =>
+                safeYRange(u, ...withLinesAtEdges(u, shownRangeRef.current, min, max), key),
+            },
           },
           axes: [
             {
@@ -346,11 +431,18 @@ export function TimeSeriesChart({
                 if (e.button !== 0 || u !== chartRef.current) return null;
                 const zoomedTo = selectedRange(u);
                 const isAxisBehind = isAxisBehindRef.current;
+                if (zoomedTo) shownRangeRef.current = zoomedTo;
                 endDrag(e);
                 isPressedRef.current = false;
                 isAxisBehindRef.current = false;
                 if (zoomedTo) onZoomRef.current?.(zoomedTo.min, zoomedTo.max);
                 else if (isAxisBehind) drawRef.current(u);
+                return null;
+              },
+              dblclick: (_u, _target, showAll) => (e) => {
+                shownRangeRef.current = null;
+                showAll(e);
+                onZoomResetRef.current?.();
                 return null;
               },
             },
@@ -360,6 +452,7 @@ export function TimeSeriesChart({
         plotData,
         container,
       );
+      if (p.xRange) chart.setScale("x", { ...p.xRange });
 
       // Attach Grafana-style legend isolation for multi-series charts (2+ y-series)
       if (seriesConfig.length > 2) {
@@ -382,7 +475,7 @@ export function TimeSeriesChart({
     const plotData = resolvePlotData(p.data, p.multiData) ?? emptyAlignedData(seriesConfig.length);
 
     chartRef.current = createChartRef.current(container, plotData, seriesConfig);
-    lastAppliedRef.current = { data: p.data, multiData: p.multiData };
+    lastAppliedRef.current = { data: p.data, multiData: p.multiData, xRange: p.xRange };
 
     return () => {
       chartRef.current?.destroy();
@@ -394,7 +487,13 @@ export function TimeSeriesChart({
   // Data update: push new arrays via uPlot.setData() without tearing down DOM/Canvas.
   useEffect(() => {
     const applied = lastAppliedRef.current;
-    if (applied && applied.data === data && applied.multiData === multiData) {
+    if (
+      applied &&
+      applied.data === data &&
+      applied.multiData === multiData &&
+      applied.xRange?.min === xRange?.min &&
+      applied.xRange?.max === xRange?.max
+    ) {
       return;
     }
     const chart = chartRef.current;
@@ -410,8 +509,8 @@ export function TimeSeriesChart({
       chart.destroy();
       chartRef.current = createChartRef.current(container, plotData, seriesConfig);
     }
-    lastAppliedRef.current = { data, multiData };
-  }, [data, multiData]);
+    lastAppliedRef.current = { data, multiData, xRange: latestPropsRef.current.xRange };
+  }, [data, multiData, xRange?.min, xRange?.max]);
 
   // The release may go to the window switched to, which would leave the drag open
   // for good, and the axis at rest. Give it up: end it with nothing selected.

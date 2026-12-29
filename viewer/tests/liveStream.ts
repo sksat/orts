@@ -5,7 +5,7 @@ import { expect, type Page } from "@playwright/test";
 /** Time between two samples [s]. */
 const SAMPLE_S = 10;
 /** Time covered by the samples the server has at once [s]. */
-const BACKLOG_S = 1000;
+export const BACKLOG_S = 1000;
 
 function state(id: string, t: number, radius: number): string {
   const theta = t * 0.0011;
@@ -73,6 +73,38 @@ export function chartSpan(page: Page): Promise<[number, number] | null> {
       : w.__debug_chart_data?.t;
     return t && t.length > 0 ? [t[0], t[t.length - 1]] : null;
   });
+}
+
+/**
+ * Drag over the first chart between two fractions of its width, as slowly as a
+ * hand does: new data reaches the charts before the release. Returns the range
+ * dragged over, on the axis drawn at the time, which `axisLog` has recorded.
+ */
+export async function dragOverChart(
+  page: Page,
+  from: number,
+  to: number,
+  axisLog: () => Promise<[number, number][]>,
+): Promise<[number, number]> {
+  const box = await page.locator(".uplot .u-over").first().boundingBox();
+  if (!box) throw new Error("the chart has no box");
+  const y = box.y + box.height / 2;
+  await expect.poll(async () => (await axisLog()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.mouse.move(box.x + box.width * from, y);
+  await page.mouse.down();
+  const pressedAt = await chartSpan(page);
+  if (!pressedAt) throw new Error("the chart holds no sample");
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(box.x + box.width * (from + ((to - from) * i) / 8), y);
+    await page.waitForTimeout(100);
+  }
+  await expect
+    .poll(async () => (await chartSpan(page))?.[1], { timeout: 30_000 })
+    .toBeGreaterThan(pressedAt[1]);
+  // The axis rests during the drag.
+  const [min, max] = (await axisLog()).at(-1) as [number, number];
+  await page.mouse.up();
+  return [min + from * (max - min), min + to * (max - min)];
 }
 
 /**

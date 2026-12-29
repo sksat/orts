@@ -1830,6 +1830,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- live のチャートを拡大したまま一時停止しても、拡大した範囲が保たれるようにした。これまでは、
+  単一衛星のチャートが、一時停止すると選択中の時間範囲に戻っていた。拡大をやめるには、チャートを
+  ダブルクリックするか、時間範囲のボタン (選択中のものでもよい) を押すか、一時停止から live に戻る。
+  ([#672](https://github.com/sksat/orts/pull/672))
 - チャートの表示範囲を `5 min` などに絞って過去へ seek したとき、seek した時刻までの
   範囲が表示されるようにした。これまでは、再生時刻に関係なくデータの末尾の範囲だけを
   取得していたので、単一衛星のチャートが空になるか、左側が欠けていた。
@@ -1956,6 +1960,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `multi-set-compaction` の message、両 client の `setCompaction()`) で、終わりのある
   データでは DuckDB の compaction を止め、全行を保持できる。worker の生存中に変えられる。
   ([#608](https://github.com/sksat/orts/pull/608))
+- `TimeSeriesChart` に、横軸に表示する範囲を指定する `xRange` を追加。`onZoom` で受け取った
+  範囲を渡すと、新しいデータが届いても拡大した範囲が保たれる。`onZoomReset` は、データ全体の
+  表示に戻すダブルクリックで呼ばれる。
+  ([#672](https://github.com/sksat/orts/pull/672))
 - `TimeSeriesChart` に `spanGaps` を追加（既定 `true`、従来の挙動）。multi-series の
   データは、ある系列に sample が無く別の系列にはある時刻で gap を持つので、そこを線で
   つなぐのが正しい。gap が「その時刻に値が存在しない」を意味する呼び出し側（実行が持たない
@@ -1975,6 +1983,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   された reject promise を破棄して次回呼び出しでリトライする。([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
 
 #### Changed
+- 2 つの worker client の `zoomQuery()` が、範囲のすぐ前と、すぐ後の点も返すようになった。線を
+  範囲の端まで引くためである。範囲だけを表示するには、範囲を `TimeSeriesChart` の `xRange` に渡す。
+  ([#672](https://github.com/sksat/orts/pull/672))
 - 複数衛星のチャートの worker は、前回から何かが変わったときだけ DuckDB に query して
   チャートのデータを送る。これまでは、viewer が一時停止していても 2 秒ごとに繰り返して
   いた。worker が同じデータを送り直さなくなるので、`MultiChartDataWorkerClient.onData()` は、

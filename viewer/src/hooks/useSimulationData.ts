@@ -20,6 +20,14 @@ import type { SourceKind } from "../sources/types.js";
 import { bufferSpansMore } from "../utils/bufferSpansMore.js";
 import { chartCursorTime } from "../utils/chartCursorTime.js";
 import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
+import {
+  commonEnd,
+  countInRange,
+  dataForZoom,
+  hasWholeRange,
+  type TimeInterval,
+  type ZoomAnswer,
+} from "../utils/zoomData.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -48,7 +56,11 @@ export interface SimulationDataResult {
   chartsLoading: boolean;
   isMultiSatellite: boolean;
   satelliteConfigs: SatelliteConfig[];
+  /** The interval the charts are zoomed to, or null to show all of their data. */
+  zoomRange: TimeInterval | null;
   handleChartZoom: (tMin: number, tMax: number) => void;
+  /** Show the selected time range again instead of the range zoomed to. */
+  clearZoom: () => void;
   /** Clear zoom/query state (call on source switch to avoid stale data). */
   resetZoomState: () => void;
   /** Expose the latestRequestedRangeRef for WS staleness check */
@@ -67,6 +79,23 @@ const DUCKDB_CHART_COLUMNS = [
   "raan_deg",
   ...TORQUE_CHART_METRICS,
 ];
+
+/** Quiet time after a zoom before DuckDB is asked for its detail. */
+const ZOOM_QUERY_DELAY_MS = 200;
+
+const chartTimes = (chart: ChartDataMap) => chart.t;
+const chartEnd = (chart: ChartDataMap) => chart.t.at(-1) ?? -Infinity;
+/** Of the altitude, which every sample has. */
+const multiChartEnd = ({ altitude }: MultiChartDataMap) =>
+  altitude ? commonEnd(altitude) : -Infinity;
+
+/** The times of the longest of several satellites' charts. */
+function multiChartTimes(charts: MultiChartDataMap): Float64Array {
+  return Object.values(charts).reduce<Float64Array>(
+    (longest, chart) => (chart && chart.t.length > longest.length ? chart.t : longest),
+    new Float64Array(),
+  );
+}
 
 export function useSimulationData(options: UseSimulationDataOptions): SimulationDataResult {
   const {
@@ -123,23 +152,18 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   }, [simInfo, ingestBuffers]);
 
   // Zoom state
-  const [localZoomData, setLocalZoomData] = useState<ChartDataMap | null>(null);
-  const [localMultiZoomData, setLocalMultiZoomData] = useState<MultiChartDataMap | null>(null);
+  const [zoomAnswer, setZoomAnswer] = useState<ZoomAnswer<ChartDataMap> | null>(null);
+  const [multiZoomAnswer, setMultiZoomAnswer] = useState<ZoomAnswer<MultiChartDataMap> | null>(
+    null,
+  );
   const [localChartBump, setLocalChartBump] = useState(0);
   const effectiveChartVersion = chartBufferVersion + localChartBump;
 
-  const lastSentRangeRef = useRef<{ tMin: number; tMax: number } | null>(null);
-  const latestRequestedRangeRef = useRef<{ tMin: number; tMax: number } | null>(null);
-  const chartZoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Cleanup timer on unmount
-  useEffect(() => {
-    return () => {
-      if (chartZoomTimerRef.current != null) {
-        clearTimeout(chartZoomTimerRef.current);
-      }
-    };
-  }, []);
+  /** The range the user dragged over, kept until the zoom is cleared. */
+  const [zoomRange, setZoomRange] = useState<TimeInterval | null>(null);
+  const zoomRangeRef = useRef(zoomRange);
+  zoomRangeRef.current = zoomRange;
+  const latestRequestedRangeRef = useRef<TimeInterval | null>(null);
 
   // Multi-satellite configs
   const satelliteConfigs = useMemo((): SatelliteConfig[] => {
@@ -151,116 +175,31 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     }));
   }, [simInfo]);
 
-  // Chart zoom handler
   const isLive = playback.isLive;
-  const isLiveRef = useRef(isLive);
-  isLiveRef.current = isLive;
 
-  const handleChartZoom = useCallback(
-    (tMin: number, tMax: number) => {
-      // Dedupe: skip if same range as last sent request
-      const last = lastSentRangeRef.current;
-      if (last && last.tMin === tMin && last.tMax === tMax) return;
+  const handleChartZoom = useCallback((tMin: number, tMax: number) => {
+    latestRequestedRangeRef.current = { tMin, tMax };
+    setZoomRange((last) => (last?.tMin === tMin && last.tMax === tMax ? last : { tMin, tMax }));
+  }, []);
 
-      // Coalesce: always update the latest desired range
-      latestRequestedRangeRef.current = { tMin, tMax };
+  const clearZoom = useCallback(() => {
+    // A server's detail of the zoom that is still on its way would replace the
+    // buffers by that range. NaN matches no reply.
+    if (zoomRangeRef.current) {
+      latestRequestedRangeRef.current = { tMin: Number.NaN, tMax: Number.NaN };
+    }
+    setZoomRange(null);
+    setZoomAnswer(null);
+    setMultiZoomAnswer(null);
+  }, []);
 
-      // Trailing debounce: only send after 200ms of quiet
-      if (chartZoomTimerRef.current != null) {
-        clearTimeout(chartZoomTimerRef.current);
-      }
-      chartZoomTimerRef.current = setTimeout(() => {
-        chartZoomTimerRef.current = null;
-        const range = latestRequestedRangeRef.current;
-        if (!range) return;
-        // Always record the zoom range (used by liveChartData for getWindow).
-        lastSentRangeRef.current = range;
-
-        /** Server fallback: fire one `query_range` per satellite so every
-         * sat's trail/chart buffers get enriched for the window. Mirrors
-         * the M3 proactive-initial-query pattern. */
-        const serverFallback = () => {
-          if (!simInfo) return;
-          for (const sat of simInfo.satellites) {
-            queryRange(sat.id, range.tMin, range.tMax, 2000);
-          }
-        };
-
-        if (isMultiSatellite) {
-          // Multi-sat: ask the multi-sat worker for an aligned zoom
-          // window across every satellite's DuckDB. If the worker has
-          // the data, the result renders immediately; otherwise fall
-          // back to pulling detail from the server.
-          const multiClient = multiWorkerClientRef.current;
-          if (multiClient) {
-            multiClient
-              .zoomQuery(range.tMin, range.tMax, 2000)
-              .then((data: MultiChartDataResult) => {
-                const current = latestRequestedRangeRef.current;
-                if (!current || current.tMin !== range.tMin || current.tMax !== range.tMax) {
-                  return;
-                }
-                // Accept the result if any metric has data; otherwise
-                // fall back to a server pull per sat.
-                const hasData = Object.values(data).some(
-                  (series) => series != null && series.t.length > 0,
-                );
-                if (hasData) {
-                  setLocalMultiZoomData(data);
-                } else {
-                  setLocalMultiZoomData(null);
-                  serverFallback();
-                }
-              })
-              .catch((e: unknown) => {
-                console.warn("Multi-sat zoom query failed, falling back to server:", e);
-                serverFallback();
-              });
-          } else {
-            serverFallback();
-          }
-          return;
-        }
-
-        // Single-sat path: live ChartBuffer fast path → worker DuckDB
-        // zoom query → server query_range fallback.
-        if (isLiveRef.current) {
-          if (
-            chartBuffer.length > 0 &&
-            range.tMin >= chartBuffer.earliestT &&
-            range.tMax <= chartBuffer.latestT
-          ) {
-            setLocalChartBump((v) => v + 1);
-            return;
-          }
-        }
-
-        const client = workerClientRef.current;
-        if (client) {
-          client
-            .zoomQuery(range.tMin, range.tMax, 2000)
-            .then((data) => {
-              const current = latestRequestedRangeRef.current;
-              if (current && current.tMin === range.tMin && current.tMax === range.tMax) {
-                setLocalZoomData(data.t.length > 0 ? data : null);
-              }
-            })
-            .catch((e) => {
-              console.warn("Worker zoom query failed, falling back to server:", e);
-              const satId = simInfo?.satellites[0]?.id ?? "default";
-              queryRange(satId, range.tMin, range.tMax, 2000);
-            });
-        } else {
-          // No Worker client — fall back to server query_range.
-          const satId = simInfo?.satellites[0]?.id ?? "default";
-          queryRange(satId, range.tMin, range.tMax, 2000);
-        }
-      }, 200);
-    },
-    // multiWorkerClientRef / workerClientRef are stable `useRef` objects,
-    // read via `.current` at call time.
-    [isMultiSatellite, simInfo, queryRange, chartBuffer],
-  );
+  // The live buffer holds the whole zoomed range at full resolution.
+  const zoomInBuffer =
+    !isMultiSatellite &&
+    zoomRange !== null &&
+    chartBuffer.length > 0 &&
+    zoomRange.tMin >= chartBuffer.earliestT &&
+    zoomRange.tMax <= chartBuffer.latestT;
 
   // Where the chart's data ends: the playback time, or the newest sample.
   const chartCurrentTime = chartCursorTime(playback);
@@ -292,10 +231,91 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     compaction,
   });
 
-  // When the user zooms, the one-shot multi-zoom-query result takes
-  // precedence over the tick-broadcast data. Clearing falls back to the
-  // normal timeRange view.
-  const multiChartData: MultiChartDataMap | null = localMultiZoomData ?? multiChartDataRaw;
+  // DuckDB's answer for the zoomed range, which can lack its newest rows, and the
+  // newest one DuckDB is known to hold.
+  const answered = isMultiSatellite ? multiZoomAnswer : zoomAnswer;
+  const isAnswered = answered !== null && answered.range === zoomRange;
+  const isWholeAnswer =
+    isAnswered &&
+    (isMultiSatellite
+      ? hasWholeRange(multiZoomAnswer, multiChartEnd)
+      : hasWholeRange(zoomAnswer, chartEnd));
+  const heldTo = isMultiSatellite
+    ? multiChartDataRaw && multiChartTimes(multiChartDataRaw).at(-1)
+    : singleChartData?.t.at(-1);
+
+  const queryZoom = (range: TimeInterval) => {
+    // Every satellite's buffers get the window's detail from the server.
+    const serverFallback = () => {
+      if (isAnswered) return;
+      for (const sat of simInfo?.satellites ?? []) {
+        queryRange(sat.id, range.tMin, range.tMax, 2000);
+      }
+    };
+    const isCurrent = () => zoomRangeRef.current === range;
+
+    if (isMultiSatellite) {
+      // One window aligned across every satellite's DuckDB table.
+      const client = multiWorkerClientRef.current;
+      if (!client) {
+        serverFallback();
+        return;
+      }
+      client
+        .zoomQuery(range.tMin, range.tMax, 2000)
+        .then((data: MultiChartDataResult) => {
+          if (!isCurrent()) return;
+          setMultiZoomAnswer({ range, data });
+          // The samples next to the range come even if it holds none.
+          if (countInRange(multiChartTimes(data), range) === 0) serverFallback();
+        })
+        .catch((e: unknown) => {
+          console.warn("Multi-sat zoom query failed, falling back to server:", e);
+          serverFallback();
+        });
+      return;
+    }
+
+    const client = workerClientRef.current;
+    if (!client) {
+      if (!zoomInBuffer) serverFallback();
+      return;
+    }
+    client
+      .zoomQuery(range.tMin, range.tMax, 2000)
+      .then((data) => {
+        if (isCurrent()) setZoomAnswer({ range, data });
+      })
+      .catch((e) => {
+        console.warn("Worker zoom query failed, falling back to server:", e);
+        // The server's answer replaces the buffers by the range.
+        if (!zoomInBuffer) serverFallback();
+      });
+  };
+  // The latest one, so that only a change of the zoom starts a query.
+  const queryZoomRef = useRef(queryZoom);
+  queryZoomRef.current = queryZoom;
+
+  // DuckDB is asked even while the live buffer holds the zoomed range, so that its
+  // answer is there once the buffer drops part of it. An answer that may lack rows
+  // is asked for again as DuckDB gets more, and when the buffer drops the range.
+  // A whole one is kept: DuckDB thins old rows, so a later one can be coarser.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: heldTo and zoomInBuffer ask again
+  useEffect(() => {
+    if (zoomRange === null || isWholeAnswer) return;
+    const timer = setTimeout(() => queryZoomRef.current(zoomRange), ZOOM_QUERY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [zoomRange, isWholeAnswer, heldTo, zoomInBuffer]);
+
+  // The charts show the zoomed part of the data by themselves (`zoomRange`), so
+  // what the Worker broadcasts will do until the zoom's own query answers.
+  const multiChartData = useMemo(
+    (): MultiChartDataMap | null =>
+      zoomRange
+        ? dataForZoom(zoomRange, multiZoomAnswer, [multiChartDataRaw], multiChartTimes)
+        : multiChartDataRaw,
+    [multiZoomAnswer, multiChartDataRaw, zoomRange],
+  );
 
   // Expose the latest deserialized multi-sat chart data for E2E tests
   // (dev mode only). This is the post-`alignTimeSeries` output that the
@@ -316,16 +336,6 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     // effectiveChartVersion triggers re-read from the buffer
     void effectiveChartVersion;
     if (chartBuffer.length === 0) return null;
-
-    // If user has zoomed, check if ChartBuffer covers the range.
-    // If yes, serve from buffer. If no, return null to fall through to DuckDB.
-    const zoomRange = lastSentRangeRef.current;
-    if (zoomRange) {
-      if (zoomRange.tMin >= chartBuffer.earliestT && zoomRange.tMax <= chartBuffer.latestT) {
-        return chartBuffer.getWindow(zoomRange.tMin, zoomRange.tMax);
-      }
-      return null; // Fall through to DuckDB for out-of-range zoom
-    }
 
     if (timeRange != null) {
       const tMax = chartBuffer.latestT;
@@ -378,29 +388,41 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     return window.t.length > 0 ? window : null;
   }, [isLive, isMultiSatellite, effectiveChartVersion, chartBuffer, chartCurrentTime, timeRange]);
 
+  // What a zoomed single-satellite chart is drawn from, live or not. The charts
+  // show the zoomed part of it by themselves (`zoomRange`).
+  const wholeBuffer = useMemo(() => {
+    void effectiveChartVersion;
+    return chartBuffer.toChartData();
+  }, [effectiveChartVersion, chartBuffer]);
+  const zoomedChartData = useMemo(() => {
+    if (!zoomRange || isMultiSatellite) return null;
+    if (zoomInBuffer) return wholeBuffer;
+    return dataForZoom(zoomRange, zoomAnswer, [wholeBuffer, singleChartData], chartTimes);
+  }, [zoomRange, isMultiSatellite, zoomInBuffer, singleChartData, wholeBuffer, zoomAnswer]);
+
   // Zoom reset: clear when returning to live or when time range changes
   const prevIsLiveRef = useRef(isLive);
   const prevTimeRangeRef = useRef(timeRange);
   useEffect(() => {
     if ((isLive && !prevIsLiveRef.current) || timeRange !== prevTimeRangeRef.current) {
-      lastSentRangeRef.current = null;
-      setLocalZoomData(null);
-      setLocalMultiZoomData(null);
+      clearZoom();
     }
     prevIsLiveRef.current = isLive;
     prevTimeRangeRef.current = timeRange;
-  }, [isLive, timeRange]);
+  }, [isLive, timeRange, clearZoom]);
 
   // Choose data source:
-  // 1. Live + no zoom → ChartBuffer (instant)
-  // 2. Live + zoom covered by ChartBuffer → ChartBuffer.getWindow (instant)
-  // 3. Zoom outside ChartBuffer → local DuckDB query result
-  // 4. Non-live / fallback → DuckDB useTimeSeriesStore
-  // 5. DuckDB has less of the interval than the live buffer → what the buffer holds of it
+  // 1. Zoomed → ChartBuffer if it holds the whole range, or else DuckDB's answer for it
+  // 2. Live → ChartBuffer (instant)
+  // 3. DuckDB has less of the interval than the live buffer → what the buffer holds of it
+  // 4. Otherwise → DuckDB useTimeSeriesStore
   const duckdbLags =
     bufferedChartData !== null && bufferSpansMore(bufferedChartData.t, duckdbChartData?.t ?? []);
   const visibleChartData =
-    liveChartData ?? localZoomData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
+    zoomedChartData ?? liveChartData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
+  const drawnFromDuckdb = zoomedChartData
+    ? zoomedChartData !== wholeBuffer
+    : visibleChartData === duckdbChartData;
 
   // The same for one satellite: what the charts render, after the live buffer
   // or DuckDB has answered. A test can read a column's values here, where the
@@ -411,21 +433,14 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
       const debug = window as unknown as Record<string, unknown>;
       debug.__debug_chart_data = visibleChartData;
       // Null while the chart is drawn from the live buffer.
-      debug.__debug_duckdb_chart_data =
-        visibleChartData === duckdbChartData ? duckdbChartData : null;
+      debug.__debug_duckdb_chart_data = drawnFromDuckdb ? visibleChartData : null;
     }
-  }, [visibleChartData, duckdbChartData]);
+  }, [visibleChartData, drawnFromDuckdb]);
 
   const resetZoomState = useCallback(() => {
-    lastSentRangeRef.current = null;
     latestRequestedRangeRef.current = null;
-    setLocalZoomData(null);
-    setLocalMultiZoomData(null);
+    clearZoom();
     setLocalChartBump((v) => v + 1);
-    if (chartZoomTimerRef.current != null) {
-      clearTimeout(chartZoomTimerRef.current);
-      chartZoomTimerRef.current = null;
-    }
     // A new source replaces what the single-satellite table holds. The worker
     // and its table outlive the switch, and a source that brings no points (an
     // empty .rrd) never points this ref at a buffer of its own, so the empty
@@ -433,7 +448,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     const fresh = new IngestBuffer<OrbitPoint>();
     fresh.markRebuild([]);
     singleIngestBufferRef.current = fresh;
-  }, []);
+  }, [clearZoom]);
 
   return {
     dbReady,
@@ -442,7 +457,9 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     chartsLoading,
     isMultiSatellite,
     satelliteConfigs,
+    zoomRange,
     handleChartZoom,
+    clearZoom,
     resetZoomState,
     latestRequestedRangeRef,
   };

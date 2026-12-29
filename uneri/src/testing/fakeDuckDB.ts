@@ -195,6 +195,18 @@ export class FakeDuckDBConn {
       return { getChildAt: () => vector([ts.length > 0 ? Math.max(...ts) : Number.NaN]) };
     }
 
+    // The rows next to a window: the last before it and the first after it.
+    const nextTo = sql.match(
+      /^SELECT .* FROM (\S+) WHERE t = .* t < ([^\s)]+)\).* t > ([^\s)]+)\)/,
+    );
+    if (nextTo) {
+      const all = this.tValuesOf(nextTo[1]).sort((a, b) => a - b);
+      const before = all.filter((t) => t < Number(nextTo[2])).slice(-1);
+      const after = all.filter((t) => t > Number(nextTo[3])).slice(0, 1);
+      const ts = [...before, ...after];
+      return { getChildAt: (i) => vector(i === 0 ? ts : ts.map(() => 0)) };
+    }
+
     // Anything else is treated as a derived SELECT: return the t column plus
     // one placeholder column per derived expression (the expressions
     // themselves are not evaluated). Bounds on `t` are applied; rows are not

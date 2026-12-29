@@ -106,9 +106,9 @@ export class MultiChartDataWorkerClient {
 
   /**
    * Ad-hoc zoom query: request aligned multi-series data for the absolute
-   * time window `[tMin, tMax]`, bypassing the tick loop's configured
-   * `timeRange`. Returns a Promise that resolves with the same
-   * `MultiChartDataResult` shape as `onData`.
+   * time window `[tMin, tMax]` and the next sample on each side of it,
+   * bypassing the tick loop's configured `timeRange`. Returns a Promise that
+   * resolves with the same `MultiChartDataResult` shape as `onData`.
    */
   zoomQuery(tMin: number, tMax: number, maxPoints: number): Promise<MultiChartDataResult> {
     if (this.disposed) return Promise.resolve({});

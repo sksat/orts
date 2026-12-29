@@ -40,6 +40,7 @@ test("a live chart keeps its time axis still while it is dragged over", async ({
 test("a drag released in the frame that draws new data still zooms", async ({ page }) => {
   await openLiveStream(page);
   await expect.poll(() => chartSpan(page), { timeout: 30_000 }).not.toBeNull();
+  const axisLog = await recordAxis(page);
   const box = await page.locator(".uplot .u-over").first().boundingBox();
   if (!box) throw new Error("the chart has no box");
   const y = box.y + box.height / 2;
@@ -63,9 +64,11 @@ test("a drag released in the frame that draws new data still zooms", async ({ pa
       },
     });
   });
+  // Past the samples that would have the chart show all its data again.
+  await page.waitForTimeout(1000);
   await expect
-    .poll(async () => (await chartSpan(page))?.[0], { timeout: 30_000 })
-    .toBeGreaterThan(0);
+    .poll(async () => (await axisLog()).at(-1)?.[0], { timeout: 30_000 })
+    .toBeGreaterThan(100);
   await page.mouse.up();
 });
 
