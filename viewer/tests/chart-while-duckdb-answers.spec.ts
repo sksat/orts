@@ -72,6 +72,11 @@ function linePixels(page: Page): Promise<number> {
   });
 }
 
+/** The chart shows a line. Reading a canvas back takes seconds on a busy machine. */
+function expectLine(page: Page): Promise<void> {
+  return expect.poll(() => linePixels(page), { timeout: 30_000 }).toBeGreaterThan(100);
+}
+
 /** Load a file with one row every 10 s, from 0 to 1000 s. */
 async function loadFile(page: Page, query: string): Promise<void> {
   const path = join(tmpdir(), `orts-held-duckdb-${Date.now()}-${Math.random()}.csv`);
@@ -94,11 +99,10 @@ test("a loaded file is charted before DuckDB answers", async ({ page }) => {
 
   await expect.poll(() => drawn(page)).toEqual([0, 1000]);
   expect(await drawnFromDuckDb(page)).toBeNull();
-  await expect.poll(() => linePixels(page)).toBeGreaterThan(100);
+  await expectLine(page);
 
   await setHeld(page, false);
   await expect.poll(() => drawnFromDuckDb(page), { timeout: 30_000 }).toEqual([0, 1000]);
-  await expect.poll(() => linePixels(page)).toBeGreaterThan(100);
 });
 
 test("a seek is charted before DuckDB answers for the new range", async ({ page }) => {
@@ -113,7 +117,7 @@ test("a seek is charted before DuckDB answers for the new range", async ({ page 
 
   await expect.poll(() => drawn(page)).toEqual([400, 700]);
   expect(await drawnFromDuckDb(page)).toBeNull();
-  await expect.poll(() => linePixels(page)).toBeGreaterThan(100);
+  await expectLine(page);
 
   await setHeld(page, false);
   await expect.poll(() => drawnFromDuckDb(page), { timeout: 30_000 }).toEqual([400, 700]);

@@ -17,9 +17,9 @@ import { createOrbitSchema } from "../db/orbitSchema.js";
 import { duckdbBundles } from "../duckdbBundles.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
+import { bufferSpansMore } from "../utils/bufferSpansMore.js";
 import { chartCursorTime } from "../utils/chartCursorTime.js";
 import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
-import { coversBuffered } from "../utils/coversBuffered.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -396,9 +396,9 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // 2. Live + zoom covered by ChartBuffer → ChartBuffer.getWindow (instant)
   // 3. Zoom outside ChartBuffer → local DuckDB query result
   // 4. Non-live / fallback → DuckDB useTimeSeriesStore
-  // 5. DuckDB has not answered for the interval yet → what the live buffer holds of it
+  // 5. DuckDB has less of the interval than the live buffer → what the buffer holds of it
   const duckdbLags =
-    bufferedChartData !== null && !coversBuffered(duckdbChartData?.t ?? [], bufferedChartData.t);
+    bufferedChartData !== null && bufferSpansMore(bufferedChartData.t, duckdbChartData?.t ?? []);
   const visibleChartData =
     liveChartData ?? localZoomData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
 

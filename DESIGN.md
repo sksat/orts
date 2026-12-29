@@ -562,7 +562,7 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 | paused / seek | DuckDB。単一衛星で zoom していなければ現在時刻までで切る。結果が届くまでは ChartBuffer (単一衛星) |
 | ファイル source | 読み込みの途中は live と同じ。読み込み後は paused と同じ |
 
-live 中は ChartBuffer を読み、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ DuckDB を読む。DuckDB の結果が、表示範囲のうち ChartBuffer が持つ点の両端まで届いていないあいだは、ChartBuffer の点を表示範囲で切って描く。seek の前の範囲の結果が残っているときや、DuckDB への取り込みが途中のときがこれに当たる。点は手元にあるので、一時停止や読み込みの直後にチャートを空にしないためである。ChartBuffer は古い点を捨てるので、この間に描けるのは範囲の一部だけのことがある (`viewer/src/hooks/useSimulationData.ts`)。
+live 中は ChartBuffer を読み、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ DuckDB を読む。ただし、表示範囲で切った点の期間が DuckDB の結果より ChartBuffer の方が長いあいだは、ChartBuffer から描く。seek の前の範囲の結果が残っているときや、DuckDB への取り込みが途中のときがこれに当たる。点は手元にあるので、一時停止や読み込みの直後にチャートを空にしないためである。ChartBuffer は古い点を捨てるので、この間に描けるのは範囲の一部だけのことがある (`viewer/src/hooks/useSimulationData.ts`)。
 
 ファイルは、読み込みを終えると末尾で一時停止し、そこから live-follow には戻らない。変わらない記録を live と表示しないためで、再生が末尾に届いたときも一時停止する。このため読み込みを終えたファイルのチャートは、DuckDB から描く。読み込みの途中は live-follow で、届いた chunk を ChartBuffer と TrailBuffer で描く。
 
