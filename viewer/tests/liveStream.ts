@@ -1,0 +1,129 @@
+/** A mocked server that streams satellites into the viewer without end. */
+
+import { expect, type Page } from "@playwright/test";
+
+/** Time between two samples [s]. */
+const SAMPLE_S = 10;
+/** Time covered by the samples the server has at once [s]. */
+const BACKLOG_S = 1000;
+
+function state(id: string, t: number, radius: number): string {
+  const theta = t * 0.0011;
+  const speed = 7.67;
+  return JSON.stringify({
+    type: "state",
+    entity_path: id,
+    t,
+    position: [radius * Math.cos(theta), radius * Math.sin(theta), 0],
+    velocity: [-speed * Math.sin(theta), speed * Math.cos(theta), 0],
+    semi_major_axis: radius,
+    eccentricity: 0.001,
+    inclination: 0.9,
+    raan: 0,
+    argument_of_periapsis: 0,
+    true_anomaly: theta,
+    altitude: radius - 6378.137,
+    specific_energy: -398600.4418 / (2 * radius),
+    angular_momentum: radius * speed,
+    velocity_mag: speed,
+  });
+}
+
+/**
+ * Open the viewer on a server that has `BACKLOG_S` of data at once and sends
+ * one more sample of each satellite every 100 ms.
+ */
+export async function openLiveStream(page: Page, ids: string[] = ["sat"]): Promise<void> {
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "info",
+        mu: 398600.4418,
+        dt: SAMPLE_S,
+        output_interval: SAMPLE_S,
+        stream_interval: SAMPLE_S,
+        central_body: "earth",
+        central_body_radius: 6378.137,
+        epoch_jd: null,
+        satellites: ids.map((id, i) => ({ id, name: id, altitude: 400 + i * 100, period: 5554 })),
+      }),
+    );
+    ws.send(JSON.stringify({ type: "history", states: [] }));
+    let t = 0;
+    const sendNext = () => {
+      ids.forEach((id, i) => {
+        ws.send(state(id, t, 6778 + i * 100));
+      });
+      t += SAMPLE_S;
+    };
+    while (t <= BACKLOG_S) sendNext();
+    const timer = setInterval(sendNext, 100);
+    ws.onClose(() => clearInterval(timer));
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("playback-mode")).toHaveText("Live", { timeout: 15_000 });
+}
+
+/** First and last time the charts are given, for one satellite or several. */
+export function chartSpan(page: Page): Promise<[number, number] | null> {
+  return page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const t: ArrayLike<number> | undefined = w.__debug_is_multi_satellite
+      ? w.__debug_multi_chart_data?.altitude?.t
+      : w.__debug_chart_data?.t;
+    return t && t.length > 0 ? [t[0], t[t.length - 1]] : null;
+  });
+}
+
+/**
+ * Record the range of the first chart's x axis on each frame that draws it, from
+ * now on. It is worked out from where the tick labels are drawn, to about 1% of
+ * the range, so it is what the reader of the chart sees.
+ */
+export async function recordAxis(page: Page): Promise<() => Promise<[number, number][]>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __axis: [number, number][] };
+    w.__axis = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    let ticks: { x: number; value: number }[] = [];
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, max) {
+      const first = document.querySelector(".uplot canvas");
+      // uPlot centers the labels of the x axis on their ticks, not those of the y axis.
+      if (this.canvas === first && this.textAlign === "center" && /^[\d,.]+$/.test(text)) {
+        ticks.push({ x, value: Number(text.replaceAll(",", "")) });
+      }
+      return fillText.call(this, text, x, y, max);
+    };
+    // The chart may be drawn more than once in a frame: only the last one counts.
+    const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...rect) {
+      if (this.canvas === document.querySelector(".uplot canvas")) ticks = [];
+      return clearRect.apply(this, rect);
+    };
+    const frame = () => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".uplot canvas");
+      const plot = document.querySelector<HTMLElement>(".uplot .u-over");
+      if (ticks.length > 1 && canvas && plot) {
+        const scale = canvas.width / canvas.clientWidth;
+        const [a, b] = [ticks[0], ticks[ticks.length - 1]];
+        const at = (px: number) =>
+          a.value + ((px * scale - a.x) / (b.x - a.x)) * (b.value - a.value);
+        w.__axis.push([at(plot.offsetLeft), at(plot.offsetLeft + plot.clientWidth)]);
+      }
+      ticks = [];
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  return () => page.evaluate(() => (window as unknown as { __axis: [number, number][] }).__axis);
+}
+
+/** Whether an axis read by `recordAxis` shows `range`. */
+export function showsRange(axis: [number, number] | undefined, range: [number, number]): boolean {
+  const tolerance = 0.02 * (range[1] - range[0]);
+  return (
+    axis !== undefined &&
+    Math.abs(axis[0] - range[0]) < tolerance &&
+    Math.abs(axis[1] - range[1]) < tolerance
+  );
+}

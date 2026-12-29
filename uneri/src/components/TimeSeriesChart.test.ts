@@ -12,6 +12,8 @@ const uPlotMocks = vi.hoisted(() => {
     setSeries: ReturnType<typeof vi.fn>;
     root: HTMLDivElement;
     series: any[];
+    select: { left: number; width: number };
+    scales: { x: { min?: number; max?: number } };
   }> = [];
   const ctorSpy = vi.fn();
   return { instances, ctorSpy };
@@ -22,18 +24,33 @@ vi.mock("uplot", async () => {
   const MockUPlot = vi.fn(function (this: any, opts: any, data: any, container: HTMLElement) {
     uPlotMocks.ctorSpy(opts, data, container);
     const root = document.createElement("div");
-    const inst = {
+    // uPlot shows all of new data.
+    const scaleToData = (next: any) => {
+      inst.scales.x = { min: next[0][0], max: next[0][next[0].length - 1] };
+    };
+    const inst: any = {
       opts,
       data,
       root,
       series: opts.series ?? [],
       setData: vi.fn((next: any) => {
         inst.data = next;
+        scaleToData(next);
       }),
       setSize: vi.fn(),
       destroy: vi.fn(),
       setSeries: vi.fn(),
+      select: { left: 0, width: 0 },
+      // A plot 100 px wide.
+      posToVal: (px: number) =>
+        inst.scales.x.min + (px / 100) * (inst.scales.x.max - inst.scales.x.min),
+      scales: { x: { min: undefined, max: undefined } },
+      batch: (fn: () => void) => fn(),
+      setScale: vi.fn((_key: string, range: { min: number; max: number }) => {
+        inst.scales.x = range;
+      }),
     };
+    scaleToData(data);
     uPlotMocks.instances.push(inst);
     return inst;
   }) as any;
@@ -460,6 +477,110 @@ describe("TimeSeriesChart lifecycle", () => {
 
     act(() => {
       root.unmount();
+    });
+  });
+
+  describe("dragged over", () => {
+    let root: ReturnType<typeof createRoot>;
+    const onZoom = vi.fn();
+    const render = (last: number | null) =>
+      act(() => {
+        const data: [Float64Array, Float64Array] | null =
+          last === null ? null : [new Float64Array([0, last]), new Float64Array([1, 2])];
+        root.render(
+          React.createElement(TimeSeriesChart, { title: "Alt", yLabel: "km", data, onZoom }),
+        );
+      });
+    const chart = () => uPlotMocks.instances[0];
+    const fire = (type: "mousedown" | "mouseup", button = 0) => {
+      const event = { button, target: chart().root };
+      chart().opts.cursor.bind[type](chart(), chart().root, () => null)(event);
+    };
+    const release = (left: number, width: number) => {
+      chart().select = { left, width };
+      fire("mouseup");
+      chart().select = { left: 0, width: 0 };
+    };
+    beforeEach(() => {
+      onZoom.mockClear();
+      root = createRoot(host);
+    });
+    afterEach(() => act(() => root.unmount()));
+
+    it("does not zoom into all of an axis whose end is rounded in the selection", () => {
+      render(100);
+      chart().scales.x = { min: 0.2, max: 0.9 };
+      expect(chart().posToVal(100)).toBeLessThan(0.9);
+      fire("mousedown");
+      release(0, 100);
+      expect(onZoom).not.toHaveBeenCalled();
+    });
+
+    it("rests its x axis from the press on, and draws the new data", () => {
+      render(100);
+      fire("mousedown");
+      render(200);
+      expect(chart().data[0][1]).toBe(200);
+      expect(chart().scales.x).toEqual({ min: 0, max: 100 });
+      release(20, 40);
+      expect(onZoom.mock.calls).toEqual([[20, 60]]);
+      // The caller has yet to answer to the zoom, which a click does not undo.
+      chart().scales.x = { min: 20, max: 60 };
+      fire("mousedown");
+      release(0, 0);
+      expect(chart().scales.x).toEqual({ min: 20, max: 60 });
+      render(300);
+      expect(chart().scales.x).toEqual({ min: 0, max: 300 });
+    });
+
+    it("catches up with the data on a release that zooms into nothing", () => {
+      for (const [left, width] of [
+        [20, 0],
+        [0, 100],
+      ]) {
+        render(100);
+        fire("mousedown");
+        render(200);
+        release(left, width);
+        expect(chart().scales.x).toEqual({ min: 0, max: 200 });
+      }
+      expect(onZoom).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing for a chart that was built again since the press", () => {
+      render(100);
+      fire("mousedown");
+      act(() => {
+        root.render(
+          React.createElement(TimeSeriesChart, { title: "Alt", yLabel: "m", data: null, onZoom }),
+        );
+      });
+      expect(uPlotMocks.instances).toHaveLength(2);
+      release(20, 40);
+      expect(onZoom).not.toHaveBeenCalled();
+    });
+
+    it("goes on when another button is released", () => {
+      render(100);
+      fire("mousedown");
+      fire("mouseup", 2);
+      render(200);
+      expect(chart().scales.x).toEqual({ min: 0, max: 100 });
+    });
+
+    it("reports nothing without data, nor when new data scales the axis", () => {
+      render(null);
+      fire("mousedown");
+      release(20, 40);
+      render(100);
+      fire("mousedown");
+      render(null);
+      // uPlot keeps the axis it had when the data goes.
+      chart().scales.x = { min: 0, max: 100 };
+      release(20, 40);
+      render(100);
+      render(200);
+      expect(onZoom).not.toHaveBeenCalled();
     });
   });
 });

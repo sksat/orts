@@ -1993,6 +1993,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   渡す。([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 
 #### Fixed
+- `TimeSeriesChart` を操作している最中に新しいデータが届いても、操作が取り消されなくなった。
+  これまではデータが届くたびにチャートを作り直していたため、live のチャートでは、拡大する
+  ためのドラッグが途中で切れ、凡例で隠した系列がまた表示されていた。ドラッグ中は横軸が
+  動かず、新しいデータの描画と同時にドラッグを終えても拡大される。`onZoom` はドラッグでだけ
+  呼び、データ全体を表示するダブルクリックでは呼ばない。
+  ([#669](https://github.com/sksat/orts/pull/669), [#671](https://github.com/sksat/orts/pull/671))
 - 単一衛星のチャートの worker が、uneri を使う page で読み込めるようになった。build は
   出力した worker のファイルを `/assets/chartDataWorker-….js` で参照していて、これは
   使う側の site のパスなので、そこに uneri のファイルは無い。worker は起動せず、orts の

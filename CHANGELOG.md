@@ -2572,6 +2572,12 @@ section is subdivided by package.
   `{ bundles: getJsDelivrBundles() }`. ([#171](https://github.com/sksat/orts/pull/171), [#638](https://github.com/sksat/orts/pull/638))
 
 #### Fixed
+- `TimeSeriesChart` keeps what the user does with it when new data arrives. The
+  chart was built again on every update, so on a live chart a drag to zoom was
+  cut short and a series hidden from the legend came back. The time axis also
+  rests during a drag, and a drag that ends just as new data is drawn is no
+  longer ignored. `onZoom` is called for a drag only, not for the double click
+  that shows all the data. ([#669](https://github.com/sksat/orts/pull/669), [#671](https://github.com/sksat/orts/pull/671))
 - The single-satellite chart worker loads in the page that uses uneri. The
   build referred to the worker file it emits as `/assets/chartDataWorker-….js`,
   a path on the consumer's site where nothing of uneri's is, so the worker
