@@ -459,34 +459,35 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
             if err <= 1.0 {
                 // Accept step
                 let t_next = self.t + h;
+                let mut k13 = None;
+                // Before the end of the step is projected: a predicate that
+                // breaks inside the step stops the walk short of it.
+                if let Some(times) = self.sample_times(t_next) {
+                    let (t0, start) = (self.t, &self.state);
+                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, &y8);
+                    let state_at = |t: f64| dense.at((t - t0) / h);
+                    if let Some((t, state, reason)) =
+                        offer_samples(times, state_at, &mut callback, &event_check)?
+                    {
+                        self.state = state;
+                        self.t = t;
+                        return Ok(AdvanceOutcome::Event { reason });
+                    }
+                    k13 = Some(dense.k13);
+                }
                 let mut y = y8;
                 // FSAL stage 13 is `f(t_next, y)`, which is exactly what the
                 // next step's first stage evaluates: the cache stays empty and
                 // the next step does it, at the projected state. Only sampling
                 // evaluates it here, and then the cache keeps it.
-                let raw_end = self.sample_interval.is_some().then(|| y.clone());
                 let projection = y.project(t_next);
                 // A projection can also produce non-finite values (a division
                 // by a zero norm, say); the raw check above cannot see that.
                 if !y.is_finite() {
                     return Err(IntegrationError::NonFiniteState { t: t_next });
                 }
-                if let (Some(times), Some(raw_end)) = (self.sample_times(t_next), &raw_end) {
-                    let (t0, start) = (self.t, &self.state);
-                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, raw_end);
-                    if let Some((t, state, reason)) = offer_samples(
-                        times,
-                        |t: f64| dense.at((t - t0) / h),
-                        &mut callback,
-                        &event_check,
-                    )? {
-                        self.state = state;
-                        self.t = t;
-                        return Ok(AdvanceOutcome::Event { reason });
-                    }
-                    if !projection.changed() {
-                        self.k1 = Some(dense.k13);
-                    }
+                if !projection.changed() {
+                    self.k1 = k13;
                 }
                 self.state = y;
                 self.t = t_next;
@@ -644,7 +645,39 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                     roots.scan_step(t0, h, &y8, raw_step)?
                 };
 
-                let raw_end = self.sample_interval.is_some().then(|| y8.clone());
+                // Before the end of the step is projected: a predicate that
+                // breaks inside the step stops the walk short of it.
+                let t_located = match &located {
+                    StepRoots::None => t_next,
+                    StepRoots::Found { t, .. } => *t,
+                };
+                let mut k13 = None;
+                if let Some(times) = self.sample_times(t_located) {
+                    let (t0, start) = (self.t, &self.state);
+                    // The whole step's interpolant, also where a root cut the
+                    // step short: it was accepted, and the root lies inside it.
+                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, &y8);
+                    let state_at = |t: f64| dense.at((t - t0) / h);
+                    match offer_samples(times, state_at, &mut callback, &event_check) {
+                        Ok(None) => {}
+                        // The walk stops before a root the search may have
+                        // found, so that one is not reached.
+                        Ok(Some((t, state, reason))) => {
+                            roots.discard_hits();
+                            roots.check(t, &state)?;
+                            self.state = state;
+                            self.t = t;
+                            roots.apply(self.t, &self.state);
+                            return Ok(RootOutcome::Event { reason });
+                        }
+                        Err(e) => {
+                            roots.discard_hits();
+                            return Err(e);
+                        }
+                    }
+                    k13 = Some(dense.k13);
+                }
+
                 let (mut y, t_committed, outcome) = match located {
                     StepRoots::None => (y8, t_next, None),
                     StepRoots::Found {
@@ -675,26 +708,8 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 // walk that fails must leave the caller on the last state it
                 // accepted.
                 roots.check(t_committed, &y)?;
-                if let (Some(times), Some(raw_end)) = (self.sample_times(t_committed), &raw_end) {
-                    let (t0, start) = (self.t, &self.state);
-                    // The whole step's interpolant, also where a root cut the
-                    // step short: it was accepted, and the root lies inside it.
-                    let dense = Dense853::new(self.system, t0, start, h, &k1, &inner, raw_end);
-                    if let Some((t, state, reason)) = offer_samples(
-                        times,
-                        |t: f64| dense.at((t - t0) / h),
-                        &mut callback,
-                        &event_check,
-                    )? {
-                        // The walk stops before the root, which is not reached.
-                        roots.discard_hits();
-                        self.state = state;
-                        self.t = t;
-                        return Ok(RootOutcome::Event { reason });
-                    }
-                    if outcome.is_none() && !projection.changed() {
-                        self.k1 = Some(dense.k13);
-                    }
+                if outcome.is_none() && !projection.changed() {
+                    self.k1 = k13;
                 }
                 self.state = y;
                 self.t = t_committed;

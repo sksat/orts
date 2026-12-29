@@ -279,13 +279,8 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
             if err <= 1.0 {
                 // Accept step
                 let t_next = self.t + h;
-                let mut y = y5;
-                let projection = y.project(t_next);
-                // A projection can also produce non-finite values (a division
-                // by a zero norm, say); the raw check above cannot see that.
-                if !y.is_finite() {
-                    return Err(IntegrationError::NonFiniteState { t: t_next });
-                }
+                // Before the end of the step is projected: a predicate that
+                // breaks inside the step stops the walk short of it.
                 if let Some(times) = self.sample_times(t_next) {
                     let (t0, start) = (self.t, &self.state);
                     let state_at =
@@ -297,6 +292,13 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                         self.t = t;
                         return Ok(AdvanceOutcome::Event { reason });
                     }
+                }
+                let mut y = y5;
+                let projection = y.project(t_next);
+                // A projection can also produce non-finite values (a division
+                // by a zero norm, say); the raw check above cannot see that.
+                if !y.is_finite() {
+                    return Err(IntegrationError::NonFiniteState { t: t_next });
                 }
                 self.state = y;
                 self.t = t_next;
@@ -458,6 +460,37 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                     roots.scan_step(t0, h, &y5, raw_step)?
                 };
 
+                // Before the end of the step is projected: a predicate that
+                // breaks inside the step stops the walk short of it.
+                let t_located = match &located {
+                    StepRoots::None => t_next,
+                    StepRoots::Found { t, .. } => *t,
+                };
+                if let Some(times) = self.sample_times(t_located) {
+                    let (t0, start) = (self.t, &self.state);
+                    // The whole step's interpolant, also where a root cut the
+                    // step short: it was accepted, and the root lies inside it.
+                    let state_at =
+                        |t: f64| dp_interpolate(start, h, &k1, &inner, &k7, (t - t0) / h);
+                    match offer_samples(times, state_at, &mut callback, &event_check) {
+                        Ok(None) => {}
+                        // The walk stops before a root the search may have
+                        // found, so that one is not reached.
+                        Ok(Some((t, state, reason))) => {
+                            roots.discard_hits();
+                            roots.check(t, &state)?;
+                            self.state = state;
+                            self.t = t;
+                            roots.apply(self.t, &self.state);
+                            return Ok(RootOutcome::Event { reason });
+                        }
+                        Err(e) => {
+                            roots.discard_hits();
+                            return Err(e);
+                        }
+                    }
+                }
+
                 let (mut y, t_committed, outcome) = match located {
                     StepRoots::None => (y5, t_next, None),
                     StepRoots::Found {
@@ -485,22 +518,6 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper<'a, S> {
                 // walk that fails must leave the caller on the last state it
                 // accepted.
                 roots.check(t_committed, &y)?;
-                if let Some(times) = self.sample_times(t_committed) {
-                    let (t0, start) = (self.t, &self.state);
-                    // The whole step's interpolant, also where a root cut the
-                    // step short: it was accepted, and the root lies inside it.
-                    let state_at =
-                        |t: f64| dp_interpolate(start, h, &k1, &inner, &k7, (t - t0) / h);
-                    if let Some((t, state, reason)) =
-                        offer_samples(times, state_at, &mut callback, &event_check)?
-                    {
-                        // The walk stops before the root, which is not reached.
-                        roots.discard_hits();
-                        self.state = state;
-                        self.t = t;
-                        return Ok(RootOutcome::Event { reason });
-                    }
-                }
                 self.state = y;
                 self.t = t_committed;
                 // `k7 = f(t_next, y5)` is the next first stage only while the

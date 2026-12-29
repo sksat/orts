@@ -416,6 +416,136 @@ mod tests {
                     assert!((stepper.t() - core::f64::consts::FRAC_PI_2).abs() < 1e-2);
                 }
 
+                /// `x`, whose projection gives NaN for a time past `bad_from`.
+                #[derive(Clone, Debug)]
+                struct Breaking {
+                    x: State<1, 2>,
+                    bad_from: f64,
+                }
+
+                impl OdeState for Breaking {
+                    fn zero_like(&self) -> Self {
+                        Self { x: self.x.zero_like(), ..*self }
+                    }
+                    fn axpy(&self, scale: f64, other: &Self) -> Self {
+                        Self { x: self.x.axpy(scale, &other.x), ..*self }
+                    }
+                    fn scale(&self, factor: f64) -> Self {
+                        Self { x: self.x.scale(factor), ..*self }
+                    }
+                    fn is_finite(&self) -> bool {
+                        self.x.is_finite()
+                    }
+                    fn error_norm(&self, y_next: &Self, error: &Self, tol: &Tolerances) -> f64 {
+                        self.x.error_norm(&y_next.x, &error.x, tol)
+                    }
+                    fn project(&mut self, t: f64) -> Projection {
+                        if t > self.bad_from {
+                            self.x = self.x.scale(f64::NAN);
+                            return Projection::Changed;
+                        }
+                        Projection::Unchanged
+                    }
+                }
+
+                struct BreakingOscillator;
+                impl DynamicalSystem for BreakingOscillator {
+                    type State = Breaking;
+                    fn derivatives(&self, _t: f64, s: &Breaking) -> Breaking {
+                        Breaking { x: State::from_derivative(*s.x.dy(), -s.x.y()), ..*s }
+                    }
+                }
+
+                impl RootEvent<Breaking> for Zero {
+                    fn value(&self, _t: f64, y: &Breaking) -> f64 {
+                        y.x.y()[0]
+                    }
+                }
+
+                /// A step from 1.4 to 1.8, over the root at `pi / 2`.
+                fn breaking_from(bad_from: f64) -> Breaking {
+                    Breaking {
+                        x: State::new(vector![1.4_f64.cos()], vector![-1.4_f64.sin()]),
+                        bad_from,
+                    }
+                }
+
+                #[test]
+                fn a_break_inside_a_step_comes_before_the_end_it_does_not_reach() {
+                    let stop = |t: f64, _: &Breaking| {
+                        if t > 1.45 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+                    };
+                    // 1.5 is a sample, 1.8 the end of the step.
+                    let stepper = || {
+                        $solver
+                            .stepper(&BreakingOscillator, breaking_from(1.55), 1.4, 0.4, tol(1e-2))
+                            .sample_every(0.1)
+                    };
+                    let mut plain = stepper();
+                    let outcome = plain.advance_to(1.8, |_, _| {}, stop).unwrap();
+                    assert!(matches!(outcome, AdvanceOutcome::Event { .. }));
+                    assert!((plain.t() - 1.5).abs() < 1e-12);
+
+                    let events: [&dyn RootEvent<Breaking>; 1] = [&Zero];
+                    let mut slots = [RootSlot::new()];
+                    let mut roots = RootSet::new(&events, &mut slots, RootSearch::default()).unwrap();
+                    let mut rooted = stepper();
+                    let outcome = rooted.advance_to_roots(1.8, |_, _| {}, stop, &mut roots).unwrap();
+                    assert!(matches!(outcome, RootOutcome::Event { .. }));
+                    assert!((rooted.t() - 1.5).abs() < 1e-12);
+                }
+
+                #[test]
+                fn a_sample_that_is_not_finite_leaves_no_hit() {
+                    let events: [&dyn RootEvent<Breaking>; 1] = [&Zero];
+                    let mut slots = [RootSlot::new()];
+                    let mut roots = RootSet::new(&events, &mut slots, RootSearch::default()).unwrap();
+                    let mut stepper = $solver
+                        .stepper(&BreakingOscillator, breaking_from(1.45), 1.4, 0.4, tol(1e-2))
+                        .sample_every(0.1);
+                    let result = stepper.advance_to_roots(
+                        1.8,
+                        |_, _| {},
+                        |_, _| ControlFlow::<()>::Continue(()),
+                        &mut roots,
+                    );
+                    assert!(
+                        matches!(result, Err(IntegrationError::NonFiniteState { t }) if (t - 1.5).abs() < 1e-12)
+                    );
+                    assert_eq!(roots.hits().count(), 0);
+                    assert_eq!(stepper.t(), 1.4, "the walk stays where it was");
+                }
+
+                /// The guard of the root at `pi / 2` holds on to that time until
+                /// the walk has moved on, and a sample it stops at is a move.
+                #[test]
+                fn stopping_at_a_sample_moves_the_guards_on() {
+                    let system = Oscillator::default();
+                    let events: [&dyn RootEvent<State<1, 2>>; 1] = [&Zero];
+                    let mut slots = [RootSlot::new()];
+                    let mut roots = RootSet::new(&events, &mut slots, RootSearch::default()).unwrap();
+                    let mut stepper = $solver
+                        .stepper(&system, at_cosine(), 0.0, 1.0, tol(1e-7))
+                        .sample_every(0.1);
+                    let go_on = |_: f64, _: &State<1, 2>| ControlFlow::<()>::Continue(());
+                    let _ = stepper.advance_to_roots(3.0, |_, _| {}, go_on, &mut roots).unwrap();
+                    assert!(roots.guard(0).is_on_boundary());
+
+                    let outcome = stepper
+                        .advance_to_roots(
+                            3.0,
+                            |_, _| {},
+                            |t, _| {
+                                if t > 1.65 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+                            },
+                            &mut roots,
+                        )
+                        .unwrap();
+                    assert!(matches!(outcome, RootOutcome::Event { .. }));
+                    assert!((stepper.t() - 1.7).abs() < 1e-12);
+                    assert!(!roots.guard(0).is_on_boundary());
+                }
+
                 #[test]
                 fn an_interval_that_cannot_advance_is_refused() {
                     for interval in [0.0, -1.0, f64::NAN, f64::INFINITY] {
