@@ -125,6 +125,15 @@ uPlot の AlignedData に変換して描画。
 downsampling なしの軽量クエリ。`WHERE t > coldTMax ORDER BY t`。
 毎 tick 実行。cold snapshot 以降の新着データのみ取得。
 
+### query の窓 (timeRange と fetchWindow)
+
+`timeRange` だけを渡すと、窓はデータの最新時刻に追従する (`[latestT - timeRange, ∞)`)。
+最新でない時刻を表示する consumer は `fetchWindow` で区間 `[tMin, tMax]` を渡し、cold / hot の両方をその区間に限る。
+Worker は渡された区間の行を返すだけで、表示時刻での切り出しは consumer が行う。
+
+`fetchWindow` が動いても、実行中の query の結果は捨てずに送り、次の tick で新しい区間を query する。
+再生中は区間が動き続けるため、捨てると query が区間の移動より遅い間は何も表示されない。
+
 ### cold/hot マージ
 
 ```

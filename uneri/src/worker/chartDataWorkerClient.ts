@@ -6,7 +6,7 @@
  */
 
 import type { DuckDBInitOptions } from "../db/duckdb.js";
-import type { TimeRange } from "../hooks/useTimeSeriesStore.js";
+import type { FetchWindow, TimeRange } from "../hooks/useTimeSeriesStore.js";
 import type { ChartDataMap } from "../types.js";
 import type {
   MainToWorkerMessage,
@@ -74,9 +74,9 @@ export class ChartDataWorkerClient {
     this.send({ type: "update-schema", schema });
   }
 
-  /** Update time range and max points configuration. */
-  configure(timeRange: TimeRange, maxPoints: number): void {
-    this.send({ type: "configure", timeRange, maxPoints });
+  /** Update time range, max points and the interval to query (see `configure` in the protocol). */
+  configure(timeRange: TimeRange, maxPoints: number, fetchWindow: FetchWindow | null = null): void {
+    this.send({ type: "configure", timeRange, maxPoints, fetchWindow });
   }
 
   /** Turn compaction of the table on (the default) or off. */

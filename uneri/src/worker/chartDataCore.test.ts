@@ -745,3 +745,106 @@ describe("ChartDataCore compaction", () => {
     expect(compactionChecks(conn)).toBe(0);
   });
 });
+
+describe("ChartDataCore fetch window", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => {
+      vi.useRealTimers();
+    };
+  });
+
+  /** The `t` column of the last chart payload. */
+  function lastTimes(posted: WorkerToMainMessage[]): number[] | undefined {
+    const last = posted.filter((m) => m.type === "chart-data").at(-1);
+    return last && Array.from(new Float64Array(last.buffers[0]));
+  }
+
+  /** Rows every 100 s from 0 to 1000 s, charted over the last 300 s. */
+  async function setupWindowed() {
+    const s = setup();
+    await init(s.core);
+    s.core.handle({ type: "configure", timeRange: 300, maxPoints: 2000 });
+    s.core.handle({
+      type: "ingest",
+      rows: rows(...Array.from({ length: 11 }, (_, i) => i * 100)),
+      latestT: 1000,
+    });
+    await s.core.tickOnce();
+    return s;
+  }
+
+  function moveTo(core: ChartDataCore, tMin: number, tMax: number) {
+    core.handle({
+      type: "configure",
+      timeRange: 300,
+      maxPoints: 2000,
+      fetchWindow: { tMin, tMax },
+    });
+  }
+
+  it("answers for the window instead of the last timeRange seconds", async () => {
+    const { core, posted } = await setupWindowed();
+    expect(lastTimes(posted)).toEqual([700, 800, 900, 1000]);
+
+    moveTo(core, 100, 400);
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([100, 200, 300, 400]);
+    // Nor does the incremental query of a later tick reach past it.
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([100, 200, 300, 400]);
+  });
+
+  it("follows the newest row again once the window is cleared", async () => {
+    const { core, posted } = await setupWindowed();
+    moveTo(core, 100, 400);
+    await core.tickOnce();
+
+    core.handle({ type: "configure", timeRange: 300, maxPoints: 2000, fetchWindow: null });
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([700, 800, 900, 1000]);
+  });
+
+  it("adds the rows that arrive inside a window reaching past the data", async () => {
+    const { core, posted } = await setupWindowed();
+    moveTo(core, 800, 1200);
+    await core.tickOnce();
+    core.handle({ type: "ingest", rows: rows(1100, 1200, 1300), latestT: 1300 });
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([800, 900, 1000, 1100, 1200]);
+  });
+
+  it("includes a row that arrives at the start of an empty window", async () => {
+    const { core, conn, posted } = await setupWindowed();
+    moveTo(core, 1100, 1400);
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([]);
+
+    // Until rows arrive, the downsampling query is not repeated.
+    const before = conn.queries.length;
+    await core.tickOnce();
+    expect(conn.queries.slice(before).some((q) => q.startsWith("WITH filtered"))).toBe(false);
+
+    core.handle({ type: "ingest", rows: rows(1100, 1200), latestT: 1200 });
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([1100, 1200]);
+  });
+
+  it("keeps answering while the window moves faster than the queries", async () => {
+    const { core, conn, posted } = await setupWindowed();
+    moveTo(core, 0, 300);
+
+    conn.stallOn((sql) => sql.startsWith("WITH filtered"));
+    const tick = core.tickOnce();
+    await flush();
+    expect(conn.stalledCount).toBe(1);
+    moveTo(core, 200, 500);
+    conn.stallOn(null);
+    conn.releaseStalled();
+    await tick;
+    // The answer for the window it was asked for, then the one asked for since.
+    expect(lastTimes(posted)).toEqual([0, 100, 200, 300]);
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([200, 300, 400, 500]);
+  });
+});

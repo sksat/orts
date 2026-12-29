@@ -197,13 +197,29 @@ export class FakeDuckDBConn {
 
     // Anything else is treated as a derived SELECT: return the t column plus
     // one placeholder column per derived expression (the expressions
-    // themselves are not evaluated).
+    // themselves are not evaluated). Bounds on `t` are applied; rows are not
+    // downsampled.
     const from = sql.match(/FROM (\S+)/);
-    const ts = from ? [...this.tValuesOf(from[1])].sort((a, b) => a - b) : [];
+    const ts = from ? [...this.tValuesOf(from[1])].filter(whereOnT(sql)).sort((a, b) => a - b) : [];
     return {
       getChildAt: (i) => (i === 0 ? vector(ts) : vector(ts.map(() => 0))),
     };
   }
+}
+
+/** The `WHERE t >= a AND t <= b` / `WHERE t > a` bounds of a derived SELECT. */
+function whereOnT(sql: string): (t: number) => boolean {
+  const where = sql.match(/WHERE (t [<>]=? \S+(?: AND t [<>]=? [^\s)]+)*)/)?.[1] ?? "";
+  const bounds = [...where.matchAll(/t ([<>]=?) ([^\s)]+)/g)].map(([, op, v]) => ({
+    op,
+    value: Number(v),
+  }));
+  return (t) =>
+    bounds.every(({ op, value }) => {
+      if (op === ">=") return t >= value;
+      if (op === "<=") return t <= value;
+      return op === ">" ? t > value : t < value;
+    });
 }
 
 function emptyResult(): FakeResult {

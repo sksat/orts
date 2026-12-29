@@ -2383,6 +2383,10 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- With the charts limited to a time range such as `5 min`, seeking back shows the
+  range before the time sought to. The chart of a single satellite came up empty,
+  or without its left part: only the last seconds of the data were fetched,
+  whatever the playback time was. ([#663](https://github.com/sksat/orts/pull/663))
 - The orbit view shows the body axes of a satellite drawn with a 3D model, such as
   the ISS. They were about 4% of the model's size and hidden inside it.
 - Opening a CSV of one satellite shows its altitude, specific energy, angular
@@ -2496,6 +2500,10 @@ section is subdivided by package.
 ### `uneri` (npm: `@sksat/uneri`)
 
 #### Added
+- A `fetchWindow` option (`{ tMin, tMax }`) on `useTimeSeriesStoreWorker`, and the
+  same argument to `ChartDataWorkerClient.configure()`, query that interval of the
+  data instead of its last `timeRange` seconds, for a chart that shows a time other
+  than the newest. ([#663](https://github.com/sksat/orts/pull/663))
 - A `compaction` option on `useTimeSeriesStoreWorker` (the `set-compaction` /
   `multi-set-compaction` worker messages, `setCompaction()` on both clients)
   turns DuckDB compaction off for finite data, which then keeps every row. It

@@ -17,7 +17,8 @@ import { createOrbitSchema } from "../db/orbitSchema.js";
 import { duckdbBundles } from "../duckdbBundles.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
-import { type ChartPlayback, chartCursorTime } from "../utils/chartCursorTime.js";
+import { chartCursorTime } from "../utils/chartCursorTime.js";
+import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -31,7 +32,7 @@ export interface UseSimulationDataOptions {
   ingestBuffers: Map<string, IngestBufferType<OrbitPoint>>;
   chartBuffer: ChartBuffer;
   chartBufferVersion: number;
-  playback: ChartPlayback;
+  playback: ChartFetchPlayback;
   timeRange: TimeRange;
   /** The active source's kind: a file's DuckDB tables are never compacted. */
   sourceKind: SourceKind | null;
@@ -260,6 +261,9 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     [isMultiSatellite, simInfo, queryRange, chartBuffer],
   );
 
+  // Where the chart's data ends: the playback time, or the newest sample.
+  const chartCurrentTime = chartCursorTime(playback);
+
   // Charts: single-satellite mode (Worker-based)
   // DuckDB tick loop runs entirely in a Web Worker, keeping the main thread free.
   // Disabled in multi-satellite mode (uses useMultiSatelliteStoreWorker instead).
@@ -267,6 +271,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     schema: orbitSchema,
     ingestBufferRef: singleIngestBufferRef,
     timeRange,
+    fetchWindow: chartFetchWindow(playback, timeRange),
     enabled: !isMultiSatellite,
     clientRef: workerClientRef,
     duckDB: { bundles: duckdbBundles },
@@ -303,9 +308,6 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   }, [multiChartData]);
 
   const chartsLoading = isMultiSatellite ? multiChartsLoading : singleChartsLoading;
-
-  // Chart current time
-  const chartCurrentTime = chartCursorTime(playback);
 
   // Live chart data: bypass DuckDB, read directly from ChartBuffer
   const liveChartData = useMemo((): ChartDataMap | null => {

@@ -1830,6 +1830,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- チャートの表示範囲を `5 min` などに絞って過去へ seek したとき、seek した時刻までの
+  範囲が表示されるようにした。これまでは、再生時刻に関係なくデータの末尾の範囲だけを
+  取得していたので、単一衛星のチャートが空になるか、左側が欠けていた。
+  ([#663](https://github.com/sksat/orts/pull/663))
 - 軌道ビューで、ISS のように 3D モデルで描く衛星の機体軸が見えるようにした。これまでは長さがモデルの
   約 4% で、モデルの中に隠れていた。
 - 衛星が 1 機の CSV を開いたとき、高度・比エネルギー・角運動量・速さのチャートが正しい値を
@@ -1923,6 +1927,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `uneri` (npm: `@sksat/uneri`)
 
 #### Added
+- `useTimeSeriesStoreWorker` の `fetchWindow` option (`{ tMin, tMax }`) と
+  `ChartDataWorkerClient.configure()` の同名の引数で、データの末尾の `timeRange` 秒の
+  代わりに、指定した区間を query できる。最新でない時刻を表示するチャートで使う。
+  ([#663](https://github.com/sksat/orts/pull/663))
 - `useTimeSeriesStoreWorker` の `compaction` option (worker への `set-compaction` /
   `multi-set-compaction` の message、両 client の `setCompaction()`) で、終わりのある
   データでは DuckDB の compaction を止め、全行を保持できる。worker の生存中に変えられる。

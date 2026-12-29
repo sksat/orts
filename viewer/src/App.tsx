@@ -246,6 +246,7 @@ export function App() {
       isLive: realtimePlayback.snapshot.isLive,
       isPlaying: realtimePlayback.snapshot.isPlaying,
       currentTime: realtimePlayback.snapshot.currentTime,
+      speed: realtimePlayback.snapshot.speed,
     },
     timeRange,
     sourceKind,

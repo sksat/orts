@@ -21,6 +21,12 @@ export const DISPLAY_MAX_POINTS = 2000;
 /** Time range for chart display: null = all history, number = last N seconds. */
 export type TimeRange = number | null;
 
+/** A closed interval of data time to query. */
+export interface FetchWindow {
+  readonly tMin: number;
+  readonly tMax: number;
+}
+
 /** Compute the minimum t value for a chart query given a time range window. */
 export function computeTMin(timeRange: TimeRange, latestT: number): number | undefined {
   if (timeRange == null) return undefined;

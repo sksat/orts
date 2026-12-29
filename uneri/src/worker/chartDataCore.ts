@@ -23,7 +23,12 @@ import {
   queryDerivedIncremental,
   replaceRows,
 } from "../db/store.js";
-import { computeTMin, DISPLAY_MAX_POINTS, type TimeRange } from "../hooks/useTimeSeriesStore.js";
+import {
+  computeTMin,
+  DISPLAY_MAX_POINTS,
+  type FetchWindow,
+  type TimeRange,
+} from "../hooks/useTimeSeriesStore.js";
 import type { ChartDataMap, TableSchema } from "../types.js";
 import { mergeChartData, trimChartDataLeft } from "../utils/mergeChartData.js";
 import {
@@ -31,6 +36,7 @@ import {
   type RowTuple,
   sameColumns,
   sameDerived,
+  sameFetchWindow,
   type WorkerTableSchema,
   type WorkerToMainMessage,
 } from "./protocol.js";
@@ -70,6 +76,7 @@ export class ChartDataCore {
   private schema: WorkerTableSchema | null = null;
   private disposed = false;
   private timeRange: TimeRange = null;
+  private fetchWindow: FetchWindow | null = null;
   private maxPoints: number = DISPLAY_MAX_POINTS;
   private latestT = -Infinity;
   private earliestT = Infinity;
@@ -178,6 +185,13 @@ export class ChartDataCore {
           this.coldRefreshNeeded = true;
           this.queryEpoch++;
         }
+        // No epoch bump: during playback the window keeps moving, and an answer
+        // for the previous one still holds correct rows. Dropping it would leave
+        // the chart without an update for as long as queries are slower than
+        // the window.
+        const fetchWindow = msg.fetchWindow ?? null;
+        if (!sameFetchWindow(fetchWindow, this.fetchWindow)) this.coldRefreshNeeded = true;
+        this.fetchWindow = fetchWindow;
         break;
       }
 
@@ -517,6 +531,9 @@ export class ChartDataCore {
         // Only claim the table holds data if it is still the same table: a
         // column change accepted during the insert makes these rows stale.
         if (epoch === this.datasetEpoch) this.hasData = true;
+        // The incremental query starts after the newest row of the snapshot; an
+        // empty one has none to start from.
+        if (this.coldSnapshot?.t.length === 0) this.coldRefreshNeeded = true;
         this.ingestRetryCount = 0;
       } catch (e) {
         console.warn("chartDataWorker: insert failed:", e);
@@ -547,6 +564,7 @@ export class ChartDataCore {
     if (this.queuedRebuild != null || this.pendingRebuild != null) return;
     const tableSchema = this.toTableSchema(this.schema);
     const epoch = this.queryEpoch;
+    const fetchWindow = this.fetchWindow;
 
     this.ticksSinceCold++;
     // From the same object the query is built with, so a mid-flight schema
@@ -569,8 +587,13 @@ export class ChartDataCore {
     if (needsCold) {
       // COLD PATH: full downsampled query
       try {
-        const tMin = computeTMin(this.timeRange, this.latestT);
-        const snapshot = await queryDerived(this.conn, tableSchema, tMin, this.maxPoints);
+        const snapshot = await queryDerived(
+          this.conn,
+          tableSchema,
+          fetchWindow?.tMin ?? computeTMin(this.timeRange, this.latestT),
+          this.maxPoints,
+          fetchWindow?.tMax,
+        );
         if (this.queryEpoch !== epoch) {
           // Schema, window or dataset changed while this query ran: its answer
           // describes the old one. Leave coldRefreshNeeded set and retry.
@@ -584,7 +607,8 @@ export class ChartDataCore {
             : -Infinity;
         this.hotBuffer = null;
         this.ticksSinceCold = 0;
-        this.coldRefreshNeeded = false;
+        // The window may have moved while the query ran.
+        this.coldRefreshNeeded = !sameFetchWindow(fetchWindow, this.fetchWindow);
 
         // Compaction
         this.coldQueryCount++;
@@ -597,15 +621,20 @@ export class ChartDataCore {
       } catch (e) {
         console.warn("chartDataWorker: cold query failed:", e);
       }
-    } else if (this.timeRange != null) {
+    } else if (this.timeRange != null || fetchWindow != null) {
       // HOT PATH: incremental query (only for windowed mode).
       // In "All" mode, skip hot queries — the downsampled cold snapshot
       // already covers the full range, and incremental additions are
       // sub-pixel and don't justify the query + render cost.
       try {
-        const tMin = computeTMin(this.timeRange, this.latestT);
+        const tMin = fetchWindow?.tMin ?? computeTMin(this.timeRange, this.latestT);
         const hotLowerBound = tMin != null ? Math.max(this.coldTMax, tMin) : this.coldTMax;
-        const hot = await queryDerivedIncremental(this.conn, tableSchema, hotLowerBound);
+        const hot = await queryDerivedIncremental(
+          this.conn,
+          tableSchema,
+          hotLowerBound,
+          fetchWindow?.tMax,
+        );
         if (this.queryEpoch !== epoch) {
           this.coldRefreshNeeded = true;
           return;
@@ -634,9 +663,8 @@ export class ChartDataCore {
 
     if (this.coldSnapshot != null) {
       let merged = mergeChartData(this.coldSnapshot, this.hotBuffer, derivedNames);
-      if (this.timeRange != null) {
-        merged = trimChartDataLeft(merged, this.latestT - this.timeRange, derivedNames);
-      }
+      const tMin = fetchWindow?.tMin ?? computeTMin(this.timeRange, this.latestT);
+      if (tMin != null) merged = trimChartDataLeft(merged, tMin, derivedNames);
       this.sendChartData(merged);
     }
   }
