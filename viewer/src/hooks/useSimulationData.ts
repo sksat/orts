@@ -17,6 +17,7 @@ import { createOrbitSchema } from "../db/orbitSchema.js";
 import { duckdbBundles } from "../duckdbBundles.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
+import { bufferSpansMore } from "../utils/bufferSpansMore.js";
 import { chartCursorTime } from "../utils/chartCursorTime.js";
 import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
@@ -366,6 +367,17 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     return data;
   }, [visibleArrays, duckdbColumns]);
 
+  // What the live buffer holds of the interval shown, for while DuckDB has not
+  // answered for it: right after a pause, a seek or the end of a file load. It
+  // may be only the newest part, as the buffer drops its oldest points.
+  const bufferedChartData = useMemo((): ChartDataMap | null => {
+    void effectiveChartVersion;
+    if (isLive || isMultiSatellite || chartBuffer.length === 0) return null;
+    const tMax = chartCurrentTime ?? chartBuffer.latestT;
+    const window = chartBuffer.getWindow(timeRange === null ? -Infinity : tMax - timeRange, tMax);
+    return window.t.length > 0 ? window : null;
+  }, [isLive, isMultiSatellite, effectiveChartVersion, chartBuffer, chartCurrentTime, timeRange]);
+
   // Zoom reset: clear when returning to live or when time range changes
   const prevIsLiveRef = useRef(isLive);
   const prevTimeRangeRef = useRef(timeRange);
@@ -384,7 +396,11 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // 2. Live + zoom covered by ChartBuffer → ChartBuffer.getWindow (instant)
   // 3. Zoom outside ChartBuffer → local DuckDB query result
   // 4. Non-live / fallback → DuckDB useTimeSeriesStore
-  const visibleChartData = liveChartData ?? localZoomData ?? duckdbChartData;
+  // 5. DuckDB has less of the interval than the live buffer → what the buffer holds of it
+  const duckdbLags =
+    bufferedChartData !== null && bufferSpansMore(bufferedChartData.t, duckdbChartData?.t ?? []);
+  const visibleChartData =
+    liveChartData ?? localZoomData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
 
   // The same for one satellite: what the charts render, after the live buffer
   // or DuckDB has answered. A test can read a column's values here, where the
@@ -392,9 +408,13 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // arrived.
   useEffect(() => {
     if (import.meta.env.DEV) {
-      (window as unknown as Record<string, unknown>).__debug_chart_data = visibleChartData;
+      const debug = window as unknown as Record<string, unknown>;
+      debug.__debug_chart_data = visibleChartData;
+      // Null while the chart is drawn from the live buffer.
+      debug.__debug_duckdb_chart_data =
+        visibleChartData === duckdbChartData ? duckdbChartData : null;
     }
-  }, [visibleChartData]);
+  }, [visibleChartData, duckdbChartData]);
 
   const resetZoomState = useCallback(() => {
     lastSentRangeRef.current = null;

@@ -2387,6 +2387,11 @@ section is subdivided by package.
   range before the time sought to. The chart of a single satellite came up empty,
   or without its left part: only the last seconds of the data were fetched,
   whatever the playback time was. ([#663](https://github.com/sksat/orts/pull/663))
+- The chart of one satellite no longer goes blank for a moment after a file
+  finishes loading (about 0.5 to 1 s for a short file), or after a seek with a
+  time range selected. The chart waited for DuckDB to answer for the range
+  shown; until it does, the chart now draws the points of that range the viewer
+  already holds. ([#670](https://github.com/sksat/orts/pull/670))
 - The orbit view shows the body axes of a satellite drawn with a 3D model, such as
   the ISS. They were about 4% of the model's size and hidden inside it.
 - Opening a CSV of one satellite shows its altitude, specific energy, angular
