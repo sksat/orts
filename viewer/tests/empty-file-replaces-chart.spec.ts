@@ -82,4 +82,5 @@ test("a file with no points shows no chart from before a multi-satellite file", 
   await expect(info).toContainText("0 points", { timeout: 10_000 });
   await expect(info).not.toContainText("100 points");
   await expect.poll(() => chartSpan(page), { timeout: 10_000 }).toBeNull();
+  await expect(page.getByText("Loading DuckDB...")).toHaveCount(0, { timeout: 30_000 });
 });

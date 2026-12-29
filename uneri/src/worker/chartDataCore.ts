@@ -475,8 +475,10 @@ export class ChartDataCore {
     this.hotBuffer = null;
 
     // A rebuild is a full replacement, so an empty one must empty the chart.
-    // The tick loop stops querying once hasData is false, so send it here.
-    if (!this.hasData) this.sendEmptyChartData();
+    // The tick loop stops querying once hasData is false, so send it here. Even
+    // if nothing was sent before: the main thread is waiting to hear that the
+    // dataset is loaded.
+    if (!this.hasData) this.postEmptyChartData();
   }
 
   private async tick(): Promise<void> {
@@ -761,6 +763,10 @@ export class ChartDataCore {
   /** Broadcast an empty dataset once, so the chart clears instead of freezing. */
   private sendEmptyChartData(): void {
     if (this.lastSentRowCount === 0) return;
+    this.postEmptyChartData();
+  }
+
+  private postEmptyChartData(): void {
     const empty: ChartDataMap = { t: new Float64Array(0) };
     for (const d of this.schema?.derived ?? []) {
       empty[d.name] = new Float64Array(0);

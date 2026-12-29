@@ -639,6 +639,15 @@ describe("ChartDataCore rebuild", () => {
     expect(chartRowCounts(posted)).toHaveLength(sent);
   });
 
+  it("answers an empty rebuild even if it has sent no rows before", async () => {
+    const { core, posted } = setup();
+    await init(core);
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([0]);
+  });
+
   it("broadcasts an empty dataset after an empty rebuild", async () => {
     const { core, conn, posted } = setup();
     await init(core);
