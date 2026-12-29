@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { IngestBuffer } from "../db/IngestBuffer.js";
 import type { TableSchema, TimePoint } from "../types.js";
 import type { RowTuple, WorkerTableSchema } from "../worker/protocol.js";
-import type { TimeRange } from "./useTimeSeriesStore.js";
+import type { FetchWindow, TimeRange } from "./useTimeSeriesStore.js";
 import {
   drainToWorker,
   type WorkerSyncState,
@@ -33,7 +33,12 @@ type Call =
   | { kind: "update-schema"; schema: WorkerTableSchema }
   | { kind: "ingest"; rows: RowTuple[] }
   | { kind: "rebuild"; rows: RowTuple[] }
-  | { kind: "configure"; timeRange: TimeRange; maxPoints: number }
+  | {
+      kind: "configure";
+      timeRange: TimeRange;
+      maxPoints: number;
+      fetchWindow: FetchWindow | null;
+    }
   | { kind: "set-compaction"; enabled: boolean };
 
 function fakeClient(): { calls: Call[]; client: WorkerSyncTarget } {
@@ -44,17 +49,39 @@ function fakeClient(): { calls: Call[]; client: WorkerSyncTarget } {
       updateSchema: (schema) => calls.push({ kind: "update-schema", schema }),
       ingest: (rows) => calls.push({ kind: "ingest", rows }),
       rebuild: (rows) => calls.push({ kind: "rebuild", rows }),
-      configure: (timeRange, maxPoints) => calls.push({ kind: "configure", timeRange, maxPoints }),
+      configure: (timeRange, maxPoints, fetchWindow) =>
+        calls.push({ kind: "configure", timeRange, maxPoints, fetchWindow }),
       setCompaction: (enabled) => calls.push({ kind: "set-compaction", enabled }),
     },
   };
 }
 
 function syncState(schema: TableSchema<Point>): WorkerSyncState<Point> {
-  return { schema, timeRange: null, maxPoints: 2000, compaction: true };
+  return { schema, timeRange: null, fetchWindow: null, maxPoints: 2000, compaction: true };
 }
 
 describe("drainToWorker", () => {
+  it("forwards a moved fetch window once, comparing it by value", () => {
+    const { calls, client } = fakeClient();
+    const buffer = new IngestBuffer<Point>();
+    const sent = syncState(EARTH_SCHEMA);
+    const at = (tMin: number, tMax: number) => ({
+      ...syncState(EARTH_SCHEMA),
+      fetchWindow: { tMin, tMax },
+    });
+
+    drainToWorker(client, buffer, at(0, 300), sent);
+    drainToWorker(client, buffer, at(0, 300), sent);
+    drainToWorker(client, buffer, at(75, 375), sent);
+    drainToWorker(client, buffer, syncState(EARTH_SCHEMA), sent);
+
+    expect(calls.map((c) => c.kind === "configure" && c.fetchWindow)).toEqual([
+      { tMin: 0, tMax: 300 },
+      { tMin: 75, tMax: 375 },
+      null,
+    ]);
+  });
+
   it("sends a changed schema before the rows produced by it", () => {
     const { calls, client } = fakeClient();
     const buffer = new IngestBuffer<Point>();
@@ -149,7 +176,9 @@ describe("drainToWorker", () => {
     drainToWorker(client, buffer, { ...syncState(EARTH_SCHEMA), timeRange: 300 }, sent);
     drainToWorker(client, buffer, { ...syncState(EARTH_SCHEMA), timeRange: 300 }, sent);
 
-    expect(calls).toEqual([{ kind: "configure", timeRange: 300, maxPoints: 2000 }]);
+    expect(calls).toEqual([
+      { kind: "configure", timeRange: 300, maxPoints: 2000, fetchWindow: null },
+    ]);
     expect(sent.timeRange).toBe(300);
   });
 });

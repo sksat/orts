@@ -39,6 +39,7 @@ export type { UseDuckDBReturn } from "./hooks/useDuckDB.js";
 // Hooks
 export { useDuckDB } from "./hooks/useDuckDB.js";
 export type {
+  FetchWindow,
   TimeRange,
   UseTimeSeriesStoreOptions,
   UseTimeSeriesStoreReturn,

@@ -16,10 +16,12 @@ import {
   type RowTuple,
   sameColumns,
   sameDerived,
+  sameFetchWindow,
   type WorkerTableSchema,
 } from "../worker/protocol.js";
 import {
   DISPLAY_MAX_POINTS,
+  type FetchWindow,
   type TimeRange,
   type UseTimeSeriesStoreReturn,
 } from "./useTimeSeriesStore.js";
@@ -29,6 +31,12 @@ export interface UseTimeSeriesStoreWorkerOptions<T extends TimePoint> {
   ingestBufferRef: React.RefObject<IngestBuffer<T>>;
   /** Show only last N seconds of data, or null for all history. */
   timeRange?: TimeRange;
+  /**
+   * Query this interval instead of the last `timeRange` seconds of the data,
+   * for a chart that shows a time other than the newest. null (the default)
+   * follows the newest row. Compared by value.
+   */
+  fetchWindow?: FetchWindow | null;
   /** Maximum number of points to display (default: DISPLAY_MAX_POINTS). */
   maxPoints?: number;
   /** Polling interval in ms for draining the IngestBuffer (default: 250). */
@@ -70,7 +78,7 @@ export interface WorkerSyncTarget {
   updateSchema(schema: WorkerTableSchema): void;
   ingest(rows: RowTuple[], latestT: number): void;
   rebuild(rows: RowTuple[], latestT: number): void;
-  configure(timeRange: TimeRange, maxPoints: number): void;
+  configure(timeRange: TimeRange, maxPoints: number, fetchWindow: FetchWindow | null): void;
   setCompaction(enabled: boolean): void;
 }
 
@@ -78,6 +86,7 @@ export interface WorkerSyncTarget {
 export interface WorkerSyncState<T extends TimePoint> {
   schema: TableSchema<T>;
   timeRange: TimeRange;
+  fetchWindow: FetchWindow | null;
   maxPoints: number;
   compaction: boolean;
 }
@@ -133,9 +142,14 @@ export function drainToWorker<T extends TimePoint>(
     }
   }
 
-  if (current.timeRange !== sent.timeRange || current.maxPoints !== sent.maxPoints) {
-    client.configure(current.timeRange, current.maxPoints);
+  if (
+    current.timeRange !== sent.timeRange ||
+    current.maxPoints !== sent.maxPoints ||
+    !sameFetchWindow(current.fetchWindow, sent.fetchWindow)
+  ) {
+    client.configure(current.timeRange, current.maxPoints, current.fetchWindow);
     sent.timeRange = current.timeRange;
+    sent.fetchWindow = current.fetchWindow;
     sent.maxPoints = current.maxPoints;
   }
 }
@@ -147,6 +161,7 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
     schema,
     ingestBufferRef,
     timeRange = null,
+    fetchWindow = null,
     maxPoints = DISPLAY_MAX_POINTS,
     drainInterval = 250,
     tickInterval,
@@ -168,6 +183,8 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
   schemaRef.current = schema;
   const timeRangeRef = useRef(timeRange);
   timeRangeRef.current = timeRange;
+  const fetchWindowRef = useRef(fetchWindow);
+  fetchWindowRef.current = fetchWindow;
   const maxPointsRef = useRef(maxPoints);
   maxPointsRef.current = maxPoints;
   const compactionRef = useRef(compaction);
@@ -179,7 +196,13 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
   // lifecycle gate, not a drain-time read.
 
   // Track what the Worker was last told, to detect changes
-  const sentRef = useRef<WorkerSyncState<T>>({ schema, timeRange, maxPoints, compaction: true });
+  const sentRef = useRef<WorkerSyncState<T>>({
+    schema,
+    timeRange,
+    fetchWindow,
+    maxPoints,
+    compaction: true,
+  });
 
   const clientRef = useRef<ChartDataWorkerClient | null>(null);
 
@@ -213,10 +236,11 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
       duckDB: duckDBRef.current,
     });
 
-    client.configure(timeRangeRef.current, maxPointsRef.current);
+    client.configure(timeRangeRef.current, maxPointsRef.current, fetchWindowRef.current);
     sentRef.current = {
       schema: schemaRef.current,
       timeRange: timeRangeRef.current,
+      fetchWindow: fetchWindowRef.current,
       maxPoints: maxPointsRef.current,
       // What a new Worker starts with; the first drain sends a change.
       compaction: true,
@@ -235,6 +259,7 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
         {
           schema: schemaRef.current,
           timeRange: timeRangeRef.current,
+          fetchWindow: fetchWindowRef.current,
           maxPoints: maxPointsRef.current,
           compaction: compactionRef.current,
         },

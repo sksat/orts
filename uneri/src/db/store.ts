@@ -293,7 +293,8 @@ export async function queryDerived(
 // Incremental query (no downsampling — for hot path)
 
 /**
- * Build a simple SELECT for new rows after `tAfter`, with no downsampling.
+ * Build a simple SELECT for new rows after `tAfter` (up to `tMax` when given),
+ * with no downsampling.
  * Used for the hot path in cold/hot incremental updates.
  *
  * Relies on the monotonicity contract: t is strictly increasing, so
@@ -301,10 +302,11 @@ export async function queryDerived(
  *
  * Derived columns must be row-local (no window functions or aggregation).
  */
-export function buildIncrementalQuery(schema: TableSchema, tAfter: number): string {
+export function buildIncrementalQuery(schema: TableSchema, tAfter: number, tMax?: number): string {
   const derivedCols = schema.derived.map((d) => `${d.sql} AS ${d.name}`);
   const selectCols = derivedCols.length > 0 ? `t, ${derivedCols.join(", ")}` : "t";
-  return `SELECT ${selectCols} FROM ${schema.tableName} WHERE t > ${tAfter} ORDER BY t`;
+  const upper = tMax != null ? ` AND t <= ${tMax}` : "";
+  return `SELECT ${selectCols} FROM ${schema.tableName} WHERE t > ${tAfter}${upper} ORDER BY t`;
 }
 
 /**
@@ -315,8 +317,9 @@ export async function queryDerivedIncremental(
   conn: AsyncDuckDBConnection,
   schema: TableSchema,
   tAfter: number,
+  tMax?: number,
 ): Promise<ChartDataMap> {
-  const sql = buildIncrementalQuery(schema, tAfter);
+  const sql = buildIncrementalQuery(schema, tAfter, tMax);
   const result = await conn.query(sql);
 
   const t = result.getChildAt(0)!.toArray() as Float64Array;

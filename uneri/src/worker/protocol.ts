@@ -7,7 +7,7 @@
  */
 
 import type { DuckDBInitOptions } from "../db/duckdb.js";
-import type { TimeRange } from "../hooks/useTimeSeriesStore.js";
+import type { FetchWindow, TimeRange } from "../hooks/useTimeSeriesStore.js";
 import type { ColumnDef, DerivedColumn } from "../types.js";
 
 // Shared types
@@ -73,6 +73,11 @@ export type MainToWorkerMessage =
       type: "configure";
       timeRange: TimeRange;
       maxPoints: number;
+      /**
+       * Query this interval instead of the last `timeRange` seconds of the
+       * data. null or absent follows the newest row.
+       */
+      fetchWindow?: FetchWindow | null;
     }
   | {
       /**
@@ -191,3 +196,8 @@ export type WorkerToMainMessage =
       keys: string[];
       buffers: ArrayBuffer[];
     };
+
+/** Whether two fetch windows ask for the same interval. */
+export function sameFetchWindow(a: FetchWindow | null, b: FetchWindow | null): boolean {
+  return a === b || (a != null && b != null && a.tMin === b.tMin && a.tMax === b.tMax);
+}
