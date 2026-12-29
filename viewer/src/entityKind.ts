@@ -1,7 +1,7 @@
 /**
  * What a recorded entity is, read off its entity path.
  *
- * The convention is the recorder's (see "entity path の規約" in DESIGN.md):
+ * The convention is the recorder's (see "entity path の規約" in the root DESIGN.md):
  * - `/world/sat/<id>` and below: a satellite
  * - `/world/celestial_body/<id>` and below: that body
  * - anything else under `/world/` — a reference orbit, an error vector: a

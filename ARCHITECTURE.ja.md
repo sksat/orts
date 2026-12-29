@@ -251,7 +251,7 @@ sequenceDiagram
   (`AttitudeViewer` → `AttitudeScene` → `AttitudeSceneContents`) を公開する。
   どちらも「Canvas 込みの wrapper → 利用側の Canvas に配置する scene graph →
   内部レンダラ」の 3 層。共有するのは表示フレーム変換 (`displayFrame.ts`) と
-  `SpacecraftVisual` で、scene graph は共有しない。理由は [DESIGN.md](DESIGN.md)
+  `SpacecraftVisual` で、scene graph は共有しない。理由は [viewer/DESIGN.md](viewer/DESIGN.md)
   を参照。`DirectionArrows` も同じ契約で書いてあり、両方の表示が描く。
 
 ## 6. 設計原則
