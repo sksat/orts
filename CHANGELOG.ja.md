@@ -1866,7 +1866,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   を再起動したときなどに効く。これまでは切れた瞬間に 1 回だけ再接続を試み、server が
   まだ起動していなければ切断されたままだった。いまは、つながるまで 1, 2, 4, … 秒 (最大
   30 秒) の間隔で再接続を続ける。Disconnect を押す、URL を変える、file を開く、の
-  いずれかで止まる。open した socket をすぐ閉じる server にも、同じ間隔で再接続する。
+  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と出る。open した socket をすぐ閉じる server にも、同じ間隔で再接続する。
   これまでは間を置かずに接続を繰り返していた。再接続すると受信済みのデータが消えるのは、
   これまでと同じである。
   ([#627](https://github.com/sksat/orts/pull/627))

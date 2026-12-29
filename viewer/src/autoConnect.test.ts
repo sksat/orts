@@ -2,17 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   type AutoConnectInput,
   autoConnectDelay,
+  isReconnecting,
   REDIAL_BASE_MS,
   REDIAL_MAX_MS,
 } from "./autoConnect.js";
 import type { WsCloseReason, WsConnection } from "./hooks/wsConnection.js";
 
 const URL_A = "ws://localhost:9001/ws";
-const URL_B = "ws://example.test:9001/ws";
 
 const base: AutoConnectInput = {
   connection: { status: "idle" },
-  url: URL_A,
   fileInUse: false,
   manuallyDisconnected: false,
   autoConnectDisabled: false,
@@ -57,21 +56,33 @@ describe("autoConnectDelay", () => {
     expect(delayFor(closed("rejected", 3))).toBeNull();
   });
 
-  it("does not redial the old URL once the user edits it", () => {
-    expect(autoConnectDelay({ ...base, connection: closed("dropped"), url: URL_B })).toBeNull();
-    expect(autoConnectDelay({ ...base, connection: closed("lost"), url: URL_B })).toBeNull();
-  });
-
   it("does not dial while a socket is connecting or open", () => {
     expect(delayFor({ status: "connecting", url: URL_A, redials: 0 })).toBeNull();
     expect(delayFor({ status: "open", url: URL_A, redials: 0, openedAt: 0 })).toBeNull();
   });
 
-  it("does not dial while a file is in use, after a disconnect, or with ?noAutoConnect", () => {
+  it("does not dial while a file is in use, after a disconnect or URL edit, or with ?noAutoConnect", () => {
     for (const connection of [base.connection, closed("dropped")]) {
       expect(autoConnectDelay({ ...base, connection, fileInUse: true })).toBeNull();
       expect(autoConnectDelay({ ...base, connection, manuallyDisconnected: true })).toBeNull();
       expect(autoConnectDelay({ ...base, connection, autoConnectDisabled: true })).toBeNull();
     }
+  });
+});
+
+describe("isReconnecting", () => {
+  it("spans the waits and the dials after a connection was made", () => {
+    expect(isReconnecting(closed("dropped"), 1000)).toBe(true);
+    expect(isReconnecting({ status: "connecting", url: URL_A, redials: 1 }, null)).toBe(true);
+    expect(isReconnecting(closed("failed", 1), 2000)).toBe(true);
+  });
+
+  it("is false for a first dial, an open socket and one that is not redialled", () => {
+    expect(isReconnecting({ status: "idle" }, 0)).toBe(false);
+    expect(isReconnecting({ status: "connecting", url: URL_A, redials: 0 }, null)).toBe(false);
+    expect(isReconnecting({ status: "open", url: URL_A, redials: 1, openedAt: 0 }, null)).toBe(
+      false,
+    );
+    expect(isReconnecting(closed("rejected", 1), null)).toBe(false);
   });
 });

@@ -2,11 +2,9 @@ import { type WsConnection, wasConnected } from "./hooks/wsConnection.js";
 
 export interface AutoConnectInput {
   connection: WsConnection;
-  /** The URL to dial. While the user edits it, the old one is not redialled. */
-  url: string;
   /** A file is the active source, or is being loaded: dialling would stop it. */
   fileInUse: boolean;
-  /** The user pressed Disconnect. */
+  /** The user pressed Disconnect or edited the URL. */
   manuallyDisconnected: boolean;
   /** The page was opened with `?noAutoConnect`. */
   autoConnectDisabled: boolean;
@@ -29,7 +27,6 @@ export const REDIAL_MAX_MS = 30_000;
 // TODO: keep the received data while redialling; dialling clears it.
 export function autoConnectDelay({
   connection,
-  url,
   fileInUse,
   manuallyDisconnected,
   autoConnectDisabled,
@@ -37,7 +34,16 @@ export function autoConnectDelay({
   if (fileInUse || manuallyDisconnected || autoConnectDisabled) return null;
   if (connection.status === "idle") return 0;
   if (connection.status !== "closed" || connection.reason === "rejected") return null;
-  if (connection.url !== url || !wasConnected(connection)) return null;
+  if (!wasConnected(connection)) return null;
   if (connection.reason === "lost") return 0;
   return Math.min(REDIAL_BASE_MS * 2 ** connection.redials, REDIAL_MAX_MS);
+}
+
+/**
+ * Whether the viewer is trying to get back a server it was connected to: it is
+ * dialling it again, or will after `delay` (see `autoConnectDelay`).
+ */
+export function isReconnecting(connection: WsConnection, delay: number | null): boolean {
+  if (connection.status === "connecting") return connection.redials > 0;
+  return connection.status === "closed" && delay !== null;
 }

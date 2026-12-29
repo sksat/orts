@@ -8,7 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import appStyles from "./App.module.css";
 import { unitAttitude } from "./attitude.js";
-import { autoConnectDelay } from "./autoConnect.js";
+import { autoConnectDelay, isReconnecting } from "./autoConnect.js";
 import { resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
@@ -350,6 +350,16 @@ export function App() {
     wsSource.disconnect();
   }, [wsSource.disconnect]);
 
+  // The URL is editable whenever no socket is open. An edit gives up the old
+  // server: a dial to it that is under way, and any later one.
+  const handleWsUrlChange = useCallback(
+    (url: string) => {
+      setWsUrl(url);
+      handleDisconnect();
+    },
+    [handleDisconnect],
+  );
+
   // Coordinator: file load
   // Source switching is deferred until the file is validated (CSV parsed / RRD ready)
   // via the onBeforeEmit callback to avoid destroying the session on invalid files
@@ -363,7 +373,8 @@ export function App() {
         // Set manualDisconnectRef to suppress auto-connect until fileSourceActive
         // becomes true (set by useFileSource right after this callback returns).
         manualDisconnectRef.current = true;
-        if (wsSource.isConnected) wsSource.disconnect();
+        // Also closes a socket that is still connecting.
+        wsSource.disconnect();
         resetBuffers();
         simData.resetZoomState();
         setActiveSourceId(file.name.endsWith(".rrd") ? RRD_SOURCE_ID : CSV_SOURCE_ID, "file");
@@ -375,7 +386,6 @@ export function App() {
       });
     },
     [
-      wsSource.isConnected,
       wsSource.disconnect,
       fileSource.loadFile,
       resetBuffers,
@@ -426,28 +436,23 @@ export function App() {
   handleConnectRef.current = handleConnect;
   const noAutoConnect = new URLSearchParams(window.location.search).has("noAutoConnect");
 
+  const dialDelay = autoConnectDelay({
+    connection: wsSource.connection,
+    fileInUse: fileSource.fileSourceActive || fileSource.fileLoading,
+    manuallyDisconnected: manualDisconnectRef.current,
+    autoConnectDisabled: noAutoConnect,
+  });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each closed connection is dialled again, also after the same delay as the one before.
   useEffect(() => {
-    const delay = autoConnectDelay({
-      connection: wsSource.connection,
-      url: wsUrl,
-      fileInUse: fileSource.fileSourceActive || fileSource.fileLoading,
-      manuallyDisconnected: manualDisconnectRef.current,
-      autoConnectDisabled: noAutoConnect,
-    });
-    if (delay === null) return;
-    if (delay === 0) {
+    if (dialDelay === null) return;
+    if (dialDelay === 0) {
       handleConnectRef.current();
       return;
     }
-    const timer = setTimeout(() => handleConnectRef.current(), delay);
+    const timer = setTimeout(() => handleConnectRef.current(), dialDelay);
     return () => clearTimeout(timer);
-  }, [
-    fileSource.fileSourceActive,
-    fileSource.fileLoading,
-    wsSource.connection,
-    wsUrl,
-    noAutoConnect,
-  ]);
+  }, [dialDelay, wsSource.connection]);
 
   // Derived values
   const textureBaseUrl = useMemo(
@@ -887,9 +892,10 @@ export function App() {
       {/* Top status bar (row 1, spans all columns) — minimal */}
       <StatusBar
         isConnected={wsSource.isConnected}
+        isReconnecting={isReconnecting(wsSource.connection, dialDelay)}
         serverState={serverState}
         wsUrl={wsUrl}
-        onWsUrlChange={setWsUrl}
+        onWsUrlChange={handleWsUrlChange}
         onConnect={handleConnect}
         onDisconnect={handleDisconnect}
         onPause={wsSource.handlePause}

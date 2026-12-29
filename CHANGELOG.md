@@ -2424,7 +2424,7 @@ section is subdivided by package.
   at the moment the connection was lost, and stay disconnected if the server
   was not up yet. It now keeps redialling, 1, 2, 4, … and at most 30 s apart,
   until it connects, or until you press Disconnect, change the URL or open a
-  file. A server that closes each socket as it opens is redialled at the same
+  file. The status bar says "Reconnecting…" meanwhile. A server that closes each socket as it opens is redialled at the same
   intervals instead of in a tight loop. As before, reconnecting clears the data
   already received.
   ([#627](https://github.com/sksat/orts/pull/627))
