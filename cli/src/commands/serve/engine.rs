@@ -1780,6 +1780,88 @@ orbit = {{ type = "circular", altitude = {altitude} }}
         }
     }
 
+    /// Past its period, an orbit around Venus still carries what the Sun's
+    /// third-body pull did to it over that period.
+    ///
+    /// Equal chords do not show this: a two-body orbit has them too. The
+    /// reference is integrated here from the equation of motion, sharing only
+    /// the Sun's position and the constants with the engine.
+    #[test]
+    fn an_orbit_keeps_the_suns_pull_past_its_period() {
+        use nalgebra::Vector3;
+
+        let step = 10.0;
+        let mut init = engine_from_toml(&format!(
+            r#"
+body = "venus"
+epoch = "2026-03-03T00:00:00Z"
+dt = {step}
+output_interval = {step}
+stream_interval = {step}
+
+[[satellites]]
+id = "sat-a"
+orbit = {{ type = "circular", altitude = 400 }}
+"#
+        ))
+        .expect("engine builds");
+        let params = Arc::clone(&init.engine.params);
+        let epoch = params.epoch.expect("the config names an epoch");
+        let start = init.engine.metas[0]
+            .spec
+            .initial_state(params.mu, params.epoch)
+            .expect("a circular orbit has a state");
+        let intervals = (init.engine.metas[0].spec.period / step).ceil() as usize + 1;
+
+        let mut served = Vector3::zeros();
+        for _ in 0..intervals {
+            let out = init
+                .engine
+                .step_chunk(1, &mut NullStreamIo)
+                .expect("a stable orbit propagates");
+            served = Vector3::from(out.states[0].position);
+        }
+
+        // RK4 on r'' = -mu r/|r|^3 + mu_sun ((s - r)/|s - r|^3 - s/|s|^3).
+        let reference = |mu_sun: f64| {
+            let accel = |t: f64, r: Vector3<f64>| {
+                let sun = arika::sun::sun_position_from_body(
+                    arika::body::KnownBody::Venus,
+                    &epoch.add_si_seconds(t).to_tdb(),
+                )
+                .expect("Venus has a Sun ephemeris")
+                .into_inner();
+                let to_sun = sun - r;
+                -params.mu * r / r.norm().powi(3)
+                    + mu_sun * (to_sun / to_sun.norm().powi(3) - sun / sun.norm().powi(3))
+            };
+            let (mut r, mut v) = (*start.position(), *start.velocity());
+            for n in 0..intervals {
+                let t = n as f64 * step;
+                let (k1r, k1v) = (v, accel(t, r));
+                let (k2r, k2v) = (
+                    v + k1v * step / 2.0,
+                    accel(t + step / 2.0, r + k1r * step / 2.0),
+                );
+                let (k3r, k3v) = (
+                    v + k2v * step / 2.0,
+                    accel(t + step / 2.0, r + k2r * step / 2.0),
+                );
+                let (k4r, k4v) = (v + k3v * step, accel(t + step, r + k3r * step));
+                r += (k1r + 2.0 * k2r + 2.0 * k3r + k4r) * step / 6.0;
+                v += (k1v + 2.0 * k2v + 2.0 * k3v + k4v) * step / 6.0;
+            }
+            r
+        };
+        let with_sun = reference(arika::sun::MU);
+        let pull = (with_sun - reference(0.0)).norm();
+        let error = (served - with_sun).norm();
+        assert!(
+            error < 0.05 * pull,
+            "{error} km from the reference, which the Sun moved by {pull} km"
+        );
+    }
+
     #[test]
     fn low_orbit_terminates_and_fills_the_replay_ring() {
         // Below the Kármán line (Earth atmosphere_altitude = 100 km): the
