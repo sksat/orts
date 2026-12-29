@@ -209,8 +209,9 @@ export function TimeSeriesChart({
       };
     }
     if (data && data[0].length >= 2) {
+      // uPlot takes a leading NaN as both ends of the y range and draws nothing.
       return {
-        plotData: data,
+        plotData: [data[0], float64NanToNull(data[1])],
         seriesConfig: [{}, { label: yLabel, stroke: color, width: 1.5 }],
       };
     }

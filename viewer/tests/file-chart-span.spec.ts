@@ -66,3 +66,33 @@ test("a file without velocity charts gaps for what needs it", async ({ page }) =
   const gaps = ["gap", "gap", "gap"];
   expect(columns).toEqual([["value", "value", "value"], gaps, gaps, gaps]);
 });
+
+/** Pixels a chart's canvas draws in colour: the line, as axes and labels are grey. */
+function linePixels(page: Page, title: string): Promise<number> {
+  return page.evaluate((wanted) => {
+    const chart = Array.from(document.querySelectorAll(".uplot")).find(
+      (el) => el.querySelector(".u-title")?.textContent === wanted,
+    );
+    const canvas = chart?.querySelector("canvas");
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return 0;
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = [data[i], data[i + 1], data[i + 2]];
+      if (data[i + 3] > 200 && Math.max(...rgb) - Math.min(...rgb) > 60) count++;
+    }
+    return count;
+  }, title);
+}
+
+test("rows without velocity at the start of a file leave the later ones charted", async ({
+  page,
+}) => {
+  const noVelocity = "6778,0,0,0,0,0,6778,0,0.9,0,0,0";
+  const rows = [0, 10, 20, 30, 40, 50].map((t) => `${t},${t < 20 ? noVelocity : ROW}`);
+  await loadCsv(page, "late-velocity", [...HEAD, ...rows]);
+  for (const title of ["Specific Orbital Energy", "Angular Momentum", "Velocity"]) {
+    await expect.poll(() => linePixels(page, title), { timeout: 30_000 }).toBeGreaterThan(50);
+  }
+});

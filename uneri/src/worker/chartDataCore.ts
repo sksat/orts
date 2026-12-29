@@ -477,8 +477,9 @@ export class ChartDataCore {
     // A rebuild is a full replacement, so an empty one must empty the chart.
     // The tick loop stops querying once hasData is false, so send it here. Even
     // if nothing was sent before: the main thread is waiting to hear that the
-    // dataset is loaded.
-    if (!this.hasData) this.postEmptyChartData();
+    // dataset is loaded. A newer dataset that superseded this one while it ran
+    // sends its own answer.
+    if (!this.hasData && rebuild.epoch === this.datasetEpoch) this.postEmptyChartData();
   }
 
   private async tick(): Promise<void> {

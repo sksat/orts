@@ -2547,6 +2547,9 @@ section is subdivided by package.
   paused or zoomed outside its live buffer. The reference is now relative to
   uneri's own module, and a consumer's bundler copies the file into its
   build. ([#607](https://github.com/sksat/orts/pull/607))
+- `TimeSeriesChart` draws a single series whose first values are missing (`NaN`),
+  for example a file whose first rows have no velocity. The whole line was left
+  out, including the values after them. ([#608](https://github.com/sksat/orts/pull/608))
 - The chart data Worker computed derived columns with the schema it was
   initialized with, so a later central-body change was ignored: switching from
   Earth to the Moon left `altitude` off by 4,640.737 km. The drain step now

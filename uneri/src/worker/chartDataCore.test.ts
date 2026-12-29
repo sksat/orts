@@ -648,6 +648,22 @@ describe("ChartDataCore rebuild", () => {
     expect(chartRowCounts(posted)).toEqual([0]);
   });
 
+  it("leaves the answer to the dataset that superseded an empty rebuild", async () => {
+    const { core, conn, posted } = setup();
+    await init(core);
+    conn.stallOn((sql) => sql === "COMMIT");
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await flush();
+    expect(conn.stalledCount).toBe(1);
+
+    core.handle({ type: "rebuild", rows: rows(0, 1), latestT: 1 });
+    conn.stallOn(null);
+    conn.releaseStalled();
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([2]);
+  });
+
   it("broadcasts an empty dataset after an empty rebuild", async () => {
     const { core, conn, posted } = setup();
     await init(core);
