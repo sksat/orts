@@ -2422,11 +2422,11 @@ section is subdivided by package.
 - The viewer reconnects by itself when the server it was connected to comes
   back, for example after `orts serve` is restarted. It used to redial once,
   at the moment the connection was lost, and stay disconnected if the server
-  was not up yet. It now keeps redialling, 1, 2, 4, … and at most 30 s apart,
+  was not up yet. It now keeps redialling, at intervals that double up to 30 s,
   until it connects, or until you press Disconnect, change the URL or open a
-  file. The status bar says "Reconnecting…" meanwhile. A server that closes each socket as it opens is redialled at the same
-  intervals instead of in a tight loop. As before, reconnecting clears the data
-  already received.
+  file. The status bar says "Reconnecting…" meanwhile. A server that closes
+  each socket as it opens is redialled at such intervals too, instead of in a
+  tight loop. As before, reconnecting clears the data already received.
   ([#627](https://github.com/sksat/orts/pull/627))
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept

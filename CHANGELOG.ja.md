@@ -1864,9 +1864,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   ([#627](https://github.com/sksat/orts/pull/627))
 - 接続していた server が戻ってくると、viewer が自動でつながり直すようにした。`orts serve`
   を再起動したときなどに効く。これまでは切れた瞬間に 1 回だけ再接続を試み、server が
-  まだ起動していなければ切断されたままだった。いまは、つながるまで 1, 2, 4, … 秒 (最大
-  30 秒) の間隔で再接続を続ける。Disconnect を押す、URL を変える、file を開く、の
-  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と出る。open した socket をすぐ閉じる server にも、同じ間隔で再接続する。
+  まだ起動していなければ切断されたままだった。いまは、つながるまで、間隔を倍々に
+  (最大 30 秒まで) 延ばしながら再接続を続ける。Disconnect を押す、URL を変える、file を開く、の
+  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と出る。open した socket をすぐ閉じる server にも、間隔を延ばしながら再接続する。
   これまでは間を置かずに接続を繰り返していた。再接続すると受信済みのデータが消えるのは、
   これまでと同じである。
   ([#627](https://github.com/sksat/orts/pull/627))
