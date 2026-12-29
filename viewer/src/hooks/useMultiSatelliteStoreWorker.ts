@@ -158,9 +158,11 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
   maxPointsRef.current = maxPoints;
   const compactionRef = useRef(compaction);
   compactionRef.current = compaction;
-  // `enabled` is depended on directly by the effect below (it is a
-  // lifecycle gate, not a drain-time read), so no ref snapshot is
-  // needed.
+  // `enabled` gates the Worker's lifecycle through the effect below. The drain
+  // reads it too: a render that disables the hook may already have given it the
+  // next source's buffers, and the timer runs until the effect is cleaned up.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const prevTimeRange = useRef(timeRange);
   const prevMaxPoints = useRef(maxPoints);
@@ -177,6 +179,10 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
   // every `noAutoConnect` entry flow.
   useEffect(() => {
     if (!enabled) return;
+
+    // What the previous Worker answered describes the source it served.
+    setData(null);
+    setIsLoading(true);
 
     // Dynamic import to avoid bundling the Worker when not used
     let cancelled = false;
@@ -222,7 +228,7 @@ export function useMultiSatelliteStoreWorker<T extends TimePoint>(
       let sentCompaction = true;
 
       const drain = () => {
-        if (cancelled) return;
+        if (cancelled || !enabledRef.current) return;
 
         sentSchemaRef.current = forwardBaseSchema(
           client,

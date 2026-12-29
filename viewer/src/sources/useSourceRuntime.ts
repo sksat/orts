@@ -174,7 +174,10 @@ export function useSourceRuntime() {
 
   const resetBuffers = useCallback(() => {
     trailBuffersRef.current.clear();
-    ingestBuffersRef.current.clear();
+    // A new map rather than a cleared one: until the next render, the previous
+    // source's chart Worker still drains the map it was given, and would take
+    // the rows of the source that replaces it.
+    ingestBuffersRef.current = new Map();
     chartBufferRef.current.clear();
     streamingCountRef.current = 0;
     chunkLoadStartedRef.current = false;

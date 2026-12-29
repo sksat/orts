@@ -186,6 +186,11 @@ export function useTimeSeriesStoreWorker<T extends TimePoint>(
   useEffect(() => {
     if (!enabled) return;
 
+    // What the previous Worker answered is not this one's. A Worker sends no
+    // empty result before it has sent rows, so nothing else would clear it.
+    setData(null);
+    setIsLoading(true);
+
     const client = new ChartDataWorkerClient();
     clientRef.current = client;
     if (externalClientRef) externalClientRef.current = client;
