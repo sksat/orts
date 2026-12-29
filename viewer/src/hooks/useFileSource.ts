@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { loadFailureMessage, shortFileName } from "../fileMessage.js";
 import { CSVFileAdapter } from "../sources/CSVFileAdapter.js";
 import { largeFileWarning } from "../sources/fileSize.js";
 import { RrdFileAdapter } from "../sources/RrdFileAdapter.js";
@@ -127,7 +128,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
             }
             handleEvent(sourceId, event);
             setOrbitInfo(
-              `Loaded: ${file.name} | ${pointCount} points | Duration: ${(tMax - tMin).toFixed(1)} s`,
+              `Loaded: ${shortFileName(file.name)} | ${pointCount} points | Duration: ${(tMax - tMin).toFixed(1)} s`,
             );
             setSizeWarning(largeFileWarning(pointCount));
             retireAdapter(adapter);
@@ -138,7 +139,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
             // opened, partial data is already on screen; fileSourceActive
             // stays true so auto-connect doesn't wipe that view.
             if (gateOpened) handleEvent(sourceId, event);
-            setOrbitInfo(`Failed to load ${file.name}: ${event.message}`);
+            setOrbitInfo(loadFailureMessage(file.name, event.message));
             retireAdapter(adapter);
             return;
           default:
@@ -148,7 +149,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
 
       const adapter = new CSVFileAdapter(CSV_SOURCE_ID, file, wrapped);
       fileAdapterRef.current = adapter;
-      setOrbitInfo(`Loading: ${file.name}...`);
+      setOrbitInfo(`Loading: ${shortFileName(file.name)}...`);
       adapter.start();
     },
     [handleEvent, retireAdapter],
@@ -167,7 +168,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
           totalPoints += event.points.length;
         }
         if (event.kind === "complete") {
-          setOrbitInfo(`Loaded: ${file.name} | ${totalPoints} points`);
+          setOrbitInfo(`Loaded: ${shortFileName(file.name)} | ${totalPoints} points`);
           setSizeWarning(largeFileWarning(totalPoints));
           retireAdapter(adapter);
         }
@@ -175,7 +176,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
           // Surface the failure (the UI would otherwise stay on "Loading…"),
           // clean up the worker, and release the eagerly-set file-source
           // flag so a dead load doesn't keep suppressing auto-connect.
-          setOrbitInfo(`Failed to load ${file.name}: ${event.message}`);
+          setOrbitInfo(loadFailureMessage(file.name, event.message));
           setFileSourceActive(false);
           retireAdapter(adapter);
         }
@@ -185,7 +186,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
       fileAdapterRef.current = adapter;
       adapter.start();
       setFileSourceActive(true);
-      setOrbitInfo(`Loading: ${file.name}...`);
+      setOrbitInfo(`Loading: ${shortFileName(file.name)}...`);
     },
     [handleEvent, retireAdapter],
   );

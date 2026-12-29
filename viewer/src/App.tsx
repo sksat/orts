@@ -942,7 +942,11 @@ export function App() {
 
   // In sight whichever panel is open: a file that fails to load says so here.
   const fileNotice = fileSource.orbitInfo && (
-    <div className={panelStyles.notice} role="status" data-testid="orbit-info-file">
+    <div
+      className={`${panelStyles.notice} ${panelStyles.fileNotice}`}
+      role="status"
+      data-testid="orbit-info-file"
+    >
       {fileSource.orbitInfo}
     </div>
   );

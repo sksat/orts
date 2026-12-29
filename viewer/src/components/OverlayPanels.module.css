@@ -74,7 +74,7 @@
   flex: none;
   box-sizing: border-box;
   max-width: 100%;
-  max-height: 5em;
+  max-height: 8em;
   padding: var(--orts-space-sm) var(--orts-space-lg);
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -82,6 +82,12 @@
   border-radius: var(--orts-control-radius);
   color: var(--orts-text-secondary);
   pointer-events: auto;
+}
+
+/* The file's result: it stays at the edge of the column when the column scrolls. */
+.fileNotice {
+  position: sticky;
+  bottom: 0;
 }
 
 .panel[hidden] {
