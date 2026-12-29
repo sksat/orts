@@ -12,7 +12,8 @@ import type { ChartDataMap } from "../types.js";
  */
 export class ChartBuffer {
   private _columns: string[];
-  private _data: Map<string, Float64Array>;
+  private _arrays: Float64Array[];
+  private _tArray: Float64Array;
   private _length = 0;
   private _capacity: number;
 
@@ -21,15 +22,17 @@ export class ChartBuffer {
    * @param capacity Maximum number of points before oldest are dropped.
    */
   constructor(columns: string[], capacity: number) {
-    if (!columns.includes("t")) {
+    const tIndex = columns.indexOf("t");
+    if (tIndex === -1) {
       throw new Error('ChartBuffer: columns must include "t"');
     }
     this._columns = columns;
     this._capacity = capacity;
-    this._data = new Map();
-    for (const col of columns) {
-      this._data.set(col, new Float64Array(capacity));
+    this._arrays = new Array(columns.length);
+    for (let i = 0; i < columns.length; i++) {
+      this._arrays[i] = new Float64Array(capacity);
     }
+    this._tArray = this._arrays[tIndex];
   }
 
   get length(): number {
@@ -53,10 +56,12 @@ export class ChartBuffer {
       this._trimOldest();
     }
     const idx = this._length;
-    for (const col of this._columns) {
-      this._data.get(col)![idx] = values[col] ?? 0;
+    const cols = this._columns;
+    const arrays = this._arrays;
+    for (let i = 0; i < cols.length; i++) {
+      arrays[i][idx] = values[cols[i]] ?? 0;
     }
-    this._length++;
+    this._length = idx + 1;
   }
 
   /**
@@ -64,8 +69,20 @@ export class ChartBuffer {
    * @param rows Array of value objects, one per row.
    */
   pushMany(rows: Record<string, number>[]): void {
-    for (const row of rows) {
-      this.push(row);
+    const cols = this._columns;
+    const arrays = this._arrays;
+    const numCols = cols.length;
+    const capacity = this._capacity;
+    for (let r = 0; r < rows.length; r++) {
+      if (this._length >= capacity) {
+        this._trimOldest();
+      }
+      const row = rows[r];
+      const idx = this._length;
+      for (let c = 0; c < numCols; c++) {
+        arrays[c][idx] = row[cols[c]] ?? 0;
+      }
+      this._length = idx + 1;
     }
   }
 
@@ -75,8 +92,11 @@ export class ChartBuffer {
    */
   toChartData(): ChartDataMap {
     const result: Record<string, Float64Array> = {};
-    for (const col of this._columns) {
-      result[col] = this._data.get(col)!.subarray(0, this._length);
+    const cols = this._columns;
+    const arrays = this._arrays;
+    const len = this._length;
+    for (let i = 0; i < cols.length; i++) {
+      result[cols[i]] = arrays[i].subarray(0, len);
     }
     return result as ChartDataMap;
   }
@@ -86,12 +106,13 @@ export class ChartBuffer {
    * Returns subarray views (zero-copy) for points where tMin <= t <= tMax.
    */
   getWindow(tMin: number, tMax: number): ChartDataMap {
-    const tArr = this._data.get("t")!;
-    const start = this._lowerBound(tArr, tMin);
-    const end = this._upperBound(tArr, tMax);
+    const start = this._lowerBound(this._tArray, tMin);
+    const end = this._upperBound(this._tArray, tMax);
     const result: Record<string, Float64Array> = {};
-    for (const col of this._columns) {
-      result[col] = this._data.get(col)!.subarray(start, end);
+    const cols = this._columns;
+    const arrays = this._arrays;
+    for (let i = 0; i < cols.length; i++) {
+      result[cols[i]] = arrays[i].subarray(start, end);
     }
     return result as ChartDataMap;
   }
@@ -104,22 +125,22 @@ export class ChartBuffer {
   /** The latest time value, or -Infinity if empty. */
   get latestT(): number {
     if (this._length === 0) return -Infinity;
-    return this._data.get("t")![this._length - 1];
+    return this._tArray[this._length - 1];
   }
 
   /** The earliest time value, or Infinity if empty. */
   get earliestT(): number {
     if (this._length === 0) return Infinity;
-    return this._data.get("t")![0];
+    return this._tArray[0];
   }
 
   /** Drop the oldest half of the data when capacity is reached. */
   private _trimOldest(): void {
     const keep = Math.floor(this._length / 2);
     const drop = this._length - keep;
-    for (const col of this._columns) {
-      const arr = this._data.get(col)!;
-      arr.copyWithin(0, drop, this._length);
+    const arrays = this._arrays;
+    for (let i = 0; i < arrays.length; i++) {
+      arrays[i].copyWithin(0, drop, this._length);
     }
     this._length = keep;
   }

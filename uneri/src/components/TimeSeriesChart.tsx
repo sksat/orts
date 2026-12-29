@@ -54,6 +54,70 @@ export function float64NanToNull(arr: Float64Array): (number | null)[] {
   return out;
 }
 
+/**
+ * Pass a Float64Array straight through to uPlot when it contains no NaN gaps
+ * (zero-copy), falling back to `float64NanToNull` only when NaN is present.
+ */
+function toUPlotSeriesData(arr: Float64Array): Float64Array | (number | null)[] {
+  for (let i = 0; i < arr.length; i++) {
+    if (Number.isNaN(arr[i])) {
+      return float64NanToNull(arr);
+    }
+  }
+  return arr;
+}
+
+function isMultiSeriesMode(
+  multiData: MultiSeriesData | null | undefined,
+): multiData is MultiSeriesData {
+  return Boolean(multiData && multiData.series.length > 0);
+}
+
+function resolvePlotData(
+  data: [Float64Array, Float64Array] | null | undefined,
+  multiData: MultiSeriesData | null | undefined,
+): uPlot.AlignedData | null {
+  if (isMultiSeriesMode(multiData)) {
+    if (multiData.t.length >= 2) {
+      return [multiData.t, ...multiData.values.map(toUPlotSeriesData)] as uPlot.AlignedData;
+    }
+    return null;
+  }
+  if (data && data[0].length >= 2) {
+    // uPlot takes a leading NaN as both ends of the y range and draws nothing.
+    const y = toUPlotSeriesData(data[1]);
+    return y === data[1] ? data : ([data[0], y] as uPlot.AlignedData);
+  }
+  return null;
+}
+
+function resolveSeriesConfig(
+  multiData: MultiSeriesData | null | undefined,
+  yLabel: string,
+  color: string,
+  spanGaps: boolean,
+): uPlot.Series[] {
+  if (isMultiSeriesMode(multiData)) {
+    return buildMultiSeriesConfig(multiData.series, spanGaps);
+  }
+  return [{}, { label: yLabel, stroke: color, width: 1.5 }];
+}
+
+function emptyAlignedData(seriesCount: number): uPlot.AlignedData {
+  return Array.from({ length: seriesCount }, () => new Float64Array(0)) as uPlot.AlignedData;
+}
+
+function computeSeriesStructureKey(multiData: MultiSeriesData | null | undefined): string {
+  if (!multiData || multiData.series.length === 0) return "";
+  let key = "";
+  for (let i = 0; i < multiData.series.length; i++) {
+    const s = multiData.series[i];
+    if (i > 0) key += "\x1f";
+    key += `${s.label}\0${s.color}`;
+  }
+  return key;
+}
+
 /** Configuration for a single series in a multi-series chart. */
 export interface SeriesConfig {
   label: string;
@@ -189,148 +253,156 @@ export function TimeSeriesChart({
   const chartRef = useRef<uPlot | null>(null);
   const onZoomRef = useRef(onZoom);
   onZoomRef.current = onZoom;
+  // Latest props ref so structural/resize effects read current values without
+  // re-running on every streaming data update.
+  const latestPropsRef = useRef({ title, yLabel, color, height, spanGaps, data, multiData });
+  latestPropsRef.current = { title, yLabel, color, height, spanGaps, data, multiData };
   // Guard: suppress setScale callback during programmatic updates (setData / setSize / createChart).
   // Only user-initiated drag-zoom should trigger onZoom.
   // Uses a depth counter instead of boolean to handle overlapping programmatic operations
   // (e.g. setData + setSize in same frame). Each operation increments on start and
   // decrements via requestAnimationFrame to cover both sync and async setScale firings.
   const programmaticDepthRef = useRef(0);
-  // Track series count to detect when chart needs recreation.
-  const seriesCountRef = useRef(0);
+  // Track the last (data, multiData) pair already applied to the live uPlot
+  // instance so the data effect skips the redundant setData() right after
+  // construction without dropping a subsequent update after structural-only changes.
+  const lastAppliedRef = useRef<{
+    data: [Float64Array, Float64Array] | null | undefined;
+    multiData: MultiSeriesData | null | undefined;
+  } | null>(null);
 
-  function resolveData(): {
-    plotData: uPlot.AlignedData;
-    seriesConfig: uPlot.Series[];
-  } | null {
-    if (multiData && multiData.series.length > 0 && multiData.t.length >= 2) {
-      return {
-        plotData: [multiData.t, ...multiData.values.map(float64NanToNull)] as uPlot.AlignedData,
-        seriesConfig: buildMultiSeriesConfig(multiData.series, spanGaps),
-      };
-    }
-    if (data && data[0].length >= 2) {
-      // uPlot takes a leading NaN as both ends of the y range and draws nothing.
-      return {
-        plotData: [data[0], float64NanToNull(data[1])],
-        seriesConfig: [{}, { label: yLabel, stroke: color, width: 1.5 }],
-      };
-    }
-    return null;
-  }
+  const seriesStructureKey = computeSeriesStructureKey(multiData);
 
-  function buildOpts(container: HTMLDivElement, seriesConfig: uPlot.Series[]): uPlot.Options {
-    return {
-      title,
-      width: container.clientWidth,
-      height,
-      scales: {
-        x: { time: false },
-        y: { range: safeYRange },
-      },
-      axes: [
+  const createChartRef = useRef(
+    (
+      container: HTMLDivElement,
+      plotData: uPlot.AlignedData,
+      seriesConfig: uPlot.Series[],
+    ): uPlot => {
+      const p = latestPropsRef.current;
+      programmaticDepthRef.current++;
+      const chart = new uPlot(
         {
-          label: "Time (s)",
-          stroke: "#888",
-          grid: { stroke: "rgba(255,255,255,0.05)" },
-        },
-        {
-          label: yLabel,
-          stroke: "#888",
-          grid: { stroke: "rgba(255,255,255,0.05)" },
-        },
-      ],
-      series: seriesConfig,
-      cursor: {
-        show: true,
-        drag: { x: true, y: false },
-      },
-      legend: { show: true, live: true },
-      hooks: {
-        setScale: [
-          (u: uPlot, scaleKey: string) => {
-            if (programmaticDepthRef.current > 0) return;
-            if (scaleKey === "x") {
-              const min = u.scales.x.min;
-              const max = u.scales.x.max;
-              if (min != null && max != null && onZoomRef.current) {
-                onZoomRef.current(min, max);
-              }
-            }
+          title: p.title,
+          width: container.clientWidth,
+          height: p.height,
+          scales: {
+            x: { time: false },
+            y: { range: safeYRange },
           },
-        ],
-      },
-    };
-  }
+          axes: [
+            {
+              label: "Time (s)",
+              stroke: "#888",
+              grid: { stroke: "rgba(255,255,255,0.05)" },
+            },
+            {
+              label: p.yLabel,
+              stroke: "#888",
+              grid: { stroke: "rgba(255,255,255,0.05)" },
+            },
+          ],
+          series: seriesConfig,
+          cursor: {
+            show: true,
+            drag: { x: true, y: false },
+          },
+          legend: { show: true, live: true },
+          hooks: {
+            setScale: [
+              (u: uPlot, scaleKey: string) => {
+                if (programmaticDepthRef.current > 0) return;
+                if (scaleKey === "x") {
+                  const min = u.scales.x.min;
+                  const max = u.scales.x.max;
+                  if (min != null && max != null && onZoomRef.current) {
+                    onZoomRef.current(min, max);
+                  }
+                }
+              },
+            ],
+          },
+        },
+        plotData,
+        container,
+      );
+      requestAnimationFrame(() => {
+        programmaticDepthRef.current--;
+      });
 
-  function createChart(
-    container: HTMLDivElement,
-    plotData: uPlot.AlignedData,
-    seriesConfig: uPlot.Series[],
-  ): uPlot {
-    programmaticDepthRef.current++;
-    const chart = new uPlot(buildOpts(container, seriesConfig), plotData, container);
-    requestAnimationFrame(() => {
-      programmaticDepthRef.current--;
-    });
-    seriesCountRef.current = seriesConfig.length;
+      // Attach Grafana-style legend isolation for multi-series charts (2+ y-series)
+      if (seriesConfig.length > 2) {
+        attachLegendIsolation(chart);
+      }
 
-    // Attach Grafana-style legend isolation for multi-series charts (2+ y-series)
-    if (seriesConfig.length > 2) {
-      attachLegendIsolation(chart);
-    }
+      return chart;
+    },
+  );
 
-    return chart;
-  }
-
+  // Structural lifecycle: create/destroy uPlot only when chart configuration or
+  // series structure changes — never on streaming data updates.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: seriesStructureKey intentionally tracks multiData.series identity/order without re-creating uPlot on data ticks
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
 
-    const resolved = resolveData();
-    const seriesConfig = resolved?.seriesConfig ?? [
-      {},
-      { label: yLabel, stroke: color, width: 1.5 },
-    ];
-    const plotData = resolved?.plotData ?? ([[], []] as uPlot.AlignedData);
+    const p = latestPropsRef.current;
+    const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
+    const plotData = resolvePlotData(p.data, p.multiData) ?? emptyAlignedData(seriesConfig.length);
 
-    chartRef.current = createChart(containerRef.current, plotData, seriesConfig);
+    chartRef.current = createChartRef.current(container, plotData, seriesConfig);
+    lastAppliedRef.current = { data: p.data, multiData: p.multiData };
 
     return () => {
       chartRef.current?.destroy();
       chartRef.current = null;
+      lastAppliedRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [color, createChart, resolveData, yLabel]);
+  }, [title, yLabel, color, spanGaps, seriesStructureKey]);
 
+  // Data update: push new arrays via uPlot.setData() without tearing down DOM/Canvas.
   useEffect(() => {
-    if (!chartRef.current || !containerRef.current) return;
-
-    const resolved = resolveData();
-    if (!resolved) return;
-
-    const { plotData, seriesConfig } = resolved;
-
-    // If series count changed, recreate the chart (uPlot series are fixed at construction).
-    if (seriesConfig.length !== seriesCountRef.current) {
-      chartRef.current.destroy();
-      chartRef.current = createChart(containerRef.current, plotData, seriesConfig);
+    const applied = lastAppliedRef.current;
+    if (applied && applied.data === data && applied.multiData === multiData) {
       return;
     }
+    const chart = chartRef.current;
+    const container = containerRef.current;
+    if (!chart || !container) return;
+
+    const p = latestPropsRef.current;
+    const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
+    const plotData = resolvePlotData(data, multiData) ?? emptyAlignedData(seriesConfig.length);
 
     programmaticDepthRef.current++;
     try {
-      chartRef.current.setData(plotData);
+      chart.setData(plotData);
     } catch {
-      chartRef.current!.destroy();
-      chartRef.current = createChart(containerRef.current, plotData, seriesConfig);
+      chart.destroy();
+      chartRef.current = createChartRef.current(container, plotData, seriesConfig);
     }
+    lastAppliedRef.current = { data, multiData };
     requestAnimationFrame(() => {
       programmaticDepthRef.current--;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createChart, resolveData]);
+  }, [data, multiData]);
 
+  // Resize lifecycle: observe container width once and update size on height changes.
   useEffect(() => {
-    if (!containerRef.current || !chartRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (chartRef.current && container.clientWidth > 0) {
+      programmaticDepthRef.current++;
+      try {
+        chartRef.current.setSize({ width: container.clientWidth, height });
+      } catch {
+        // Ignore transient resize errors; ResizeObserver handles recovery.
+      }
+      requestAnimationFrame(() => {
+        programmaticDepthRef.current--;
+      });
+    }
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -340,16 +412,13 @@ export function TimeSeriesChart({
           try {
             chartRef.current.setSize({ width, height });
           } catch {
-            const container = containerRef.current;
+            const c = containerRef.current;
             const currentData = chartRef.current!.data;
-            const resolved = resolveData();
-            const seriesConfig = resolved?.seriesConfig ?? [
-              {},
-              { label: yLabel, stroke: color, width: 1.5 },
-            ];
-            if (container) {
+            const p = latestPropsRef.current;
+            const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
+            if (c) {
               chartRef.current!.destroy();
-              chartRef.current = createChart(container, currentData, seriesConfig);
+              chartRef.current = createChartRef.current(c, currentData, seriesConfig);
             }
           }
           requestAnimationFrame(() => {
@@ -359,9 +428,9 @@ export function TimeSeriesChart({
       }
     });
 
-    observer.observe(containerRef.current);
+    observer.observe(container);
     return () => observer.disconnect();
-  }, [height, color, createChart, resolveData, yLabel]);
+  }, [height]);
 
   return <div ref={containerRef} data-testid="time-series-chart" style={{ width: "100%" }} />;
 }
