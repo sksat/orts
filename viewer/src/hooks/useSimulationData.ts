@@ -3,7 +3,6 @@ import {
   type ChartBuffer,
   type ChartDataMap,
   IngestBuffer,
-  quantizeChartTime,
   sliceArrays,
   type TimeRange,
   useTimeSeriesStoreWorker,
@@ -18,6 +17,7 @@ import { createOrbitSchema } from "../db/orbitSchema.js";
 import { duckdbBundles } from "../duckdbBundles.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
+import { type ChartPlayback, chartCursorTime } from "../utils/chartCursorTime.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -31,10 +31,7 @@ export interface UseSimulationDataOptions {
   ingestBuffers: Map<string, IngestBufferType<OrbitPoint>>;
   chartBuffer: ChartBuffer;
   chartBufferVersion: number;
-  playback: {
-    isLive: boolean;
-    currentTime: number;
-  };
+  playback: ChartPlayback;
   timeRange: TimeRange;
   /** The active source's kind: a file's DuckDB tables are never compacted. */
   sourceKind: SourceKind | null;
@@ -308,10 +305,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   const chartsLoading = isMultiSatellite ? multiChartsLoading : singleChartsLoading;
 
   // Chart current time
-  const chartCurrentTime = useMemo(() => {
-    if (isLive) return undefined;
-    return quantizeChartTime(playback.currentTime);
-  }, [isLive, playback.currentTime]);
+  const chartCurrentTime = chartCursorTime(playback);
 
   // Live chart data: bypass DuckDB, read directly from ChartBuffer
   const liveChartData = useMemo((): ChartDataMap | null => {
