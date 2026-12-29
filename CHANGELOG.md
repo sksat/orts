@@ -2383,6 +2383,10 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- Pausing keeps the range a live chart is zoomed to. The chart of one satellite
+  went back to the selected time range on a pause. To leave a zoom, double-click
+  the chart, press a time range button, the selected one included, or go back
+  to live from a pause. ([#672](https://github.com/sksat/orts/pull/672))
 - With the charts limited to a time range such as `5 min`, seeking back shows the
   range before the time sought to. The chart of a single satellite came up empty,
   or without its left part: only the last seconds of the data were fetched,
@@ -2532,6 +2536,9 @@ section is subdivided by package.
   `multi-set-compaction` worker messages, `setCompaction()` on both clients)
   turns DuckDB compaction off for finite data, which then keeps every row. It
   may change while the worker lives. ([#608](https://github.com/sksat/orts/pull/608))
+- `TimeSeriesChart` takes `xRange`, the interval of the x axis to show. Pass back
+  what `onZoom` reports, and a zoom stays as new data arrives. `onZoomReset` is
+  called on a double click, which shows all the data again. ([#672](https://github.com/sksat/orts/pull/672))
 - `TimeSeriesChart` takes `spanGaps` (default `true`, the behaviour it had).
   Multi-series data carries a gap wherever one series has no sample at an
   instant another one does, and a line drawn across that gap is right. A
@@ -2553,6 +2560,10 @@ section is subdivided by package.
   rejected promise after terminal failure so a later call retries. ([#76](https://github.com/sksat/orts/pull/76), [#70](https://github.com/sksat/orts/issues/70))
 
 #### Changed
+- `zoomQuery()` on both worker clients also returns the last sample before the
+  range and the first one after it, so that the line crosses the whole range. To
+  show just the range, pass it to `TimeSeriesChart` as `xRange`.
+  ([#672](https://github.com/sksat/orts/pull/672))
 - The multi-satellite chart worker queries DuckDB and sends chart data only when
   something changed since the last time; it did both every two seconds, also while
   the viewer was paused. `MultiChartDataWorkerClient.onData()` calls back right away

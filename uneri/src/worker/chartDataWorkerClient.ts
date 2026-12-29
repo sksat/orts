@@ -104,7 +104,7 @@ export class ChartDataWorkerClient {
     });
   }
 
-  /** Run a zoom query on the Worker's DuckDB and return the result. */
+  /** Query `[tMin, tMax]` in the Worker's DuckDB, with the next sample on each side. */
   zoomQuery(tMin: number, tMax: number, maxPoints: number): Promise<ChartDataMap> {
     if (this.disposed) return Promise.resolve({ t: new Float64Array(0) });
     return new Promise((resolve) => {

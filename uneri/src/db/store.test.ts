@@ -13,6 +13,7 @@ import {
   buildInsertSQLFromRows,
   insertPoints,
   insertRows,
+  queryDerivedAround,
   replacePoints,
   replaceRows,
   withTransaction,
@@ -515,5 +516,40 @@ describe("replaceRows", () => {
 
     // Neither emptied by the DELETE nor half-filled.
     expect(conn.tValuesOf("test_data")).toEqual([1]);
+  });
+});
+
+describe("queryDerivedAround", () => {
+  const timesAround = async (rows: number[], tMin: number, tMax: number) => {
+    const conn = new FakeDuckDBConn() as unknown as AsyncDuckDBConnection;
+    await insertPoints(
+      conn,
+      testSchema,
+      rows.map((t) => ({ t, value: 0, extra: 0 })),
+    );
+    const { t, doubled } = await queryDerivedAround(conn, testSchema, tMin, 100, tMax);
+    expect(doubled).toHaveLength(t.length);
+    return Array.from(t);
+  };
+
+  it("adds the next sample on each side of the window", async () => {
+    expect(await timesAround([0, 10, 20, 30, 40], 15, 25)).toEqual([10, 20, 30]);
+    // Samples on the ends of the window are in it already.
+    expect(await timesAround([0, 10, 20, 30, 40], 10, 30)).toEqual([0, 10, 20, 30, 40]);
+  });
+
+  it("gives the two samples around a window that holds none", async () => {
+    expect(await timesAround([0, 100], 40, 60)).toEqual([0, 100]);
+  });
+
+  it("keeps the order of time where samples share one", async () => {
+    expect(await timesAround([10, 10, 20, 30, 30], 15, 25)).toEqual([10, 10, 20, 30, 30]);
+  });
+
+  it("adds none where the data ends", async () => {
+    expect(await timesAround([10, 20], 0, 15)).toEqual([10, 20]);
+    expect(await timesAround([10, 20], 15, 30)).toEqual([10, 20]);
+    expect(await timesAround([10, 20], 0, 30)).toEqual([10, 20]);
+    expect(await timesAround([], 0, 30)).toEqual([]);
   });
 });

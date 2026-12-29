@@ -1,6 +1,7 @@
 import { type ChartDataMap, type TimeRange, TimeSeriesChart } from "@sksat/uneri";
 import { memo, useMemo, useState } from "react";
 import type { MultiChartDataMap, MultiSeriesData } from "../hooks/buildMultiChartData.js";
+import type { TimeInterval } from "../utils/zoomData.js";
 import { ACCEL_CHART_DEFS, isAccelChartActive } from "./accelCharts.js";
 import styles from "./GraphPanel.module.css";
 import { buildTorqueChartData, isTorqueChartActive, TORQUE_CHART_DEFS } from "./torqueCharts.js";
@@ -34,8 +35,12 @@ interface GraphPanelProps {
   isLoading: boolean;
   timeRange: TimeRange;
   onTimeRangeChange: (range: TimeRange) => void;
+  /** The interval the charts are zoomed to, or null to show all of their data. */
+  zoomRange?: TimeInterval | null;
   /** Called when the user drag-zooms into a time range on any chart. */
   onZoom?: (tMin: number, tMax: number) => void;
+  /** Called when the user double-clicks a chart to leave the zoom. */
+  onZoomReset?: () => void;
   /** Active perturbation names from SimInfo (union across all satellites). */
   activePerturbations?: string[];
   /** Models whose torque can be charted — see `deriveSimInfo`. */
@@ -48,7 +53,9 @@ export const GraphPanel = memo(function GraphPanel({
   isLoading,
   timeRange,
   onTimeRangeChange,
+  zoomRange,
   onZoom,
+  onZoomReset,
   activePerturbations,
   activeTorqueModels,
 }: GraphPanelProps) {
@@ -124,7 +131,9 @@ export const GraphPanel = memo(function GraphPanel({
               data={multiChartData ? null : (singleSeriesData?.[def.metric] ?? null)}
               multiData={multiChartData?.[def.metric]}
               color={def.color}
+              xRange={zoomRange && { min: zoomRange.tMin, max: zoomRange.tMax }}
               onZoom={onZoom}
+              onZoomReset={onZoomReset}
             />
           ))}
           {visibleTorqueDefs.map((def) => (
@@ -133,7 +142,9 @@ export const GraphPanel = memo(function GraphPanel({
               title={def.title}
               yLabel={def.yLabel}
               multiData={torqueData[def.model]}
+              xRange={zoomRange && { min: zoomRange.tMin, max: zoomRange.tMax }}
               onZoom={onZoom}
+              onZoomReset={onZoomReset}
               // A gap here is a sample with no such model, not a sample that
               // landed between another satellite's: drawing across it would
               // state a torque that was never computed.

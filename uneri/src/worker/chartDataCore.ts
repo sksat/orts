@@ -20,6 +20,7 @@ import {
   createTable,
   insertRows,
   queryDerived,
+  queryDerivedAround,
   queryDerivedIncremental,
   replaceRows,
 } from "../db/store.js";
@@ -709,7 +710,7 @@ export class ChartDataCore {
     }
     try {
       const tableSchema = this.toTableSchema(this.schema);
-      const result = await queryDerived(this.conn, tableSchema, tMin, zoomMaxPoints, tMax);
+      const result = await queryDerivedAround(this.conn, tableSchema, tMin, zoomMaxPoints, tMax);
       const { keys, buffers } = serializeChartData(result);
       this.deps.post({ type: "zoom-result", id, keys, buffers }, buffers);
     } catch {

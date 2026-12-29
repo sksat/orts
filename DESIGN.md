@@ -556,13 +556,17 @@ viewer への入力 (WebSocket ストリーム、CSV / RRD ファイル) は、�
 
 | 状態 | データソース |
 |---|---|
-| live (単一衛星) | ChartBuffer (JS)。zoom した範囲が ChartBuffer に収まればその窓 |
+| live (単一衛星) | ChartBuffer (JS)。zoom した範囲の一部でも ChartBuffer に無ければ、zoom の詳細 |
 | live (複数衛星) | DuckDB |
-| zoom (ChartBuffer の範囲外) | DuckDB (downsampled query)。query が失敗したらサーバーの query_range。複数衛星では結果が空のときも query_range |
-| paused / seek | DuckDB。単一衛星で zoom していなければ現在時刻までで切る。結果が届くまでは ChartBuffer (単一衛星) |
+| zoom の詳細 | DuckDB (downsampled query)。query が失敗したらサーバーの query_range。複数衛星では結果が空のときも query_range |
+| paused / seek | DuckDB。単一衛星では現在時刻までで切る。zoom したときは live と同じで、現在時刻では切らない。結果が届くまでは ChartBuffer (単一衛星) |
 | ファイル source | 読み込みの途中は live と同じ。読み込み後は paused と同じ |
 
-live 中は ChartBuffer を読み、zoom した範囲が `[chartBuffer.earliestT, chartBuffer.latestT]` に収まるときはその窓を返す。live でなければ DuckDB を読む。ただし、表示範囲で切った点の期間が DuckDB の結果より ChartBuffer の方が長いあいだは、ChartBuffer から描く。seek の前の範囲の結果が残っているときや、DuckDB への取り込みが途中のときがこれに当たる。間引いた結果の最後の点が現在時刻より大きく手前になるとき (長いファイルの全体を表示して先頭近くへ seek したとき) も、間引いていない点を持つ ChartBuffer から描く。点は手元にあるので、一時停止や読み込みの直後にチャートを空にしないためである。ChartBuffer は古い点を捨てるので、この間に描けるのは範囲の一部だけのことがある (`viewer/src/hooks/useSimulationData.ts`)。
+zoom した範囲は、チャートをダブルクリックするか、時間範囲のボタン (選択中のものを含む) を押すか、一時停止から live に戻るまで保つ。範囲は、表示する横軸の範囲として `TimeSeriesChart` の `xRange` に渡す。データを範囲で切って横軸をデータに合わせさせると、データソースが替わるたびに最初と最後の点の時刻が変わり、横軸が動くためである。
+
+zoom 中は、範囲の全体が ChartBuffer にあれば ChartBuffer から、無ければ、範囲とその両隣の点を DuckDB に問い合わせた結果から描く。その結果が届くまでは、手元にあるデータのうち、範囲内に引ける線の期間が最も長いものを描く (`viewer/src/utils/zoomData.ts`)。両隣の点を加えるのは、範囲の端まで線を引くためで、縦軸の範囲にも、横軸の両端での線の値を含める。範囲の終わりより後の点が結果に無いとき (複数衛星では、無い衛星が 1 つでもあるとき) は、範囲内の最新の行がまだ DuckDB に入っていなかったかもしれないので、DuckDB の行が増えたときと、ChartBuffer が範囲の一部を捨てたときに問い合わせ直す。どの衛星にも範囲より後の点がある結果は、範囲内の行が揃っているので、そのまま使い続ける。DuckDB は古い行を間引くので、後で問い合わせ直すと粗くなることがある。複数衛星で範囲に点が無い結果は、サーバーに求めた詳細が後から DuckDB に入るので、使い続けずに問い合わせ直す。現在時刻で切らないのは、拡大した範囲より前へ seek しても、見ている範囲を空にしないためである。
+
+zoom していないとき、live 中は ChartBuffer を読み、live でなければ DuckDB を読む。ただし、表示範囲で切った点の期間が DuckDB の結果より ChartBuffer の方が長いあいだは、ChartBuffer から描く。seek の前の範囲の結果が残っているときや、DuckDB への取り込みが途中のときがこれに当たる。間引いた結果の最後の点が現在時刻より大きく手前になるとき (長いファイルの全体を表示して先頭近くへ seek したとき) も、間引いていない点を持つ ChartBuffer から描く。点は手元にあるので、一時停止や読み込みの直後にチャートを空にしないためである。ChartBuffer は古い点を捨てるので、この間に描けるのは範囲の一部だけのことがある (`viewer/src/hooks/useSimulationData.ts`)。
 
 ファイルは、読み込みを終えると末尾で一時停止し、そこから live-follow には戻らない。変わらない記録を live と表示しないためで、再生が末尾に届いたときも一時停止する。このため読み込みを終えたファイルのチャートは、DuckDB から描く。読み込みの途中は live-follow で、届いた chunk を ChartBuffer と TrailBuffer で描く。
 

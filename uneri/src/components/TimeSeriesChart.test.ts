@@ -47,6 +47,8 @@ vi.mock("uplot", async () => {
       scales: { x: { min: undefined, max: undefined } },
       batch: (fn: () => void) => fn(),
       setScale: vi.fn((_key: string, range: { min: number; max: number }) => {
+        // uPlot writes to what it is given.
+        range.min = Number(range.min);
         inst.scales.x = range;
       }),
     };
@@ -65,6 +67,7 @@ import {
   type MultiSeriesData,
   safeYRange,
   TimeSeriesChart,
+  withLinesAtEdges,
 } from "./TimeSeriesChart.js";
 
 const mockU = {} as any;
@@ -197,6 +200,40 @@ describe("float64NanToNull", () => {
     const input = new Float64Array([1.0, Infinity, -Infinity, NaN]);
     const result = float64NanToNull(input);
     expect(result).toEqual([1.0, Infinity, -Infinity, null]);
+  });
+});
+
+describe("withLinesAtEdges", () => {
+  const t = [0, 1000, 2000];
+  const chart = (ys: (number | null)[][], series: object = {}) =>
+    ({ data: [t, ...ys], series: [{}, ...ys.map(() => series)] }) as any;
+  const edges = (min: number, max: number) => ({ min, max });
+
+  it("takes in the line between two samples, with only the nearest one given", () => {
+    expect(withLinesAtEdges(chart([[400, 600, 0]]), edges(200, 400), 400, 400)).toEqual([400, 480]);
+  });
+
+  it("takes in every line shown, and none beyond the samples", () => {
+    const two = chart([
+      [0, 100, 100],
+      [0, -100, -100],
+    ]);
+    expect(withLinesAtEdges(two, edges(500, 1500), 100, 100)).toEqual([-100, 100]);
+    two.series[2] = { show: false };
+    expect(withLinesAtEdges(two, edges(500, 1500), 100, 100)).toEqual([50, 100]);
+    expect(withLinesAtEdges(two, edges(-500, 2500), 7, 8)).toEqual([7, 8]);
+  });
+
+  it("follows a line over a gap only where it is drawn", () => {
+    const ys = [[0, null, 100]];
+    expect(withLinesAtEdges(chart(ys), edges(500, 1500), 50, 50)).toEqual([50, 50]);
+    expect(withLinesAtEdges(chart(ys, { spanGaps: true }), edges(500, 1500), 50, 50)).toEqual([
+      25, 75,
+    ]);
+  });
+
+  it("changes nothing when all the data is shown", () => {
+    expect(withLinesAtEdges(chart([[400, 600, 0]]), null, 1, 2)).toEqual([1, 2]);
   });
 });
 
@@ -533,6 +570,16 @@ describe("TimeSeriesChart lifecycle", () => {
       expect(chart().scales.x).toEqual({ min: 0, max: 300 });
     });
 
+    it("scales the y axis to the line in a range zoomed to between two samples", () => {
+      render(100);
+      fire("mousedown");
+      release(20, 40);
+      // uPlot gives the values of the nearest sample only.
+      const [min, max] = chart().opts.scales.y.range(chart(), 1, 1, "y");
+      expect(min).toBeLessThanOrEqual(1.2);
+      expect(max).toBeGreaterThanOrEqual(1.6);
+    });
+
     it("catches up with the data on a release that zooms into nothing", () => {
       for (const [left, width] of [
         [20, 0],
@@ -581,6 +628,68 @@ describe("TimeSeriesChart lifecycle", () => {
       render(100);
       render(200);
       expect(onZoom).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the range to show", () => {
+    const upTo = (last: number): [Float64Array, Float64Array] => [
+      new Float64Array([0, last]),
+      new Float64Array([1, 2]),
+    ];
+    const zoom = { xRange: Object.freeze({ min: 20, max: 60 }) };
+    let root: ReturnType<typeof createRoot>;
+    const render = (props: Partial<React.ComponentProps<typeof TimeSeriesChart>>) =>
+      act(() => {
+        root.render(React.createElement(TimeSeriesChart, { title: "Alt", yLabel: "km", ...props }));
+      });
+    beforeEach(() => {
+      root = createRoot(host);
+    });
+    afterEach(() => act(() => root.unmount()));
+
+    it("shows it from the start, as new data arrives, and on a chart built again", () => {
+      render({ data: upTo(100), ...zoom });
+      expect(uPlotMocks.instances[0].scales.x).toEqual(zoom.xRange);
+      render({ data: upTo(200), xRange: { ...zoom.xRange } });
+      expect(uPlotMocks.instances[0].data[0][1]).toBe(200);
+      expect(uPlotMocks.instances[0].scales.x).toEqual(zoom.xRange);
+      render({ data: upTo(200), ...zoom, yLabel: "m" });
+      expect(uPlotMocks.instances[1].scales.x).toEqual(zoom.xRange);
+    });
+
+    it("follows it without new data, and shows all the data without it", () => {
+      const data = upTo(100);
+      render({ data });
+      const inst = uPlotMocks.instances[0];
+      render({ data, ...zoom });
+      expect(inst.scales.x).toEqual(zoom.xRange);
+      const { length } = inst.setData.mock.calls;
+      render({ data, xRange: { ...zoom.xRange } });
+      expect(inst.setData).toHaveBeenCalledTimes(length);
+      render({ data, xRange: null });
+      expect(inst.scales.x).toEqual({ min: 0, max: 100 });
+    });
+
+    it("reports a double click after uPlot has shown all the data", () => {
+      const calls: string[] = [];
+      render({ data: upTo(100), ...zoom, onZoomReset: () => calls.push("reset") });
+      const inst = uPlotMocks.instances[0];
+      const showAll = () => calls.push("all");
+      inst.opts.cursor.bind.dblclick(inst, null, showAll)(new MouseEvent("dblclick"));
+      expect(calls).toEqual(["all", "reset"]);
+    });
+
+    it("shows a range that came during a drag once nothing is zoomed into", () => {
+      const data = upTo(100);
+      render({ data });
+      const inst = uPlotMocks.instances[0];
+      const fire = (type: "mousedown" | "mouseup") =>
+        inst.opts.cursor.bind[type](inst, inst.root, () => null)({ button: 0, target: inst.root });
+      fire("mousedown");
+      render({ data, ...zoom });
+      expect(inst.scales.x).toEqual({ min: 0, max: 100 });
+      fire("mouseup");
+      expect(inst.scales.x).toEqual(zoom.xRange);
     });
   });
 });

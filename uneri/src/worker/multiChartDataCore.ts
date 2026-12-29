@@ -18,6 +18,7 @@ import {
   createTable,
   insertRows,
   queryDerived,
+  queryDerivedAround,
   replaceRows,
 } from "../db/store.js";
 import type { TimeRange } from "../hooks/useTimeSeriesStore.js";
@@ -591,7 +592,7 @@ export class MultiChartDataCore {
     for (const satId of this.hasData) {
       const schema = this.toTableSchema(makeSatelliteTableName(satId));
       try {
-        const result = await queryDerived(this.conn, schema, tMin, zoomMaxPoints, tMax);
+        const result = await queryDerivedAround(this.conn, schema, tMin, zoomMaxPoints, tMax);
         if (result.t.length > 0) {
           perSatData.set(satId, result);
         }

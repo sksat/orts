@@ -290,6 +290,48 @@ export async function queryDerived(
   return map;
 }
 
+// Zoom query (a window, and the samples next to it)
+
+/** Build a SELECT for the last row before `tMin` and the first one after `tMax`. */
+export function buildNeighborsQuery(schema: TableSchema, tMin: number, tMax: number): string {
+  const { tableName, derived } = schema;
+  const columns = ["t", ...derived.map((d) => `${d.sql} AS ${d.name}`)].join(", ");
+  return (
+    `SELECT ${columns} FROM ${tableName} ` +
+    `WHERE t = (SELECT MAX(t) FROM ${tableName} WHERE t < ${tMin}) ` +
+    `OR t = (SELECT MIN(t) FROM ${tableName} WHERE t > ${tMax}) ORDER BY t`
+  );
+}
+
+/**
+ * Like `queryDerived` for `[tMin, tMax]`, with the next sample on each side of it
+ * added, so that a line through the result crosses the whole window.
+ */
+export async function queryDerivedAround(
+  conn: AsyncDuckDBConnection,
+  schema: TableSchema,
+  tMin: number,
+  maxPoints: number,
+  tMax: number,
+): Promise<ChartDataMap> {
+  const inside = await queryDerived(conn, schema, tMin, maxPoints, tMax);
+  const next = await conn.query(buildNeighborsQuery(schema, tMin, tMax));
+  const times = next.getChildAt(0)?.toArray() as Float64Array | undefined;
+  if (!times || times.length === 0) return inside;
+  // More than one where samples share a time.
+  const before = times.filter((t) => t < tMin).length;
+  const around: ChartDataMap = { t: inside.t };
+  ["t", ...schema.derived.map((d) => d.name)].forEach((name, i) => {
+    const edges = next.getChildAt(i)?.toArray() as Float64Array;
+    around[name] = Float64Array.from([
+      ...edges.subarray(0, before),
+      ...inside[name],
+      ...edges.subarray(before),
+    ]);
+  });
+  return around;
+}
+
 // Incremental query (no downsampling — for hot path)
 
 /**

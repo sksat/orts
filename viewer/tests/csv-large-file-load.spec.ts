@@ -7,6 +7,7 @@
  * - the point count is the file's,
  * - playback rests at the end, replaying rather than following live,
  * - the chart (drawn from DuckDB) starts at the file's first sample,
+ * - zooming into a part the live chart buffer has dropped shows its detail,
  * - seeking to the start hands the scene the file's first sample for the
  *   satellite (playback takes it from the trail; placing a given point in the
  *   scene is what the scene-graph tests, e.g. lvlh-orientation, cover).
@@ -74,19 +75,35 @@ test("a CSV longer than a stream's trail is loaded, charted and replayed whole",
 
   // The chart comes from DuckDB and spans the file: the query's downsampling
   // keeps each bucket's first row, so its first t is the file's.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
-            t?: ArrayLike<number>;
-          } | null;
-          if (!data?.t || data.t.length === 0) return null;
-          return [data.t[0], data.t[data.t.length - 1]];
-        }),
-      { timeout: 60_000 },
-    )
-    .toEqual([0, LAST_T]);
+  const drawnTimes = () =>
+    page.evaluate(() => {
+      const data = (window as unknown as Record<string, unknown>).__debug_duckdb_chart_data as {
+        t?: Float64Array;
+      } | null;
+      return Array.from(data?.t ?? []);
+    });
+  const span = async () => {
+    const t = await drawnTimes();
+    return [t.at(0), t.at(-1)];
+  };
+  await expect.poll(span, { timeout: 60_000 }).toEqual([0, LAST_T]);
+
+  // Zoom to a stretch of about 4,000 rows, of which the overview has about 100.
+  const box = await page.locator(".uplot .u-over").first().boundingBox();
+  if (!box) throw new Error("the chart has no box");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.15, y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await span())[0], { timeout: 30_000 }).toBeGreaterThan(0);
+  const [first = 0, last = 0] = await span();
+  expect((await drawnTimes()).length).toBeGreaterThan(1000);
+  // Rounded to a pixel, about 2,000 s.
+  expect(Math.abs(first - 0.1 * LAST_T)).toBeLessThan(5000);
+  expect(Math.abs(last - 0.15 * LAST_T)).toBeLessThan(5000);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect.poll(span, { timeout: 30_000 }).toEqual([0, LAST_T]);
 
   // Seek to the start: the scene is given the file's first sample.
   await page.locator('[data-testid="time-slider"]').fill("0");
