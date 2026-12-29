@@ -53,8 +53,11 @@ test("a paused single-satellite chart is drawn from DuckDB", async ({ page }) =>
     { timeout: 10_000 },
   );
 
-  // Pause: the chart leaves the live buffer for the DuckDB query.
-  await page.locator('[data-testid="play-pause-btn"]').click();
+  // Pause: the chart leaves the live buffer for the DuckDB query. The live
+  // buffer holds the same span, so the chart is read only once it is paused.
+  const playPause = page.locator('[data-testid="play-pause-btn"]');
+  await playPause.click();
+  await expect(playPause).toHaveText("Play");
 
   await expect
     .poll(
