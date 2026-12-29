@@ -79,6 +79,8 @@ export function wasConnected(closed: Extract<WsConnection, { status: "closed" }>
 }
 
 function redialsOf(state: WsConnection, url: string): number {
-  if (state.status !== "closed" || state.url !== url || !wasConnected(state)) return 0;
-  return state.redials + 1;
+  if (state.status === "idle" || state.url !== url) return 0;
+  // Connect pressed during a redial replaces it, and is still a redial.
+  if (state.status === "connecting") return state.redials > 0 ? state.redials + 1 : 0;
+  return state.status === "closed" && wasConnected(state) ? state.redials + 1 : 0;
 }

@@ -45,7 +45,9 @@ test("a server that recovers is connected again", async ({ page }) => {
   });
 
   await page.goto("/");
-  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/, { timeout: 15_000 });
+  // The sockets before the third may show as connected for a moment too.
+  await expect.poll(() => dials, { timeout: 15_000 }).toBe(3);
+  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
   await page.waitForTimeout(MIN_OPEN_MS);
   await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
   expect(dials).toBe(3);

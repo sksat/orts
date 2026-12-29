@@ -102,6 +102,13 @@ describe("nextWsConnection", () => {
       });
     });
 
+    it("go on when Connect replaces a redial that is under way", () => {
+      const lost = nextWsConnection(open, { type: "close", at: 100 + MIN_OPEN_MS });
+      expect(run(lost, dial, ...failedDial)).toMatchObject({ reason: "failed", redials: 2 });
+      // A first dial replaced the same way still has reached no server.
+      expect(run(idle, dial, ...failedDial)).toMatchObject({ reason: "failed", redials: 0 });
+    });
+
     it("start over once a connection stays open", () => {
       const state = run(connecting, { type: "open", at: 0 }, { type: "close", at: 1 });
       expect(
