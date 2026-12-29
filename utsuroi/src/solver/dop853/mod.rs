@@ -140,9 +140,8 @@ fn dop853_candidate<S: DynamicalSystem>(
         .axpy(dt * B11, &k11)
         .axpy(dt * B12, &k12);
 
-    // Error estimation. Both differences are formed here; the one this
-    // returns is `err5`, and `err3` waits on #410 (see the note below the
-    // two).
+    // Error estimation: the two embedded differences that
+    // `error_norm_composite` combines.
     //
     // 5th-order error: dt * (er1*k1 + er6*k6 + ... + er12*k12)
     let err5 = k1
@@ -1143,17 +1142,60 @@ mod tests {
             counts.push(steps);
         }
 
-        // With err5 alone (#410), counts were [11, 20, 41, 87] (ratios up to 2.12).
+        // With err5 alone (#410), counts were [11, 21, 44, 92] (ratios up to 2.10).
         // With Hairer's composite norm, steps drop significantly and ratio stays ~1.78.
         assert!(
             counts[3] < 60,
-            "expected far fewer than 87 steps at tol=1e-12, got {counts:?}"
+            "expected far fewer than 92 steps at tol=1e-12, got {counts:?}"
         );
         let ratio_high = counts[3] as f64 / counts[2] as f64;
         assert!(
             ratio_high < 1.95,
             "expected ~100^(1/8)=1.78 scaling, got ratio {ratio_high:.2} ({counts:?})"
         );
+    }
+
+    /// One step's error norm against SciPy's `DOP853`, an independent port of
+    /// Hairer's dop853.f. Reference: `tools/generate_dop853_norm_fixtures.py`.
+    #[test]
+    fn composite_norm_matches_scipy() {
+        /// Kepler motion (`mu = 1`) with a time-dependent drive on each axis.
+        struct DrivenKepler;
+        impl DynamicalSystem for DrivenKepler {
+            type State = State<3, 2>;
+            fn derivatives(&self, t: f64, s: &State<3, 2>) -> State<3, 2> {
+                let drive = vector![
+                    0.02 * (3.0 * t).sin(),
+                    0.01 * (2.0 * t).cos(),
+                    0.03 * t.sin()
+                ];
+                State::from_derivative(*s.dy(), -s.y() / s.y().norm().powi(3) + drive)
+            }
+        }
+
+        let t0 = 0.3;
+        let y0 = State::<3, 2>::new(vector![1.0, 0.1, -0.2], vector![0.05, 1.1, 0.3]);
+        let tol = Tolerances {
+            atol: 1e-9,
+            rtol: 1e-7,
+        };
+        // (step width, SciPy's norm)
+        let reference = [
+            (0.8, 1.2668191509e+01),
+            (0.4, 1.3272161918e-01),
+            (0.2, 7.9617009456e-04),
+        ];
+        for (h, expected) in reference {
+            let k1 = DrivenKepler.derivatives(t0, &y0);
+            let (y8, err5, err3) = dop853_candidate(&DrivenKepler, t0, &y0, h, &k1);
+            let norm = y0.error_norm_composite(&y8, &err5, &err3, &tol);
+            // Narrower steps lose digits to cancellation in `err5`: at h = 0.2
+            // the two implementations agree to 5e-8.
+            assert!(
+                (norm - expected).abs() < 1e-6 * expected,
+                "h={h}: got {norm:e}, SciPy gives {expected:e}"
+            );
+        }
     }
 
     #[test]
