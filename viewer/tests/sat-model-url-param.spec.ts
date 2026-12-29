@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** One triangle, served in place of the remote model (see orbit-viewer-public.spec.ts). */
 const STAND_IN_MODEL = path.join(
@@ -119,6 +120,7 @@ test("a model that cannot be loaded falls back to the marker, reported once", as
   // Leaving and re-entering the satellite centre remounts it; the failure is
   // remembered rather than retried and reported again.
   const select = page.locator('[data-testid="frame-selector-select"]');
+  await openPanel(page, "frame");
   await select.selectOption("central_body");
   await select.selectOption("satellite:default");
   await expect.poll(() => visualOf(page)).toBe("marker");

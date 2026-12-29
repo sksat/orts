@@ -3,6 +3,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -75,12 +76,42 @@ async function connectToIdleServer(page: import("@playwright/test").Page) {
   await connectBtn.click();
 }
 
+/** An idle server offers the form behind a button. */
+async function openSimConfig(page: import("@playwright/test").Page) {
+  await page.locator('[data-testid="sim-configure-btn"]').click();
+}
+
+test("Escape closes the simulation form and leaves an open panel open", async ({ page }) => {
+  await connectToIdleServer(page);
+  await openPanel(page, "frame");
+  await openSimConfig(page);
+  const form = page.locator('[data-testid="sim-config-form"]');
+  await expect(form).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(form).not.toBeVisible();
+  await expect(page.locator("#panel-frame")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#panel-frame")).not.toBeVisible();
+});
+
+test("Cancel closes the simulation form and returns focus to its button", async ({ page }) => {
+  await connectToIdleServer(page);
+  await openSimConfig(page);
+  await page.locator('[data-testid="sim-config-cancel-btn"]').click();
+  await expect(page.locator('[data-testid="sim-config-form"]')).not.toBeVisible();
+  await expect(page.locator('[data-testid="sim-configure-btn"]')).toBeFocused();
+});
+
 test("idle server sends status message and viewer shows idle state", async ({ page }) => {
   await connectToIdleServer(page);
 
   // Should show "Connected (Idle)"
   const statusText = page.locator('[data-testid="ws-status-text"]');
   await expect(statusText).toHaveText("Connected (Idle)", { timeout: 10000 });
+
+  await openSimConfig(page);
 
   // SimConfigForm should be visible
   const form = page.locator('[data-testid="sim-config-form"]');
@@ -103,6 +134,8 @@ test("start simulation from preset transitions to running state", async ({ page 
   const statusText = page.locator('[data-testid="ws-status-text"]');
   await expect(statusText).toHaveText("Connected (Idle)", { timeout: 10000 });
 
+  await openSimConfig(page);
+
   // Select ISS preset (first one, should be active by default)
   const presetBtns = page.locator('[data-testid="preset-btn"]');
   await expect(presetBtns.first()).toHaveAttribute("data-state", "active");
@@ -118,7 +151,8 @@ test("start simulation from preset transitions to running state", async ({ page 
   const form = page.locator('[data-testid="sim-config-form"]');
   await expect(form).not.toBeVisible({ timeout: 5000 });
 
-  // orbit-info should appear with simulation metadata
+  // The run panel says what the simulation runs
+  await openPanel(page, "run");
   const orbitInfo = page.locator('[data-testid="orbit-info-sim"]');
   await expect(orbitInfo).toBeVisible({ timeout: 10000 });
 });
@@ -169,6 +203,8 @@ test("terminate simulation returns to idle and allows restart", async ({ page })
 
   // Should return to idle
   await expect(statusText).toHaveText("Connected (Idle)", { timeout: 10000 });
+
+  await openSimConfig(page);
 
   // SimConfigForm should be visible again
   const form = page.locator('[data-testid="sim-config-form"]');

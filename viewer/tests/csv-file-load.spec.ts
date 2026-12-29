@@ -12,6 +12,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** Generate a minimal CSV file with metadata and orbit points. */
 function generateTestCSV(numPoints: number, dt: number): string {
@@ -71,8 +72,12 @@ test("CSV file load populates trail and charts", async ({ page }) => {
 
   // Verify SimInfo is set from CSV metadata
   const simInfoText = page.locator('[data-testid="orbit-info-sim"]');
-  await expect(simInfoText).toContainText("mu=398600.44", { timeout: 5000 });
-  await expect(simInfoText).toContainText("dt=10.0");
+  await openPanel(page, "run");
+  await expect(simInfoText).toBeVisible();
+  await expect(page.locator('[data-testid="run-info-mu"]')).toContainText("398600.44", {
+    timeout: 5000,
+  });
+  await expect(page.locator('[data-testid="run-info-dt"]')).toHaveText("10.0 s");
   await expect(simInfoText).toContainText("2000-01-01"); // epoch_jd = 2451545.0 = J2000
 
   // Verify total points displayed matches

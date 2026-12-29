@@ -16,6 +16,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** The single satellite a CSV source yields. */
 const SAT = "default";
@@ -78,6 +79,7 @@ async function loadInto(page: Page, opts: { epoch: boolean; position: CsvPositio
 
 /** Centre the orbit view on the CSV's satellite, which is what draws the arrows. */
 async function centreOnSatellite(page: Page) {
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-selector-select"]').selectOption(`satellite:${SAT}`);
 }
 
@@ -152,6 +154,7 @@ test("a run with no epoch offers no Sun, and says why in the control's name", as
   // waits for the data that would draw it.
   const background = () => sun.evaluate((el) => getComputedStyle(el).backgroundColor);
   const atRest = await background();
+  await openPanel(page, "display");
   await sun.hover();
   // Past the colour transition, so this compares resting states rather than a
   // frame part-way through one.
@@ -202,6 +205,7 @@ test("the orientation toggle reports the frame the scene fell back to", async ({
   const bodyFixed = page.locator('[data-testid="frame-orientation-body-fixed"]');
   const inertial = page.locator('[data-testid="frame-orientation-inertial"]');
   await expect(bodyFixed).not.toHaveAttribute("aria-disabled", "true");
+  await openPanel(page, "frame");
   await bodyFixed.click();
   await expect(bodyFixed).toHaveAttribute("aria-pressed", "true");
 

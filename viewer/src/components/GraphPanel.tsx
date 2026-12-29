@@ -1,17 +1,18 @@
 import { type ChartDataMap, type TimeRange, TimeSeriesChart } from "@sksat/uneri";
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import type { MultiChartDataMap, MultiSeriesData } from "../hooks/buildMultiChartData.js";
+import controlStyles from "../styles/controls.module.css";
 import type { TimeInterval } from "../utils/zoomData.js";
 import { ACCEL_CHART_DEFS, isAccelChartActive } from "./accelCharts.js";
 import styles from "./GraphPanel.module.css";
+import { SegmentedToggle } from "./SegmentedToggle.js";
 import { buildTorqueChartData, isTorqueChartActive, TORQUE_CHART_DEFS } from "./torqueCharts.js";
 
-const TIME_RANGE_OPTIONS: { label: string; value: TimeRange }[] = [
-  { label: "All", value: null },
-  { label: "5 min", value: 300 },
-  { label: "30 min", value: 1800 },
-  { label: "1 h", value: 3600 },
-];
+/** The time ranges on offer, by the label that identifies each. */
+const TIME_RANGES = { All: null, "5 min": 300, "30 min": 1800, "1 h": 3600 } as const;
+type TimeRangeLabel = keyof typeof TIME_RANGES;
+const TIME_RANGE_LABELS = Object.keys(TIME_RANGES) as TimeRangeLabel[];
+const TIME_RANGE_OPTIONS = TIME_RANGE_LABELS.map((label) => ({ value: label, label }));
 
 /** Chart definitions: metric name → display config. */
 const CHART_DEFS: { metric: string; title: string; yLabel: string; color: string }[] = [
@@ -28,6 +29,8 @@ const CHART_DEFS: { metric: string; title: string; yLabel: string; color: string
 /** Acceleration chart definitions. Shown conditionally based on active perturbations. */
 
 interface GraphPanelProps {
+  open: boolean;
+  onToggle: () => void;
   /** Single-satellite chart data (replay mode / single sat). */
   chartData?: ChartDataMap | null;
   /** Multi-satellite chart data (comparison mode). */
@@ -48,6 +51,8 @@ interface GraphPanelProps {
 }
 
 export const GraphPanel = memo(function GraphPanel({
+  open,
+  onToggle,
   chartData,
   multiChartData,
   isLoading,
@@ -59,8 +64,6 @@ export const GraphPanel = memo(function GraphPanel({
   activePerturbations,
   activeTorqueModels,
 }: GraphPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
-
   // Acceleration charts appear once any perturbation is active: gravity and the
   // total then show alongside whichever individual perturbations are on.
   const visibleAccelDefs = useMemo(
@@ -105,24 +108,27 @@ export const GraphPanel = memo(function GraphPanel({
   }, [chartData, allDefs]);
 
   return (
-    <div className={`${styles.graphPanel} ${collapsed ? styles.collapsed : ""}`}>
-      <button className={styles.toggle} onClick={() => setCollapsed((c) => !c)}>
-        {collapsed ? "\u25C0 Graphs" : "\u25B6"}
+    <div className={`${controlStyles.surface} ${styles.graphPanel} ${open ? styles.open : ""}`}>
+      <button
+        type="button"
+        className={styles.toggle}
+        data-testid="charts-toggle"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        Charts
+        <span className={styles.action} aria-hidden="true">
+          {open ? "Hide" : "Show"}
+        </span>
       </button>
-      {!collapsed && (
+      {open && (
         <div className={styles.content}>
           {isLoading && <div className={styles.loading}>Loading DuckDB...</div>}
-          <div className={styles.timeRangeSelector}>
-            {TIME_RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.label}
-                className={`${styles.timeRangeBtn} ${timeRange === opt.value ? styles.active : ""}`}
-                onClick={() => onTimeRangeChange(opt.value)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            value={TIME_RANGE_LABELS.find((label) => TIME_RANGES[label] === timeRange) ?? null}
+            options={TIME_RANGE_OPTIONS}
+            onChange={(label) => onTimeRangeChange(TIME_RANGES[label])}
+          />
           {allDefs.map((def) => (
             <TimeSeriesChart
               key={def.metric}

@@ -46,6 +46,20 @@ const ORIENTATION_LABELS: Record<string, { inertial: string; body_fixed: string 
   earth: { inertial: "ECI", body_fixed: "ECEF" },
 };
 
+function orientationLabels(centralBody: string | undefined) {
+  return (
+    (centralBody ? ORIENTATION_LABELS[centralBody] : undefined) ?? {
+      inertial: "Inertial",
+      body_fixed: "Body-Fixed",
+    }
+  );
+}
+
+/** What this selector calls an orientation, for the button that opens it. */
+export function orientationLabel(orientation: FrameOrientation, centralBody?: string): string {
+  return orientation === "local_orbital" ? "LVLH" : orientationLabels(centralBody)[orientation];
+}
+
 /** Decode a select key back to a FrameCenter. */
 function decodeCenterKey(key: string): FrameCenter {
   if (key.startsWith("satellite:")) {
@@ -69,10 +83,7 @@ export function FrameSelector({
 }: FrameSelectorProps) {
   const centerKey = encodeCenterKey(referenceFrame.center);
   const isSatCentered = referenceFrame.center.type === "satellite";
-  const labels = (centralBody ? ORIENTATION_LABELS[centralBody] : undefined) ?? {
-    inertial: "Inertial",
-    body_fixed: "Body-Fixed",
-  };
+  const labels = orientationLabels(centralBody);
 
   function handleCenterChange(e: React.ChangeEvent<HTMLSelectElement>) {
     onChange(frameWithCenter(referenceFrame, decodeCenterKey(e.target.value)));
@@ -107,8 +118,11 @@ export function FrameSelector({
   return (
     <div className={styles.frameSelector}>
       <div className={styles.row}>
-        <label className={styles.label}>Center</label>
+        <label className={styles.label} htmlFor="frame-center">
+          Center
+        </label>
         <select
+          id="frame-center"
           className={styles.select}
           data-testid="frame-selector-select"
           value={centerKey}
@@ -132,7 +146,6 @@ export function FrameSelector({
         value={drawnOrientation ?? referenceFrame.orientation}
         options={orientationOptions}
         onChange={handleOrientationChange}
-        style={{ marginTop: "4px" }}
       />
     </div>
   );

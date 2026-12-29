@@ -1,0 +1,94 @@
+/*
+ * The layer of panels over the scene. The scene fills the window and is a sibling
+ * of this layer, so what a panel receives never reaches the camera controls, and
+ * the layer itself lets the pointer through where there is no panel.
+ */
+.hud {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 360px);
+  /* A window too short for this scrolls the layer, instead of running the panels
+     over the playback. */
+  grid-template-rows: auto minmax(170px, 1fr) auto;
+  overflow-y: auto;
+  gap: var(--orts-space-lg);
+  padding: var(--orts-space-lg);
+  pointer-events: none;
+}
+
+.top,
+.bottom {
+  grid-column: 1 / -1;
+}
+
+.bottom {
+  grid-row: 3;
+  justify-self: center;
+  width: 100%;
+  max-width: 1120px;
+}
+
+.left {
+  grid-row: 2;
+  grid-column: 1;
+  min-height: 0;
+}
+
+.right {
+  grid-row: 2;
+  grid-column: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-height: 0;
+}
+
+/* The same width as NARROW_MAX_WIDTH in panelState.ts. */
+@media (max-width: 900px) {
+  .hud {
+    display: flex;
+    flex-direction: column;
+    gap: var(--orts-space-md);
+    padding: var(--orts-space-md);
+    /* A window too short for the bars and the floors below scrolls them all. */
+    overflow-y: auto;
+  }
+
+  .top,
+  .bottom {
+    flex: none;
+  }
+
+  .left,
+  .right {
+    display: flex;
+    flex-direction: column;
+    max-height: 55%;
+  }
+
+  /* What does not fit scrolls here instead of running over the bars. The padding
+     leaves room for the focus outline of a button at the edge. */
+  .left {
+    min-height: 88px;
+    margin: -4px;
+    padding: 4px;
+    overflow-y: auto;
+  }
+
+  .right {
+    min-height: 40px;
+  }
+
+  /* An open panel keeps room to use it, and the layer scrolls to reach it. */
+  .left:has([aria-expanded="true"]),
+  .right:has([aria-expanded="true"]) {
+    min-height: 170px;
+  }
+
+  .bottom {
+    margin-top: auto;
+  }
+}

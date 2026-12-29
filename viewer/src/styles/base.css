@@ -3,32 +3,33 @@ body {
   margin: 0;
   overflow: hidden;
   background: var(--orts-bg-deep);
+  color: var(--orts-text-primary);
   font-family: var(--orts-font-ui);
+  font-size: var(--orts-font-size-md);
+  font-variant-numeric: tabular-nums;
 }
 
 canvas {
   display: block;
 }
 
-/* === App root layout (CSS Grid) === */
+/* The browser's own keyboard focus ring is lost on dark panels. */
+:focus-visible {
+  outline: 2px solid var(--orts-focus);
+  outline-offset: 2px;
+}
+
+/* === App root layout: the scene fills the window, the panels lie over it === */
 .app-root {
-  width: 100vw;
-  height: 100vh;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  grid-template-columns: 1fr auto;
-}
-
-.app-root.no-graph {
-  grid-template-columns: 1fr;
-}
-
-/* Scene container fills the main area */
-.scene-container {
-  grid-row: 2;
-  grid-column: 1;
   position: relative;
+  width: 100vw;
+  height: 100dvh;
   overflow: hidden;
+}
+
+.scene-container {
+  position: absolute;
+  inset: 0;
 }
 
 /* Shown instead of the scene when the chosen view has nothing to draw. */
@@ -48,8 +49,8 @@ canvas {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: var(--orts-color-blue-30);
-  border: 3px dashed var(--orts-color-blue-80);
+  background: oklch(0.8 0.1 240 / 0.2);
+  border: 3px dashed var(--orts-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,9 +58,8 @@ canvas {
 }
 
 .drop-overlay-text {
-  color: #fff;
   font-size: 24px;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--orts-bg-panel);
   padding: var(--orts-space-xl) 32px;
   border-radius: 8px;
 }
@@ -69,16 +69,18 @@ canvas {
   background: transparent;
 }
 
-.u-title {
-  color: var(--orts-text-muted);
-  font-size: var(--orts-font-size-xs);
+/* uPlot loads its own stylesheet later, at the specificity of one class. */
+.uplot .u-title {
+  color: var(--orts-text-primary);
+  font-size: var(--orts-font-size-md);
+  font-weight: 600;
 }
 
-.u-legend {
-  font-size: 10px;
-  color: var(--orts-text-muted);
+.uplot .u-legend {
+  font-size: var(--orts-font-size-xs);
+  color: var(--orts-text-secondary);
 }
 
 .u-select {
-  background: rgba(68, 136, 204, 0.15);
+  background: oklch(0.8 0.1 240 / 0.2);
 }

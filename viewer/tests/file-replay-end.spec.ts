@@ -32,7 +32,7 @@ test("replaying a loaded file to its end leaves the bar paused there", async ({ 
   await page.locator('[data-testid="replay-speed-select"]').selectOption("100");
   await page.locator('[data-testid="time-slider"]').fill("0");
   await playPause.click();
-  await expect(playPause).toHaveText("Pause");
+  await expect(playPause).toHaveText("Pause playback");
 
   await expect(playPause).toHaveText("Play", { timeout: 20_000 });
   await expect(time).toContainText("T+8m 10.0s / 8m 10.0s");

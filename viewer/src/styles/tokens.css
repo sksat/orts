@@ -1,57 +1,45 @@
 :root {
+  color-scheme: dark;
+
+  /*
+   * Panels and controls are near-neutral grays; saturated colour is left to the
+   * satellites, the axes, the chart series and the connection state. The hue and
+   * the blue are the docs site's (docs/src/styles/brand.css).
+   */
+
   /* === Primitive colors === */
   --orts-color-black: #000;
-  --orts-color-navy-85: rgba(0, 0, 10, 0.85);
-  --orts-color-navy-input: rgba(20, 20, 40, 0.85);
-  --orts-color-navy-deep: rgba(10, 10, 30, 0.85);
-  --orts-color-blue-30: rgba(68, 136, 204, 0.3);
-  --orts-color-blue-40: rgba(68, 136, 204, 0.4);
-  --orts-color-blue-60: rgba(68, 136, 204, 0.6);
-  --orts-color-blue-80: rgba(68, 136, 204, 0.8);
-  --orts-color-blue-85: rgba(34, 85, 170, 0.85);
-  --orts-color-blue-100: rgba(34, 85, 170, 1);
-  --orts-color-green: #00ff88;
-  --orts-color-green-bg: rgba(0, 140, 80, 0.85);
-  --orts-color-green-hover: rgba(0, 160, 90, 1);
-  --orts-color-red-bg: rgba(170, 50, 50, 0.85);
-  --orts-color-red-hover: rgba(190, 60, 60, 1);
-  --orts-color-amber-bg: rgba(180, 140, 0, 0.85);
-  --orts-color-amber-hover: rgba(200, 160, 0, 1);
+  --orts-color-ink: #0e0e10;
+  --orts-color-blue: oklch(0.8 0.1 240);
+  --orts-color-blue-bright: oklch(0.87 0.07 240);
+  --orts-color-green: oklch(0.8 0.17 155);
 
   /* === Semantic tokens === */
   --orts-bg-deep: var(--orts-color-black);
-  --orts-bg-panel: var(--orts-color-navy-85);
-  --orts-bg-input: var(--orts-color-navy-input);
-  --orts-bg-input-deep: var(--orts-color-navy-deep);
-  --orts-border-primary: var(--orts-color-blue-30);
-  --orts-border-subtle: var(--orts-color-blue-40);
-  --orts-border-focus: var(--orts-color-blue-80);
+  /* Nearly opaque: text on it has to read over a sunlit cloud as over space. */
+  --orts-bg-panel: oklch(0.17 0.008 260 / 0.92);
+  --orts-bg-input: oklch(0.26 0.014 250);
+  --orts-bg-input-hover: oklch(0.32 0.016 250);
+  --orts-bg-input-deep: oklch(0.22 0.012 250);
+  --orts-border-primary: oklch(0.341 0.016 250);
+  --orts-border-subtle: oklch(0.42 0.016 250);
+  --orts-focus: oklch(0.95 0.016 250);
 
-  --orts-button-primary-bg: var(--orts-color-blue-85);
-  --orts-button-primary-hover: var(--orts-color-blue-100);
-  --orts-button-success-bg: var(--orts-color-green-bg);
-  --orts-button-success-hover: var(--orts-color-green-hover);
-  --orts-button-danger-bg: var(--orts-color-red-bg);
-  --orts-button-danger-hover: var(--orts-color-red-hover);
-  --orts-button-warning-bg: var(--orts-color-amber-bg);
-  --orts-button-warning-hover: var(--orts-color-amber-hover);
+  /* The chosen option, and the one action a panel is for. */
+  --orts-accent: var(--orts-color-blue);
+  --orts-accent-hover: var(--orts-color-blue-bright);
+  --orts-on-accent: var(--orts-color-ink);
 
-  --orts-toggle-active-bg: var(--orts-color-blue-85);
-  --orts-toggle-inactive-bg: var(--orts-color-navy-input);
+  --orts-status-connected: var(--orts-color-green);
+  --orts-status-disconnected: oklch(0.6 0.016 250);
 
-  --orts-status-connected: #0c6;
-  --orts-status-disconnected: #666;
-  --orts-status-live-fg: #0d6;
-  --orts-status-live-bg: rgba(0, 200, 100, 0.35);
-
-  --orts-text-primary: #ccd;
-  --orts-text-secondary: #8899bb;
-  --orts-text-muted: #aac;
-  --orts-text-data: #8af;
+  --orts-text-primary: oklch(0.95 0.016 250);
+  --orts-text-secondary: oklch(0.78 0.016 250);
+  --orts-text-muted: oklch(0.78 0.016 250);
 
   /* === Typography === */
-  --orts-font-ui: sans-serif;
-  --orts-font-mono: monospace;
+  --orts-font-ui: system-ui, sans-serif;
+  --orts-font-mono: ui-monospace, monospace;
   --orts-font-size-xs: 11px;
   --orts-font-size-sm: 12px;
   --orts-font-size-md: 13px;
@@ -65,8 +53,7 @@
   --orts-space-xl: 16px;
 
   /* === Effects === */
-  --orts-blur: blur(6px);
   --orts-transition-fast: 0.15s ease;
-  --orts-panel-radius: 4px;
-  --orts-graph-panel-width: 360px;
+  --orts-panel-radius: 10px;
+  --orts-control-radius: 6px;
 }

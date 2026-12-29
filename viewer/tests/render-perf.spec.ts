@@ -116,7 +116,7 @@ test("charts-collapsed FPS stays above 200 at 5000 points", async ({ page }) => 
     .waitFor({ timeout: 10000 });
 
   // Collapse charts
-  const toggle = page.locator('[class*="toggle"], .graph-panel-toggle').first();
+  const toggle = page.locator('[data-testid="charts-toggle"]');
   if ((await toggle.count()) > 0) {
     await toggle.click();
     await page.waitForTimeout(500);

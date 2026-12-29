@@ -1,19 +1,14 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.modal {
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow-y: auto;
+  background: var(--orts-bg-panel);
+  color: var(--orts-text-primary);
+  border: 0;
+  border-radius: var(--orts-panel-radius);
 }
 
-.modal {
-  background: var(--orts-bg-panel);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--orts-border-primary);
-  border-radius: var(--orts-panel-radius);
-  padding: var(--orts-space-xl);
-  max-width: 400px;
-  width: 90%;
+.modal::backdrop {
+  background: oklch(0 0 0 / 0.6);
 }

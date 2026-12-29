@@ -1,12 +1,13 @@
-import styles from "../App.module.css";
+import type { ReactNode } from "react";
 import type { DirectionVectorKind, DirectionVectorOptions } from "../directionVectors.js";
-import type { SatelliteInfo, SimInfo } from "../hooks/useWebSocket.js";
+import type { SatelliteInfo } from "../hooks/useWebSocket.js";
+import type { OverlayPanelId } from "../panelState.js";
 import type { FrameOrientation, ReferenceFrame } from "../referenceFrame.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { DirectionVectorControls, NADIR_NEEDS_LENGTH } from "./DirectionVectorControls.js";
-import { FrameSelector } from "./FrameSelector.js";
+import { FrameSelector, orientationLabel } from "./FrameSelector.js";
 import { MarkerShapeSelector } from "./MarkerShapeSelector.js";
-import { SimInfoBar } from "./SimInfoBar.js";
+import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
 
 export interface OrbitOverlayProps {
   referenceFrame: ReferenceFrame;
@@ -17,14 +18,14 @@ export interface OrbitOverlayProps {
   bodies: { id: string; name: string }[];
   centralBody: string;
   epochJd: number | undefined;
-  /** File-source orbit summary line; empty string when no file is loaded. */
-  orbitInfo: string;
-  /** Said once a loaded file is large; null otherwise. */
-  fileSizeWarning: string | null;
-  /** Live simulation metadata; null hides the info bar. */
-  simInfo: SimInfo | null;
-  totalPoints: number;
-  activePerturbations: string[];
+  /** The name of what the view is centred on. */
+  centreName: string;
+  openPanel: OverlayPanelId | null;
+  onTogglePanel: (id: OverlayPanelId) => void;
+  /** The run's conditions, once a source has said what they are. */
+  runPanel: OverlayPanel | null;
+  /** Shown below the panels. */
+  children?: ReactNode;
   /** Global default marker shape (null = automatic). */
   defaultMarkerShape: MarkerShape | null;
   onDefaultMarkerShapeChange: (shape: MarkerShape | null) => void;
@@ -73,12 +74,9 @@ export interface OrbitOverlayProps {
 }
 
 /**
- * The orbit view's overlay controls: frame selector, marker shapes, the optional
- * file-orbit summary and the simulation info bar.
- *
- * A fragment, not a positioned container: the app owns the overlay area so the
- * view switch — which must outlive either view — sits alongside this rather than
- * inside it.
+ * The orbit view's panels: the frame it is drawn in, what it draws at the
+ * spacecraft, and the run's conditions. The app owns which of them is open, so a
+ * change of view keeps it.
  */
 export function OrbitOverlay({
   referenceFrame,
@@ -87,11 +85,11 @@ export function OrbitOverlay({
   bodies,
   centralBody,
   epochJd,
-  orbitInfo,
-  fileSizeWarning,
-  simInfo,
-  totalPoints,
-  activePerturbations,
+  centreName,
+  openPanel,
+  onTogglePanel,
+  runPanel,
+  children,
   defaultMarkerShape,
   onDefaultMarkerShapeChange,
   markerShapeOverrides,
@@ -138,60 +136,64 @@ export function OrbitOverlay({
    */
   const bodyCentre = centreIsSpacecraft ? undefined : "Arrows are drawn at a spacecraft";
   return (
-    <>
-      <FrameSelector
-        referenceFrame={referenceFrame}
-        onChange={onReferenceFrameChange}
-        satellites={satellites}
-        bodies={bodies}
-        hasEpoch={epochJd != null}
-        drawnOrientation={drawnOrientation}
-        lvlhUnavailable={lvlhUnavailable}
-        centralBody={centralBody}
-      />
-      <MarkerShapeSelector
-        defaultShape={defaultMarkerShape}
-        onDefaultChange={onDefaultMarkerShapeChange}
-        satellites={satellites}
-        overrides={markerShapeOverrides}
-        onOverrideChange={onMarkerShapeOverride}
-      />
-      <DirectionVectorControls
-        value={directionVectors}
-        onChange={onDirectionVectorsChange}
-        unavailable={{
-          sun:
-            noCentre ??
-            awaitingCentre ??
-            bodyCentre ??
-            unplaceableCentre ??
-            (drawableVectorKinds.includes("sun") ? undefined : sunUnavailable),
-          nadir:
-            noCentre ??
-            awaitingCentre ??
-            bodyCentre ??
-            unplaceableCentre ??
-            (drawableVectorKinds.includes("nadir") ? undefined : noBearing),
-        }}
-      />
-      {orbitInfo && (
-        <div className={styles.orbitInfo} data-testid="orbit-info-file">
-          {orbitInfo}
-        </div>
-      )}
-      {fileSizeWarning && (
-        <div className={styles.orbitInfo} data-testid="file-size-warning" role="status">
-          {fileSizeWarning}
-        </div>
-      )}
-      {simInfo && (
-        <SimInfoBar
-          simInfo={simInfo}
-          totalPoints={totalPoints}
-          epochJd={epochJd}
-          activePerturbations={activePerturbations}
-        />
-      )}
-    </>
+    <OverlayPanels
+      open={openPanel}
+      onToggle={onTogglePanel}
+      panels={[
+        {
+          id: "frame",
+          name: "Frame",
+          summary: `${centreName}, ${orientationLabel(drawnOrientation ?? referenceFrame.orientation, centralBody)}`,
+          content: (
+            <FrameSelector
+              referenceFrame={referenceFrame}
+              onChange={onReferenceFrameChange}
+              satellites={satellites}
+              bodies={bodies}
+              hasEpoch={epochJd != null}
+              drawnOrientation={drawnOrientation}
+              lvlhUnavailable={lvlhUnavailable}
+              centralBody={centralBody}
+            />
+          ),
+        },
+        {
+          id: "display",
+          name: "Display",
+          content: (
+            <>
+              <DirectionVectorControls
+                value={directionVectors}
+                onChange={onDirectionVectorsChange}
+                unavailable={{
+                  sun:
+                    noCentre ??
+                    awaitingCentre ??
+                    bodyCentre ??
+                    unplaceableCentre ??
+                    (drawableVectorKinds.includes("sun") ? undefined : sunUnavailable),
+                  nadir:
+                    noCentre ??
+                    awaitingCentre ??
+                    bodyCentre ??
+                    unplaceableCentre ??
+                    (drawableVectorKinds.includes("nadir") ? undefined : noBearing),
+                }}
+              />
+              <MarkerShapeSelector
+                defaultShape={defaultMarkerShape}
+                onDefaultChange={onDefaultMarkerShapeChange}
+                satellites={satellites}
+                overrides={markerShapeOverrides}
+                onOverrideChange={onMarkerShapeOverride}
+              />
+            </>
+          ),
+        },
+        ...(runPanel ? [runPanel] : []),
+      ]}
+    >
+      {children}
+    </OverlayPanels>
   );
 }

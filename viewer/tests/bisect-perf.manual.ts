@@ -133,7 +133,7 @@ test("FPS vs point count curve", async ({ page }) => {
   await statusText.filter({ hasText: "Connected" }).waitFor({ timeout: 10000 });
 
   // Collapse charts to isolate 3D perf
-  const toggle = page.locator('[class*="toggle"], .graph-panel-toggle').first();
+  const toggle = page.locator('[data-testid="charts-toggle"]');
   if ((await toggle.count()) > 0) {
     await toggle.click();
     await page.waitForTimeout(500);

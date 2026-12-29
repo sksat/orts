@@ -26,6 +26,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -213,6 +214,7 @@ test("centred satellite gets Sun and nadir arrows, in the local-orbital basis", 
   await connect(page);
 
   // Centre on the satellite; the selector defaults a satellite centre to LVLH.
+  await openPanel(page, "frame");
   await page
     .locator('[data-testid="frame-selector-select"]')
     .selectOption(`satellite:${SAT_ENTITY_PATH}`);
@@ -266,6 +268,7 @@ test("a central-body view draws no arrows", async ({ page }) => {
   // Draw them first. Asserting the absence straight away would also pass if the
   // arrows had never been reachable at all — the hook is only installed once they
   // mount, and it is never installed in a central-body view.
+  await openPanel(page, "frame");
   await page
     .locator('[data-testid="frame-selector-select"]')
     .selectOption(`satellite:${SAT_ENTITY_PATH}`);

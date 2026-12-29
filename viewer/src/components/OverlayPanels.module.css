@@ -1,0 +1,78 @@
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--orts-space-md);
+  min-height: 0;
+  max-height: 100%;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--orts-space-sm);
+  max-width: 100%;
+}
+
+.opener {
+  display: flex;
+  align-items: center;
+  gap: var(--orts-space-md);
+  max-width: 100%;
+  background: var(--orts-bg-panel);
+}
+
+.openerText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-right: 1.5px solid var(--orts-text-secondary);
+  border-bottom: 1.5px solid var(--orts-text-secondary);
+  transform: rotate(45deg);
+}
+
+.opener[aria-expanded="true"] .caret {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+
+.panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: var(--orts-space-lg);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-panel-radius);
+  pointer-events: auto;
+}
+
+/* Stays in sight whichever panel is open: the panel gives up the height. */
+.notice {
+  flex: none;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 5em;
+  padding: var(--orts-space-sm) var(--orts-space-lg);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-control-radius);
+  color: var(--orts-text-secondary);
+  pointer-events: auto;
+}
+
+.panel[hidden] {
+  display: none;
+}

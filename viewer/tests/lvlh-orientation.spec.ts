@@ -21,6 +21,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** Equatorial circular orbit with position + velocity and a J2000 epoch. */
 function generateEquatorialCSV(numPoints: number, dt: number): string {
@@ -69,6 +70,7 @@ test("equatorial orbit: LVLH central body keeps the pole on cross-track (not nad
   await page.locator('[data-testid="time-slider"]').fill("500");
 
   // Center the view on the satellite → activates the LVLH (body-fixed) frame.
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-selector-select"]').selectOption("satellite:default");
 
   // Wait until the Earth's orientation is published from the scene graph.
