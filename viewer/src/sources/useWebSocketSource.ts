@@ -28,6 +28,8 @@ export const WS_SOURCE_ID = "ws-0";
 
 export interface UseWebSocketSourceOptions {
   wsUrl: string;
+  /** Called when the server is reached, before any event from it. */
+  onOpen: () => void;
   handleEvent: (sourceId: string, event: SourceEvent) => void;
   /** For merging query_range responses with existing trail data */
   trailBuffers: Map<string, TrailBuffer>;
@@ -58,7 +60,7 @@ export interface WebSocketSourceResult {
 // Hook
 
 export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocketSourceResult {
-  const { wsUrl, handleEvent, trailBuffers, simInfo, latestRequestedRangeRef } = options;
+  const { wsUrl, onOpen, handleEvent, trailBuffers, simInfo, latestRequestedRangeRef } = options;
 
   // Keep mutable refs for values that change between renders but shouldn't
   // trigger re-creation of the callbacks passed to useWebSocket.
@@ -162,6 +164,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     send,
   } = useWebSocket({
     url: wsUrl,
+    onOpen,
     onState: handleState,
     onInfo: handleInfo,
     onHistory: handleHistory,

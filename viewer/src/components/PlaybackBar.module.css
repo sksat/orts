@@ -116,6 +116,12 @@
   box-shadow: 0 0 6px rgba(0, 200, 100, 0.3);
 }
 
+.offline {
+  background: rgba(60, 60, 80, 0.85);
+  border-color: rgba(100, 100, 140, 0.5);
+  color: var(--orts-text-secondary);
+}
+
 .liveBtn {
   margin-left: auto;
   padding: var(--orts-space-xs) 14px;
@@ -145,5 +151,6 @@
 }
 
 .liveBtn:disabled {
+  cursor: default;
   opacity: 0.7;
 }

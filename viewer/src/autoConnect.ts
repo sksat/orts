@@ -2,8 +2,8 @@ import { type WsConnection, wasConnected } from "./hooks/wsConnection.js";
 
 export interface AutoConnectInput {
   connection: WsConnection;
-  /** A file is the active source, or is being loaded: dialling would stop it. */
-  fileInUse: boolean;
+  /** A file is what the viewer shows. */
+  fileSourceActive: boolean;
   /** The user pressed Disconnect or edited the URL. */
   manuallyDisconnected: boolean;
   /** The page was opened with `?noAutoConnect`. */
@@ -24,14 +24,13 @@ export const REDIAL_MAX_MS = 30_000;
  * opened, at growing intervals. It does not redial a server whose message it
  * refused, which would send the same one again, or one it never reached.
  */
-// TODO: keep the received data while redialling; dialling clears it.
 export function autoConnectDelay({
   connection,
-  fileInUse,
+  fileSourceActive,
   manuallyDisconnected,
   autoConnectDisabled,
 }: AutoConnectInput): number | null {
-  if (fileInUse || manuallyDisconnected || autoConnectDisabled) return null;
+  if (fileSourceActive || manuallyDisconnected || autoConnectDisabled) return null;
   if (connection.status === "idle") return 0;
   if (connection.status !== "closed" || connection.reason === "rejected") return null;
   if (!wasConnected(connection)) return null;

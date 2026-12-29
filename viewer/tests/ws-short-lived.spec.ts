@@ -53,7 +53,7 @@ test("a server that recovers is connected again", async ({ page }) => {
   expect(dials).toBe(3);
 });
 
-test("Disconnect stops the redialling while the server is away", async ({ page }) => {
+test("Cancel stops the redialling while the server is away", async ({ page }) => {
   let dials = 0;
   await page.routeWebSocket(/\/ws$/, (ws) => {
     dials++;
@@ -63,9 +63,10 @@ test("Disconnect stops the redialling while the server is away", async ({ page }
 
   await page.goto("/");
   await expect(page.getByTestId("ws-status-text")).toHaveText("Reconnecting…");
-  await page.getByTestId("ws-disconnect-btn").click();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("ws-status-text")).toHaveText("Disconnected");
-  await expect(page.getByTestId("ws-disconnect-btn")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Connect" })).toBeVisible();
   const before = dials;
   await page.waitForTimeout(QUIET_MS);
   expect(dials).toBe(before);
@@ -160,7 +161,7 @@ test("a malformed WebSocket URL is reported", async ({ page }) => {
   await expect(page.getByTestId("ws-status-text")).toHaveText("Disconnected");
 });
 
-test("a file that is still loading is not cut off by a redial", async ({ page }) => {
+test("reconnecting and loading a file do not get in each other's way", async ({ page }) => {
   // The read takes longer than the wait before the redial.
   await page.addInitScript((ms) => {
     const read = FileReader.prototype.readAsText;
@@ -174,12 +175,96 @@ test("a file that is still loading is not cut off by a redial", async ({ page })
     ws.send(JSON.stringify({ type: "status", state: "idle" }));
     ws.close();
   });
+  const status = page.getByTestId("ws-status-text");
+  const fileInfo = page.getByTestId("orbit-info-file");
 
   await page.goto("/");
-  await expect(page.getByTestId("ws-status-text")).toHaveText("Reconnecting…");
+  await expect(status).toHaveText("Reconnecting…");
+  // A file that proves unusable leaves the reconnection going.
+  await page.locator('input[type="file"]').setInputFiles(csvFile(0));
+  await expect(fileInfo).toContainText("Loading");
+  await expect(status).toHaveText("Reconnecting…");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(fileInfo).toContainText("No valid orbit data", { timeout: 15_000 });
+  await expect(status).toHaveText("Reconnecting…");
+
+  // A usable one takes over from it.
   await page.locator('input[type="file"]').setInputFiles(csvFile(10));
+  await expect(fileInfo).toContainText("10 points", { timeout: 15_000 });
+  await expect(status).toHaveText("Disconnected");
   const before = dials;
-  await expect(page.getByTestId("orbit-info-file")).toContainText("10 points", { timeout: 15_000 });
   await page.waitForTimeout(QUIET_MS);
   expect(dials).toBe(before);
+});
+
+/** Times of the points on the chart. */
+function chartTimes(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const data = (window as unknown as Record<string, unknown>).__debug_chart_data as {
+      t?: ArrayLike<number>;
+    } | null;
+    return data?.t ? Array.from(data.t) : [];
+  });
+}
+
+test("the received data stays on screen until the server is back", async ({ page }) => {
+  const info = {
+    type: "info",
+    mu: 398600.4418,
+    dt: 10,
+    output_interval: 10,
+    stream_interval: 10,
+    central_body: "earth",
+    central_body_radius: 6378.137,
+    epoch_jd: null,
+    satellites: [{ id: "leo", name: "LEO", altitude: 400, period: 5554 }],
+  };
+  const state = (t: number) => ({
+    type: "state",
+    entity_path: "leo",
+    t,
+    position: [6778, 0, 0],
+    velocity: [0, 7.669, 0],
+    semi_major_axis: 6778,
+    eccentricity: 0,
+    inclination: 0,
+    raan: 0,
+    argument_of_periapsis: 0,
+    true_anomaly: 0,
+    altitude: 400,
+    specific_energy: -29.4,
+    angular_momentum: 51_980,
+    velocity_mag: 7.669,
+  });
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    sockets.push(ws);
+    if (sockets.length === 2 || sockets.length === 3) {
+      ws.close();
+      return;
+    }
+    // The server that comes back starts its simulation over.
+    const from = sockets.length === 1 ? 100 : 0;
+    for (const message of [info, state(from), state(from + 10), state(from + 20)]) {
+      ws.send(JSON.stringify(message));
+    }
+  });
+
+  await page.goto("/");
+  await expect.poll(() => chartTimes(page), { timeout: 15_000 }).toEqual([100, 110, 120]);
+  await page.waitForTimeout(MIN_OPEN_MS);
+  await sockets[0].close();
+  // Past a dial that failed, and still waiting for the next.
+  await expect.poll(() => sockets.length, { timeout: 15_000 }).toBe(3);
+  await expect(page.getByTestId("ws-status-text")).toHaveText("Reconnecting…");
+  expect(await chartTimes(page)).toEqual([100, 110, 120]);
+  // Nothing claims to be live meanwhile.
+  await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Live" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Retry now" }).click();
+  await expect.poll(() => chartTimes(page), { timeout: 15_000 }).toEqual([0, 10, 20]);
+  await expect(page.getByTestId("ws-status-text")).toHaveText(/^Connected/);
+  await expect(page.getByText("Offline", { exact: true })).toBeHidden();
+  expect(sockets).toHaveLength(4);
 });

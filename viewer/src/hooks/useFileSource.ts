@@ -32,8 +32,6 @@ interface FileSourceResult {
   /** Set once a loaded file is large enough to say so (see `fileSize.ts`). */
   sizeWarning: string | null;
   fileSourceActive: boolean;
-  /** A file is being read. Until it proves valid, it is not the active source yet. */
-  fileLoading: boolean;
   /**
    * Load a file. The optional `onBeforeEmit` callback is called after validation
    * succeeds (CSV produced data points / RRD ready) but before events are emitted.
@@ -52,14 +50,12 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
   const [sizeWarning, setSizeWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileSourceActive, setFileSourceActive] = useState(false);
-  const [fileLoading, setFileLoading] = useState(false);
   const fileAdapterRef = useRef<SourceAdapter | null>(null);
 
   const stopFileAdapter = useCallback(() => {
     if (fileAdapterRef.current) {
       fileAdapterRef.current.stop();
       fileAdapterRef.current = null;
-      setFileLoading(false);
     }
   }, []);
 
@@ -68,10 +64,7 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
   // only compares identity. Shared by the CSV and RRD loaders.
   const retireAdapter = useCallback((adapter: SourceAdapter) => {
     adapter.stop();
-    if (fileAdapterRef.current === adapter) {
-      fileAdapterRef.current = null;
-      setFileLoading(false);
-    }
+    if (fileAdapterRef.current === adapter) fileAdapterRef.current = null;
   }, []);
 
   // Cleanup adapter (abort reader / terminate worker) on unmount
@@ -155,7 +148,6 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
 
       const adapter = new CSVFileAdapter(CSV_SOURCE_ID, file, wrapped);
       fileAdapterRef.current = adapter;
-      setFileLoading(true);
       setOrbitInfo(`Loading: ${file.name}...`);
       adapter.start();
     },
@@ -191,7 +183,6 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
 
       const adapter = new RrdFileAdapter(RRD_SOURCE_ID, file, wrapped);
       fileAdapterRef.current = adapter;
-      setFileLoading(true);
       adapter.start();
       setFileSourceActive(true);
       setOrbitInfo(`Loading: ${file.name}...`);
@@ -228,7 +219,6 @@ export function useFileSource({ handleEvent }: UseFileSourceOptions): FileSource
     orbitInfo,
     sizeWarning,
     fileSourceActive,
-    fileLoading,
     loadFile,
     handleLoadClick,
     stopFileAdapter,

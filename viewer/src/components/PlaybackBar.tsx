@@ -24,6 +24,8 @@ interface PlaybackBarProps {
   epochJd?: number | null;
   /** How fast the server runs the simulation, when it says (`info.pacing`). */
   serverPacing?: Pacing;
+  /** The view follows a server, and none is connected: nothing is live. */
+  isOffline?: boolean;
 }
 
 const SPEED_OPTIONS = [1, 2, 5, 10, 100];
@@ -57,10 +59,11 @@ export function PlaybackBar({
   onSeekFraction,
   speed,
   onSpeedChange,
-  isLive,
+  isLive: followsNewest,
   onGoLive,
   epochJd,
   serverPacing,
+  isOffline = false,
 }: PlaybackBarProps) {
   const [isScrubbing, setIsScrubbing] = useState(false);
 
@@ -91,10 +94,18 @@ export function PlaybackBar({
   const sliderValue = isScrubbing ? undefined : Math.round(fraction * 1000);
 
   const isRealtimeMode = onGoLive != null;
-  const modeLabel = playbackModeLabel(isRealtimeMode, isLive, isPlaying, serverPacing);
+  const isLive = followsNewest && !isOffline;
+  const indicatorTone = isLive ? styles.live : followsNewest ? styles.offline : "";
+  const modeLabel = playbackModeLabel(
+    isRealtimeMode,
+    followsNewest,
+    isPlaying,
+    serverPacing,
+    isOffline,
+  );
   // Live shows the newest state as it arrives; nothing is replayed, so the
   // replay speed has nothing to apply to.
-  const replaySpeedInactive = isRealtimeMode && isLive === true;
+  const replaySpeedInactive = isRealtimeMode && followsNewest === true;
 
   return (
     <div className={styles.playbackBar}>
@@ -119,7 +130,7 @@ export function PlaybackBar({
           onClick={handlePlayPause}
           title="Pauses or plays this view only; the server keeps simulating"
         >
-          {isPlaying || isLive ? "Pause" : "Play"}
+          {isPlaying || followsNewest ? "Pause" : "Play"}
         </button>
         <label
           className={styles.speedLabel}
@@ -152,15 +163,12 @@ export function PlaybackBar({
           <button
             className={`${styles.liveBtn} ${isLive ? styles.active : ""}`}
             onClick={onGoLive}
-            disabled={isLive}
+            disabled={isLive || isOffline}
           >
             Live
           </button>
         )}
-        <span
-          className={`${styles.modeIndicator} ${isLive ? styles.live : ""}`}
-          data-testid="playback-mode"
-        >
+        <span className={`${styles.modeIndicator} ${indicatorTone}`} data-testid="playback-mode">
           {modeLabel}
         </span>
       </div>

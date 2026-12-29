@@ -12,7 +12,7 @@ const URL_A = "ws://localhost:9001/ws";
 
 const base: AutoConnectInput = {
   connection: { status: "idle" },
-  fileInUse: false,
+  fileSourceActive: false,
   manuallyDisconnected: false,
   autoConnectDisabled: false,
 };
@@ -61,9 +61,9 @@ describe("autoConnectDelay", () => {
     expect(delayFor({ status: "open", url: URL_A, redials: 0, openedAt: 0 })).toBeNull();
   });
 
-  it("does not dial while a file is in use, after a disconnect or URL edit, or with ?noAutoConnect", () => {
+  it("does not dial while a file is shown, after a disconnect or URL edit, or with ?noAutoConnect", () => {
     for (const connection of [base.connection, closed("dropped")]) {
-      expect(autoConnectDelay({ ...base, connection, fileInUse: true })).toBeNull();
+      expect(autoConnectDelay({ ...base, connection, fileSourceActive: true })).toBeNull();
       expect(autoConnectDelay({ ...base, connection, manuallyDisconnected: true })).toBeNull();
       expect(autoConnectDelay({ ...base, connection, autoConnectDisabled: true })).toBeNull();
     }

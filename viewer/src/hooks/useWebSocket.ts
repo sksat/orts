@@ -79,6 +79,8 @@ export interface QueryRangeResponse {
 export interface UseWebSocketOptions {
   /** WebSocket server URL, e.g. "ws://localhost:9001". */
   url: string;
+  /** Called when a socket opens, before any message from it. */
+  onOpen?: () => void;
   /** Called for each orbit state update received from the server. */
   onState: (state: OrbitPoint) => void;
   /** Called when the server sends simulation metadata (on connect). */
@@ -330,6 +332,9 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
     onSatelliteAdded: options.onSatelliteAdded,
   };
 
+  const onOpenRef = useRef(options.onOpen);
+  onOpenRef.current = options.onOpen;
+
   const urlRef = useRef(options.url);
   urlRef.current = options.url;
 
@@ -365,6 +370,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       // Only set connected if this is still the active WebSocket.
       // If connect() was called again, wsRef.current points to the new one.
       if (wsRef.current === ws) {
+        onOpenRef.current?.();
         dispatchConnection({ type: "open", at: performance.now() });
       }
     });

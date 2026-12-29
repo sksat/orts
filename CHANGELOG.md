@@ -2423,10 +2423,12 @@ section is subdivided by package.
   back, for example after `orts serve` is restarted. It used to redial once,
   at the moment the connection was lost, and stay disconnected if the server
   was not up yet. It now keeps redialling, at intervals that double up to 30 s,
-  until it connects, or until you press Disconnect, change the URL or open a
-  file. The status bar says "Reconnecting…" meanwhile. A server that closes
-  each socket as it opens is redialled at such intervals too, instead of in a
-  tight loop. As before, reconnecting clears the data already received.
+  until it connects, or until you press Cancel, change the URL or open a file.
+  Meanwhile the status bar says "Reconnecting…" with a Retry now button, the
+  playback bar says Offline instead of Live, and the data already received
+  stays on screen until the server answers. It used to be cleared as soon as
+  the connection was lost. A server that closes each socket as it opens is
+  redialled at such intervals too, instead of in a tight loop.
   ([#627](https://github.com/sksat/orts/pull/627))
 - The time slider no longer slides back on its own while the view is paused
   or replaying: it was measured against the newest state the server kept

@@ -1865,10 +1865,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - 接続していた server が戻ってくると、viewer が自動でつながり直すようにした。`orts serve`
   を再起動したときなどに効く。これまでは切れた瞬間に 1 回だけ再接続を試み、server が
   まだ起動していなければ切断されたままだった。いまは、つながるまで、間隔を倍々に
-  (最大 30 秒まで) 延ばしながら再接続を続ける。Disconnect を押す、URL を変える、file を開く、の
-  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と出る。open した socket をすぐ閉じる server にも、間隔を延ばしながら再接続する。
-  これまでは間を置かずに接続を繰り返していた。再接続すると受信済みのデータが消えるのは、
-  これまでと同じである。
+  (最大 30 秒まで) 延ばしながら再接続を続ける。Cancel を押す、URL を変える、file を開く、の
+  いずれかで止まる。そのあいだ、status bar には「Reconnecting…」と Retry now の button が
+  出て、再生バーの表示は Live から Offline に変わる。受信済みのデータは、server につながるまで
+  画面に残る。これまでは、切れた時点で消えていた。open した socket をすぐ閉じる server にも、
+  間隔を延ばしながら再接続する。これまでは間を置かずに接続を繰り返していた。
   ([#627](https://github.com/sksat/orts/pull/627))
 - pause 中や replay 中に time slider が勝手に左へ戻らないようにした。server が
   送り続ける最新の state を基準に位置を測っていたため、pause 中のつまみが左へずれ、

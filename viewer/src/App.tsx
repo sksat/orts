@@ -254,8 +254,19 @@ export function App() {
     queryRange,
   });
 
+  // Start the view over for what the server is about to send.
+  const switchToServer = useCallback(() => {
+    resetBuffers();
+    setActiveSourceId(WS_SOURCE_ID, "websocket");
+    simData.resetZoomState();
+    goLiveRef.current();
+  }, [resetBuffers, setActiveSourceId, simData.resetZoomState]);
+
   const wsSource = useWebSocketSource({
     wsUrl,
+    // Not when the dial goes out: until the server answers, the data received
+    // before the connection was lost stays on screen.
+    onOpen: switchToServer,
     handleEvent,
     trailBuffers: trailBuffersMap,
     simInfo,
@@ -330,18 +341,13 @@ export function App() {
     manualDisconnectRef.current = false;
     fileSource.stopFileAdapter();
     fileSource.clearFileSourceActive();
-    resetBuffers();
-    setActiveSourceId(WS_SOURCE_ID, "websocket");
-    simData.resetZoomState();
-    goLiveRef.current();
+    switchToServer();
     wsSource.connect();
   }, [
     wsSource.connect,
-    resetBuffers,
-    setActiveSourceId,
+    switchToServer,
     fileSource.stopFileAdapter,
     fileSource.clearFileSourceActive,
-    simData.resetZoomState,
   ]);
 
   const handleDisconnect = useCallback(() => {
@@ -432,13 +438,11 @@ export function App() {
   );
 
   // Auto-connect
-  const handleConnectRef = useRef(handleConnect);
-  handleConnectRef.current = handleConnect;
   const noAutoConnect = new URLSearchParams(window.location.search).has("noAutoConnect");
 
   const dialDelay = autoConnectDelay({
     connection: wsSource.connection,
-    fileInUse: fileSource.fileSourceActive || fileSource.fileLoading,
+    fileSourceActive: fileSource.fileSourceActive,
     manuallyDisconnected: manualDisconnectRef.current,
     autoConnectDisabled: noAutoConnect,
   });
@@ -447,12 +451,13 @@ export function App() {
   useEffect(() => {
     if (dialDelay === null) return;
     if (dialDelay === 0) {
-      handleConnectRef.current();
+      wsSource.connect();
       return;
     }
-    const timer = setTimeout(() => handleConnectRef.current(), dialDelay);
+    const timer = setTimeout(wsSource.connect, dialDelay);
     return () => clearTimeout(timer);
-  }, [dialDelay, wsSource.connection]);
+  }, [dialDelay, wsSource.connection, wsSource.connect]);
+  const reconnecting = isReconnecting(wsSource.connection, dialDelay);
 
   // Derived values
   const textureBaseUrl = useMemo(
@@ -892,11 +897,11 @@ export function App() {
       {/* Top status bar (row 1, spans all columns) — minimal */}
       <StatusBar
         isConnected={wsSource.isConnected}
-        isReconnecting={isReconnecting(wsSource.connection, dialDelay)}
+        isReconnecting={reconnecting}
         serverState={serverState}
         wsUrl={wsUrl}
         onWsUrlChange={handleWsUrlChange}
-        onConnect={handleConnect}
+        onConnect={reconnecting ? wsSource.connect : handleConnect}
         onDisconnect={handleDisconnect}
         onPause={wsSource.handlePause}
         onResume={wsSource.handleResume}
@@ -1079,6 +1084,7 @@ export function App() {
           onGoLive={fileLoaded ? undefined : realtimePlayback.goLive}
           epochJd={epoch}
           serverPacing={simInfo?.pacing}
+          isOffline={!wsSource.isConnected && !fileSource.fileSourceActive}
         />
       )}
 
