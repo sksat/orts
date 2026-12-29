@@ -103,7 +103,11 @@ test.beforeAll(async () => {
         orbit: { type: "circular", altitude: 500 },
         attitude: {
           mass: 500,
-          inertia_diag: [100, 100, 50],
+          // Equal moments, so gravity-gradient torque is zero and the attitude
+          // stays where it starts however long the server has been running. With
+          // the smaller moment along the orbit normal the start is an unstable
+          // equilibrium, and it leaves +Y within a few hours of simulated time.
+          inertia_diag: [100, 100, 100],
           initial_quaternion: [SQRT_HALF, 0, 0, SQRT_HALF],
           initial_angular_velocity: [0, 0, 0],
         },
