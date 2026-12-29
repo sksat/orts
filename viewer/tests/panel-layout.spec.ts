@@ -243,6 +243,22 @@ test("the attitude view's controls stay in reach in a short window", async ({ pa
   await page.locator('[data-testid="play-pause-btn"]').click();
 });
 
+test("the run's conditions scroll from the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 320 });
+  await page.goto("/?noAutoConnect=1");
+  await loadOrbit(page);
+  await openPanel(page, "run");
+  const panel = page.locator("#panel-run");
+  // Chromium gives every scrolling region a tab stop; Safari needs it stated.
+  await expect(panel).toHaveAttribute("tabindex", "0");
+
+  await page.locator('[data-testid="panel-run-btn"]').focus();
+  await page.keyboard.press("Tab");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
 test("a file that fails to load says so under a panel taller than the window", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 320 });
   await page.goto("/?noAutoConnect=1");

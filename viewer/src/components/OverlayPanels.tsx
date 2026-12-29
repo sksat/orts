@@ -14,6 +14,11 @@ export interface OverlayPanel {
    */
   summary?: { centre?: string; axes: string };
   content: ReactNode;
+  /**
+   * Nothing in the content takes focus, so the panel does: it is what a keyboard
+   * scrolls it by.
+   */
+  textOnly?: boolean;
 }
 
 interface OverlayPanelsProps {
@@ -85,13 +90,14 @@ export function OverlayPanels({ panels, open, onToggle, children }: OverlayPanel
           </button>
         ))}
       </div>
-      {panels.map(({ id, name, content }) => (
+      {panels.map(({ id, name, content, textOnly }) => (
         <section
           key={id}
           id={`panel-${id}`}
           className={styles.panel}
           aria-label={name}
           hidden={open !== id}
+          tabIndex={textOnly ? 0 : undefined}
         >
           {content}
         </section>

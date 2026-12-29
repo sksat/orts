@@ -938,6 +938,7 @@ export function App() {
   const runPanel: OverlayPanel | null = simInfo && {
     id: "run",
     name: "Run",
+    textOnly: true,
     content: (
       <SimInfoBar
         simInfo={simInfo}
