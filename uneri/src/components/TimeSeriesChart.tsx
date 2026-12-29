@@ -218,6 +218,19 @@ function attachLegendIsolation(chart: uPlot): void {
   );
 }
 
+/**
+ * The range of the x axis under a selection. Null for none, for one that takes
+ * in all of the axis, and without data, when uPlot keeps the axis it had.
+ */
+function selectedRange(u: uPlot): { min: number; max: number } | null {
+  const { left, width } = u.select;
+  const [min, max] = [u.posToVal(left, "x"), u.posToVal(left + width, "x")];
+  const shown = u.scales.x;
+  if (u.data[0].length === 0 || !(min < max)) return null;
+  if (shown.min == null || shown.max == null) return null;
+  return min > shown.min || max < shown.max ? { min, max } : null;
+}
+
 interface TimeSeriesChartProps {
   title: string;
   yLabel: string;
@@ -257,12 +270,6 @@ export function TimeSeriesChart({
   // re-running on every streaming data update.
   const latestPropsRef = useRef({ title, yLabel, color, height, spanGaps, data, multiData });
   latestPropsRef.current = { title, yLabel, color, height, spanGaps, data, multiData };
-  // Guard: suppress setScale callback during programmatic updates (setData / setSize / createChart).
-  // Only user-initiated drag-zoom should trigger onZoom.
-  // Uses a depth counter instead of boolean to handle overlapping programmatic operations
-  // (e.g. setData + setSize in same frame). Each operation increments on start and
-  // decrements via requestAnimationFrame to cover both sync and async setScale firings.
-  const programmaticDepthRef = useRef(0);
   // Track the last (data, multiData) pair already applied to the live uPlot
   // instance so the data effect skips the redundant setData() right after
   // construction without dropping a subsequent update after structural-only changes.
@@ -273,6 +280,25 @@ export function TimeSeriesChart({
 
   const seriesStructureKey = computeSeriesStructureKey(multiData);
 
+  // The x axis rests while the button is down on the plot: under a selection it
+  // would come to stand for other times than those pressed on.
+  const isPressedRef = useRef(false);
+  /** Whether the axis has rested through an update of the data. */
+  const isAxisBehindRef = useRef(false);
+
+  /** Give the chart the latest data. Its x axis shows all of it, or rests. */
+  const drawRef = useRef((chart: uPlot) => {
+    const p = latestPropsRef.current;
+    const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
+    const plotData = resolvePlotData(p.data, p.multiData) ?? emptyAlignedData(seriesConfig.length);
+    const { min, max } = chart.scales.x;
+    isAxisBehindRef.current = isPressedRef.current;
+    chart.batch(() => {
+      chart.setData(plotData);
+      if (isPressedRef.current && min != null && max != null) chart.setScale("x", { min, max });
+    });
+  });
+
   const createChartRef = useRef(
     (
       container: HTMLDivElement,
@@ -280,7 +306,7 @@ export function TimeSeriesChart({
       seriesConfig: uPlot.Series[],
     ): uPlot => {
       const p = latestPropsRef.current;
-      programmaticDepthRef.current++;
+      isPressedRef.current = false;
       const chart = new uPlot(
         {
           title: p.title,
@@ -306,29 +332,31 @@ export function TimeSeriesChart({
           cursor: {
             show: true,
             drag: { x: true, y: false },
+            bind: {
+              mousedown: (_u, target, startDrag) => (e) => {
+                if (e.button !== 0 || e.target !== target) return null;
+                isPressedRef.current = true;
+                return startDrag(e);
+              },
+              mouseup: (u, _target, endDrag) => (e) => {
+                // uPlot leaves this listener behind when destroyed during a drag.
+                if (e.button !== 0 || u !== chartRef.current) return null;
+                const zoomedTo = selectedRange(u);
+                const isAxisBehind = isAxisBehindRef.current;
+                endDrag(e);
+                isPressedRef.current = false;
+                isAxisBehindRef.current = false;
+                if (zoomedTo) onZoomRef.current?.(zoomedTo.min, zoomedTo.max);
+                else if (isAxisBehind) drawRef.current(u);
+                return null;
+              },
+            },
           },
           legend: { show: true, live: true },
-          hooks: {
-            setScale: [
-              (u: uPlot, scaleKey: string) => {
-                if (programmaticDepthRef.current > 0) return;
-                if (scaleKey === "x") {
-                  const min = u.scales.x.min;
-                  const max = u.scales.x.max;
-                  if (min != null && max != null && onZoomRef.current) {
-                    onZoomRef.current(min, max);
-                  }
-                }
-              },
-            ],
-          },
         },
         plotData,
         container,
       );
-      requestAnimationFrame(() => {
-        programmaticDepthRef.current--;
-      });
 
       // Attach Grafana-style legend isolation for multi-series charts (2+ y-series)
       if (seriesConfig.length > 2) {
@@ -370,22 +398,29 @@ export function TimeSeriesChart({
     const container = containerRef.current;
     if (!chart || !container) return;
 
-    const p = latestPropsRef.current;
-    const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
-    const plotData = resolvePlotData(data, multiData) ?? emptyAlignedData(seriesConfig.length);
-
-    programmaticDepthRef.current++;
     try {
-      chart.setData(plotData);
+      drawRef.current(chart);
     } catch {
+      const p = latestPropsRef.current;
+      const seriesConfig = resolveSeriesConfig(p.multiData, p.yLabel, p.color, p.spanGaps);
+      const plotData = resolvePlotData(data, multiData) ?? emptyAlignedData(seriesConfig.length);
       chart.destroy();
       chartRef.current = createChartRef.current(container, plotData, seriesConfig);
     }
     lastAppliedRef.current = { data, multiData };
-    requestAnimationFrame(() => {
-      programmaticDepthRef.current--;
-    });
   }, [data, multiData]);
+
+  // The release may go to the window switched to, which would leave the drag open
+  // for good, and the axis at rest. Give it up: end it with nothing selected.
+  useEffect(() => {
+    const cancelDrag = () => {
+      if (!isPressedRef.current) return;
+      chartRef.current?.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+      document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+    };
+    window.addEventListener("blur", cancelDrag);
+    return () => window.removeEventListener("blur", cancelDrag);
+  }, []);
 
   // Resize lifecycle: observe container width once and update size on height changes.
   useEffect(() => {
@@ -393,22 +428,17 @@ export function TimeSeriesChart({
     if (!container) return;
 
     if (chartRef.current && container.clientWidth > 0) {
-      programmaticDepthRef.current++;
       try {
         chartRef.current.setSize({ width: container.clientWidth, height });
       } catch {
         // Ignore transient resize errors; ResizeObserver handles recovery.
       }
-      requestAnimationFrame(() => {
-        programmaticDepthRef.current--;
-      });
     }
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const width = entry.contentRect.width;
         if (chartRef.current && width > 0) {
-          programmaticDepthRef.current++;
           try {
             chartRef.current.setSize({ width, height });
           } catch {
@@ -421,9 +451,6 @@ export function TimeSeriesChart({
               chartRef.current = createChartRef.current(c, currentData, seriesConfig);
             }
           }
-          requestAnimationFrame(() => {
-            programmaticDepthRef.current--;
-          });
         }
       }
     });

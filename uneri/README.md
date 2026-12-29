@@ -77,6 +77,6 @@ Open http://localhost:5175
 - `IngestBuffer<T>` — staging buffer with drain pattern (decouples WebSocket arrival from DuckDB insertion)
 - `useDuckDB(schema, options)` — initializes DuckDB-wasm from `options.bundles`, creates table
 - `useTimeSeriesStore(options)` — tick loop: drain buffer → INSERT → periodic query with downsampling
-- `TimeSeriesChart` — uPlot wrapper with programmatic update guard
+- `TimeSeriesChart` — uPlot wrapper that takes new data without rebuilding the chart, and reports a drag as `onZoom`
 - `buildDerivedQuery(schema, tMin, maxPoints)` — time-bucket downsampling SQL
 - `sliceArrays` / `lowerBound` / `upperBound` — binary search viewport clipping

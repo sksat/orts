@@ -70,7 +70,7 @@ uneri/src/
     useTimeSeriesStore.ts  # cold/hot tick ループ hook
 
   components/
-    TimeSeriesChart.tsx # uPlot ラッパー (programmatic update guard 付き)
+    TimeSeriesChart.tsx # uPlot ラッパー。新しいデータでは作り直さず setData し、ドラッグ中は横軸を動かさない
 
   utils/
     chartViewport.ts    # binary search (lowerBound/upperBound) + viewport slicing
