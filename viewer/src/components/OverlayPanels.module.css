@@ -6,7 +6,8 @@
   align-items: flex-start;
   gap: var(--orts-space-md);
   align-self: stretch;
-  min-height: 0;
+  /* The row of buttons, however much the file's message below takes. */
+  min-height: 44px;
   margin: -4px;
   padding: 4px;
   overflow-y: auto;

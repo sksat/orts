@@ -39,6 +39,11 @@
   align-items: flex-start;
   gap: var(--orts-space-md);
   min-height: 0;
+  /* The panels scroll in their own column. This scrolls when a long file message
+     leaves that column no more than its buttons. */
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
 }
 
 .right {

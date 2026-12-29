@@ -285,6 +285,24 @@ test("a file that fails to load scrolls its message into view", async ({ page })
   await expect(notice).toBeInViewport({ ratio: 1 });
 });
 
+test("a long file message leaves the panel buttons usable in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 300 });
+  await page.goto("/?noAutoConnect=1");
+  await loadOrbit(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: `${"a-long-recording-name-".repeat(4)}.csv`,
+    mimeType: "text/csv",
+    buffer: Buffer.from(`# central_body = ${"nowhere-".repeat(20)}\n0,7000,0,0,0,7.5,0\n`),
+  });
+  await expect(page.locator('[data-testid="orbit-info-file"]')).toContainText("Failed to load");
+
+  const button = page.locator('[data-testid="panel-frame-btn"]');
+  await button.scrollIntoViewIfNeeded();
+  await expect(button, "the whole button shows").toBeInViewport({ ratio: 1 });
+  await openPanel(page, "frame");
+  await page.locator('[data-testid="frame-orientation-body-fixed"]').click();
+});
+
 test("a narrow window shows the charts or a panel, one at a time", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?noAutoConnect=1");
