@@ -233,16 +233,15 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // newest one DuckDB is known to hold.
   const answered = isMultiSatellite ? multiZoomAnswer : zoomAnswer;
   const isAnswered = answered !== null && answered.range === zoomRange;
-  const isWholeAnswer =
-    isAnswered &&
-    (isMultiSatellite
-      ? hasWholeRange(multiZoomAnswer, ({ altitude }) =>
-          // Every sample has an altitude.
-          altitude && zoomRange
-            ? commonEnd(altitude, satelliteConfigs.length, zoomRange)
-            : -Infinity,
-        )
-      : hasWholeRange(zoomAnswer, chartEnd));
+  // Kept over the frames of a replay, as it goes through every sample.
+  const isWholeAnswer = useMemo(() => {
+    if (!isAnswered) return false;
+    if (!isMultiSatellite) return hasWholeRange(zoomAnswer, chartEnd);
+    return hasWholeRange(multiZoomAnswer, ({ altitude }) =>
+      // Every sample has an altitude.
+      altitude && zoomRange ? commonEnd(altitude, satelliteConfigs.length, zoomRange) : -Infinity,
+    );
+  }, [isAnswered, isMultiSatellite, zoomAnswer, multiZoomAnswer, satelliteConfigs, zoomRange]);
   // The Worker of several satellites sends its data only once it got more.
   const newestHeld = isMultiSatellite ? multiChartDataRaw : singleChartData?.t.at(-1);
 
