@@ -92,8 +92,11 @@ pub(super) const B12: f64 = 4.47106157277725905176885569043e-2;
 
 // Error estimation coefficients
 // BHH: 3rd-order embedded method weights (applied to k1, k9, k12)
+#[allow(dead_code)]
 pub(super) const BHH1: f64 = 0.244094488188976377952755905512;
+#[allow(dead_code)]
 pub(super) const BHH2: f64 = 0.733846688281611857341361741547;
+#[allow(dead_code)]
 pub(super) const BHH3: f64 = 0.220588235294117647058823529412e-1;
 
 // ER: 5th-order error coefficients (direct, not relative to b)

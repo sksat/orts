@@ -142,9 +142,7 @@ fn dop853_candidate<S: DynamicalSystem>(
         .axpy(dt * B11, &k11)
         .axpy(dt * B12, &k12);
 
-    // Error estimation. Both differences are formed here; the one this
-    // returns is `err5`, and `err3` waits on #410 (see the note below the
-    // two).
+    // Error estimation.
     //
     // 5th-order error: dt * (er1*k1 + er6*k6 + ... + er12*k12)
     let err5 = k1
@@ -158,31 +156,16 @@ fn dop853_candidate<S: DynamicalSystem>(
         .axpy(ER12, &k12)
         .scale(dt);
 
-    // 3rd-order error: y8 - bhh solution
-    // bhh solution = y + dt * (bhh1*k1 + bhh2*k9 + bhh3*k12)
-    // err3 = y8 - y_bhh = dt*((b1-bhh1)*k1 + b6*k6 + ... - bhh2*k9 - ... + (b12-bhh3)*k12)
-    let err3 = k1
-        .scale(B1 - BHH1)
-        .axpy(B6, &k6)
-        .axpy(B7, &k7)
-        .axpy(B8, &k8)
-        .axpy(B9 - BHH2, &k9)
-        .axpy(B10, &k10)
-        .axpy(B11, &k11)
-        .axpy(B12 - BHH3, &k12)
-        .scale(dt);
-
-    // Hairer's step control divides by a denominator built from both
-    // differences; this returns `err5` alone, so the controller sees the
-    // 5th-order difference. For a state whose `error_norm` is a flat RMS over
-    // every component, that estimate is never below Hairer's, so the
-    // controller accepts a given candidate no more easily and tends to pick
-    // smaller steps. The derivation, what the other `error_norm`
+    // Hairer's step control divides by a denominator built from both `err5`
+    // and the 3rd-order `err3 = y8 - y_bhh`; this returns `err5` alone, so the
+    // controller sees the 5th-order difference. For a state whose `error_norm`
+    // is a flat RMS over every component, that estimate is never below
+    // Hairer's, so the controller accepts a given candidate no more easily and
+    // tends to pick smaller steps. The derivation, what the other `error_norm`
     // implementations do instead, and the measured effect are in #410.
     //
-    // TODO(#410): implement the composite norm, or drop `err3` and document
-    // the estimate as the 5th-order difference.
-    let _ = err3;
+    // TODO(#410): implement the composite norm (using BHH1/BHH2/BHH3), or
+    // document the estimate as the 5th-order difference.
     let error = err5;
 
     (y8, error)
