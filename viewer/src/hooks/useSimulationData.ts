@@ -17,8 +17,8 @@ import { createOrbitSchema } from "../db/orbitSchema.js";
 import { duckdbBundles } from "../duckdbBundles.js";
 import type { OrbitPoint } from "../orbit.js";
 import type { SourceKind } from "../sources/types.js";
-import { type ChartPlayback, chartCursorTime } from "../utils/chartCursorTime.js";
-import { chartFetchWindow } from "../utils/chartFetchWindow.js";
+import { chartCursorTime } from "../utils/chartCursorTime.js";
+import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
 import type { MultiChartDataMap } from "./buildMultiChartData.js";
 import type { SatelliteConfig } from "./useMultiSatelliteStore.js";
 import { useMultiSatelliteStoreWorker } from "./useMultiSatelliteStoreWorker.js";
@@ -32,7 +32,7 @@ export interface UseSimulationDataOptions {
   ingestBuffers: Map<string, IngestBufferType<OrbitPoint>>;
   chartBuffer: ChartBuffer;
   chartBufferVersion: number;
-  playback: ChartPlayback;
+  playback: ChartFetchPlayback;
   timeRange: TimeRange;
   /** The active source's kind: a file's DuckDB tables are never compacted. */
   sourceKind: SourceKind | null;
@@ -271,7 +271,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     schema: orbitSchema,
     ingestBufferRef: singleIngestBufferRef,
     timeRange,
-    fetchWindow: chartFetchWindow(chartCurrentTime, timeRange),
+    fetchWindow: chartFetchWindow(playback, timeRange),
     enabled: !isMultiSatellite,
     clientRef: workerClientRef,
     duckDB: { bundles: duckdbBundles },

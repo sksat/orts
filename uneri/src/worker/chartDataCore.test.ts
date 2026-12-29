@@ -814,6 +814,16 @@ describe("ChartDataCore fetch window", () => {
     expect(lastTimes(posted)).toEqual([800, 900, 1000, 1100, 1200]);
   });
 
+  it("includes a row that arrives at the start of an empty window", async () => {
+    const { core, posted } = await setupWindowed();
+    moveTo(core, 1100, 1400);
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([]);
+    core.handle({ type: "ingest", rows: rows(1100, 1200), latestT: 1200 });
+    await core.tickOnce();
+    expect(lastTimes(posted)).toEqual([1100, 1200]);
+  });
+
   it("keeps answering while the window moves faster than the queries", async () => {
     const { core, conn, posted } = await setupWindowed();
     moveTo(core, 0, 300);

@@ -578,6 +578,9 @@ export class ChartDataCore {
 
     const needsCold =
       this.coldRefreshNeeded ||
+      // The incremental query starts after the newest row of the snapshot; an
+      // empty window has none to start from.
+      (fetchWindow != null && this.coldSnapshot?.t.length === 0) ||
       this.ticksSinceCold >= effectiveColdEveryN ||
       (this.hotBuffer != null && this.hotBuffer.t.length > this.hotRowBudget);
 

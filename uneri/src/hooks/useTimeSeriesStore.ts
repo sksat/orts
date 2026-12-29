@@ -23,8 +23,8 @@ export type TimeRange = number | null;
 
 /** A closed interval of data time to query. */
 export interface FetchWindow {
-  tMin: number;
-  tMax: number;
+  readonly tMin: number;
+  readonly tMax: number;
 }
 
 /** Compute the minimum t value for a chart query given a time range window. */
