@@ -318,7 +318,8 @@ export async function queryDerivedAround(
   const next = await conn.query(buildNeighborsQuery(schema, tMin, tMax));
   const times = next.getChildAt(0)?.toArray() as Float64Array | undefined;
   if (!times || times.length === 0) return inside;
-  const before = times[0] < tMin ? 1 : 0;
+  // More than one where samples share a time.
+  const before = times.filter((t) => t < tMin).length;
   const around: ChartDataMap = { t: inside.t };
   ["t", ...schema.derived.map((d) => d.name)].forEach((name, i) => {
     const edges = next.getChildAt(i)?.toArray() as Float64Array;

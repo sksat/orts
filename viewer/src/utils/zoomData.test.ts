@@ -115,12 +115,13 @@ describe("commonEnd", () => {
   });
 
   it("is where the satellite whose rows came last ends", () => {
-    expect(commonEnd(chart([1, 1, 1, 1], [2, 2, NaN, NaN]))).toBe(590);
-    expect(commonEnd(chart([1, NaN, NaN, NaN], [2, 2, 2, 2]))).toBe(580);
-    expect(commonEnd(chart([1, NaN, 1, 1], [2, 2, NaN, 2]))).toBe(610);
+    expect(commonEnd(chart([1, 1, 1, 1], [2, 2, NaN, NaN]), 2)).toBe(590);
+    expect(commonEnd(chart([1, NaN, NaN, NaN], [2, 2, 2, 2]), 2)).toBe(580);
+    expect(commonEnd(chart([1, NaN, 1, 1], [2, 2, NaN, 2]), 2)).toBe(610);
   });
 
   it("is before any time while a satellite has no sample", () => {
-    expect(commonEnd(chart([1, 1, 1, 1], [NaN, NaN, NaN, NaN]))).toBe(-Infinity);
+    expect(commonEnd(chart([1, 1, 1, 1], [NaN, NaN, NaN, NaN]), 2)).toBe(-Infinity);
+    expect(commonEnd(chart([1, 1, 1, 1]), 2)).toBe(-Infinity);
   });
 });

@@ -65,10 +65,12 @@ export function hasWholeRange<T>(
 }
 
 /**
- * The time up to which every series of `chart` has samples: the last one of the
- * series that ends first. The rows of one satellite can come before another's.
+ * The time up to which all of `satellites` have samples in `chart`: the last one
+ * of the satellite that ends first. The rows of one can come before another's,
+ * and a chart leaves out a satellite that has none.
  */
-export function commonEnd({ t, values }: MultiSeriesData): number {
+export function commonEnd({ t, values }: MultiSeriesData, satellites: number): number {
+  if (values.length < satellites) return -Infinity;
   const ends = values.map((series) => {
     let last = series.length - 1;
     while (last >= 0 && Number.isNaN(series[last])) last--;

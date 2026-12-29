@@ -201,9 +201,9 @@ export class FakeDuckDBConn {
     );
     if (nextTo) {
       const all = this.tValuesOf(nextTo[1]).sort((a, b) => a - b);
-      const before = all.filter((t) => t < Number(nextTo[2])).slice(-1);
-      const after = all.filter((t) => t > Number(nextTo[3])).slice(0, 1);
-      const ts = [...before, ...after];
+      const last = Math.max(...all.filter((t) => t < Number(nextTo[2])));
+      const first = Math.min(...all.filter((t) => t > Number(nextTo[3])));
+      const ts = all.filter((t) => t === last || t === first);
       return { getChildAt: (i) => vector(i === 0 ? ts : ts.map(() => 0)) };
     }
 

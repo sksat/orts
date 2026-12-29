@@ -85,9 +85,6 @@ const ZOOM_QUERY_DELAY_MS = 200;
 
 const chartTimes = (chart: ChartDataMap) => chart.t;
 const chartEnd = (chart: ChartDataMap) => chart.t.at(-1) ?? -Infinity;
-/** Of the altitude, which every sample has. */
-const multiChartEnd = ({ altitude }: MultiChartDataMap) =>
-  altitude ? commonEnd(altitude) : -Infinity;
 
 /** The times of the longest of several satellites' charts. */
 function multiChartTimes(charts: MultiChartDataMap): Float64Array {
@@ -238,11 +235,13 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   const isWholeAnswer =
     isAnswered &&
     (isMultiSatellite
-      ? hasWholeRange(multiZoomAnswer, multiChartEnd)
+      ? hasWholeRange(multiZoomAnswer, ({ altitude }) =>
+          // Every sample has an altitude.
+          altitude ? commonEnd(altitude, satelliteConfigs.length) : -Infinity,
+        )
       : hasWholeRange(zoomAnswer, chartEnd));
-  const heldTo = isMultiSatellite
-    ? multiChartDataRaw && multiChartTimes(multiChartDataRaw).at(-1)
-    : singleChartData?.t.at(-1);
+  // The Worker of several satellites sends its data only once it got more.
+  const newestHeld = isMultiSatellite ? multiChartDataRaw : singleChartData?.t.at(-1);
 
   const queryZoom = (range: TimeInterval) => {
     // Every satellite's buffers get the window's detail from the server.
@@ -300,12 +299,12 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // answer is there once the buffer drops part of it. An answer that may lack rows
   // is asked for again as DuckDB gets more, and when the buffer drops the range.
   // A whole one is kept: DuckDB thins old rows, so a later one can be coarser.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: heldTo and zoomInBuffer ask again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: newestHeld and zoomInBuffer ask again
   useEffect(() => {
     if (zoomRange === null || isWholeAnswer) return;
     const timer = setTimeout(() => queryZoomRef.current(zoomRange), ZOOM_QUERY_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [zoomRange, isWholeAnswer, heldTo, zoomInBuffer]);
+  }, [zoomRange, isWholeAnswer, newestHeld, zoomInBuffer]);
 
   // The charts show the zoomed part of the data by themselves (`zoomRange`), so
   // what the Worker broadcasts will do until the zoom's own query answers.

@@ -542,6 +542,10 @@ describe("queryDerivedAround", () => {
     expect(await timesAround([0, 100], 40, 60)).toEqual([0, 100]);
   });
 
+  it("keeps the order of time where samples share one", async () => {
+    expect(await timesAround([10, 10, 20, 30, 30], 15, 25)).toEqual([10, 10, 20, 30, 30]);
+  });
+
   it("adds none where the data ends", async () => {
     expect(await timesAround([10, 20], 0, 15)).toEqual([10, 20]);
     expect(await timesAround([10, 20], 15, 30)).toEqual([10, 20]);
