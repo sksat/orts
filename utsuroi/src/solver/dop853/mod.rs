@@ -16,20 +16,18 @@ use crate::{
 /// Dormand-Prince 8(5,3) adaptive step-size integrator (DOP853).
 ///
 /// Uses a 12-stage embedded Runge-Kutta pair. The 8th-order solution is
-/// propagated (local extrapolation), and the step size is controlled on the
-/// 5th-order difference alone. Hairer, Norsett & Wanner (1993) combine that
-/// with a 3rd-order difference; this does not — see
-/// <https://github.com/sksat/orts/issues/410> for what that costs.
+/// propagated (local extrapolation), and the step size is controlled using
+/// Hairer, Nørsett & Wanner's (1993) composite norm combining the 5th-order
+/// and 3rd-order embedded differences via [`OdeState::error_norm_composite`].
 pub struct Dop853;
 
 /// Internal DOP853 candidate computation: stages 2..12 (11 evaluations).
 ///
-/// Returns `(y8, error)` where:
+/// Returns `(y8, err5, err3)` where:
 /// - `y8`: 8th-order solution
-/// - `error`: the 5th-order difference `y8 - y5`, which is what the stepper
-///   controls on. Hairer combines it with a 3rd-order difference; this does
-///   not, so the estimate behaves as `h⁶` while the controller's exponent
-///   assumes `h⁸` — see <https://github.com/sksat/orts/issues/410>.
+/// - `err5`: 5th-order embedded difference `y8 - y5`
+/// - `err3`: 3rd-order embedded difference `y8 - y3` (combined with `err5`
+///   by [`OdeState::error_norm_composite`] for Hairer's `O(h⁸)` step control)
 ///
 /// The 13th stage `k13 = f(t + dt, y8)` is *not* computed here. It plays no
 /// part in the error estimate, so a rejected candidate never needs it, and an
@@ -41,7 +39,7 @@ fn dop853_candidate<S: DynamicalSystem>(
     state: &S::State,
     dt: f64,
     k1: &S::State,
-) -> (S::State, S::State) {
+) -> (S::State, S::State, S::State) {
     // Stage 2
     let s2 = state.axpy(dt * A21, k1);
     let k2 = system.derivatives(t + C2 * dt, &s2);
@@ -172,20 +170,7 @@ fn dop853_candidate<S: DynamicalSystem>(
         .axpy(B12 - BHH3, &k12)
         .scale(dt);
 
-    // Hairer's step control divides by a denominator built from both
-    // differences; this returns `err5` alone, so the controller sees the
-    // 5th-order difference. For a state whose `error_norm` is a flat RMS over
-    // every component, that estimate is never below Hairer's, so the
-    // controller accepts a given candidate no more easily and tends to pick
-    // smaller steps. The derivation, what the other `error_norm`
-    // implementations do instead, and the measured effect are in #410.
-    //
-    // TODO(#410): implement the composite norm, or drop `err3` and document
-    // the estimate as the 5th-order difference.
-    let _ = err3;
-    let error = err5;
-
-    (y8, error)
+    (y8, err5, err3)
 }
 
 /// [`dop853_candidate`] plus the FSAL stage `k13 = f(t + dt, y8)`, evaluated
@@ -193,7 +178,7 @@ fn dop853_candidate<S: DynamicalSystem>(
 ///
 /// The adaptive stepper does not use this: it evaluates the next first stage
 /// at the *projected* state instead. This backs [`Dop853::step_full`], whose
-/// published contract includes `k13`.
+/// published contract returns `(y8, err5, k13)`.
 fn dop853_step_with_fsal<S: DynamicalSystem>(
     system: &S,
     t: f64,
@@ -201,9 +186,9 @@ fn dop853_step_with_fsal<S: DynamicalSystem>(
     dt: f64,
     k1: &S::State,
 ) -> (S::State, S::State, S::State) {
-    let (y8, error) = dop853_candidate(system, t, state, dt, k1);
+    let (y8, err5, _err3) = dop853_candidate(system, t, state, dt, k1);
     let k13 = system.derivatives(t + dt, &y8);
-    (y8, error, k13)
+    (y8, err5, k13)
 }
 
 impl Integrator for Dop853 {
@@ -215,7 +200,7 @@ impl Integrator for Dop853 {
         dt: f64,
     ) -> S::State {
         let k1 = system.derivatives(t, state);
-        let (y8, _) = dop853_candidate(system, t, state, dt, &k1);
+        let (y8, _, _) = dop853_candidate(system, t, state, dt, &k1);
         y8
     }
 }
@@ -321,17 +306,19 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y8, error) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
+            let (y8, err5, err3) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
 
             // NaN/Inf check
             if !y8.is_finite() {
                 return Err(IntegrationError::NonFiniteState { t: self.t + h });
             }
 
-            // Accept/reject is decided on the raw candidate: the error vector
-            // belongs to it, and comparing it against a projected state would
+            // Accept/reject is decided on the raw candidate: the error vectors
+            // belong to it, and comparing them against a projected state would
             // mix two different solutions.
-            let err = self.state.error_norm(&y8, &error, &self.tol);
+            let err = self
+                .state
+                .error_norm_composite(&y8, &err5, &err3, &self.tol);
             // A NaN norm compares false against both the accept threshold and
             // the `dt_min` floor below, so without this guard the same step is
             // retried forever. `+Inf` is deliberately *not* rejected: it
@@ -464,13 +451,15 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                 Some(k1) => k1,
                 None => self.system.derivatives(self.t, &self.state),
             };
-            let (y8, error) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
+            let (y8, err5, err3) = dop853_candidate(self.system, self.t, &self.state, h, &k1);
 
             if !y8.is_finite() {
                 return Err(IntegrationError::NonFiniteState { t: self.t + h });
             }
 
-            let err = self.state.error_norm(&y8, &error, &self.tol);
+            let err = self
+                .state
+                .error_norm_composite(&y8, &err5, &err3, &self.tol);
             if err.is_nan() {
                 return Err(IntegrationError::IndeterminateErrorNorm { t: self.t });
             }
@@ -486,11 +475,11 @@ impl<'a, S: DynamicalSystem> AdaptiveStepper853<'a, S> {
                     // so it reuses that step's first stage rather than
                     // re-evaluating the derivative there.
                     let raw_step = |width: f64| {
-                        let (y, error) = dop853_candidate(system, t0, start, width, &k1);
+                        let (y, err5, err3) = dop853_candidate(system, t0, start, width, &k1);
                         if !y.is_finite() {
                             return Err(IntegrationError::NonFiniteState { t: t0 + width });
                         }
-                        let err = start.error_norm(&y, &error, tol);
+                        let err = start.error_norm_composite(&y, &err5, &err3, tol);
                         if err.is_nan() {
                             return Err(IntegrationError::IndeterminateErrorNorm { t: t0 });
                         }
@@ -1086,7 +1075,9 @@ mod tests {
         impl DynamicalSystem for VeryStiffSystem {
             type State = State<3, 2>;
             fn derivatives(&self, _t: f64, state: &State<3, 2>) -> State<3, 2> {
-                State::<3, 2>::from_derivative(*state.dy(), -1e20 * state.y())
+                // ω = 1e13 rad/s ⇒ ω · dt_min = 1e13 · 1e-11 = 100 ≫ 1, so even
+                // an 8th-order method cannot resolve the oscillation above dt_min.
+                State::<3, 2>::from_derivative(*state.dy(), -1e26 * state.y())
             }
         }
 
@@ -1111,6 +1102,57 @@ mod tests {
                 IntegrationOutcome::Error(IntegrationError::StepSizeTooSmall { .. })
             ),
             "Expected StepSizeTooSmall, got {outcome:?}"
+        );
+    }
+
+    /// Issue #410: with Hairer's composite norm (O(h⁸)), tightening tolerance
+    /// by 100× increases accepted steps by ~100^(1/8) ≈ 1.78× (rather than
+    /// ~100^(1/6) ≈ 2.15× with err5 alone) while keeping accuracy within tol.
+    #[test]
+    fn composite_norm_scales_steps_at_eighth_order() {
+        let system = HarmonicOscillator;
+        let initial = State::<3, 2>::new(vector![1.0, 0.0, 0.0], vector![0.0, 1.0, 0.0]);
+        let period = 2.0 * core::f64::consts::PI;
+
+        let mut counts = Vec::new();
+        for &t_val in &[1e-6, 1e-8, 1e-10, 1e-12] {
+            let tol = Tolerances {
+                atol: t_val,
+                rtol: t_val,
+            };
+            let mut steps = 0usize;
+            let outcome = Dop853.integrate_adaptive_with_events(
+                &system,
+                initial.clone(),
+                0.0,
+                period,
+                0.1,
+                &tol,
+                |_t, _s| steps += 1,
+                |_t, _s| ControlFlow::<()>::Continue(()),
+            );
+            let final_state = match outcome {
+                IntegrationOutcome::Completed(s) => s,
+                other => panic!("unexpected outcome at tol={t_val:e}: {other:?}"),
+            };
+            let pos_err = (final_state.y() - initial.y()).norm();
+            assert!(
+                pos_err < t_val * 20.0,
+                "tol={t_val:e}: pos_err={pos_err:e} too large"
+            );
+            counts.push(steps);
+        }
+
+        // With err5 alone (#410), counts were [11, 20, 41, 87] (ratios up to 2.12).
+        // With Hairer's composite norm, steps drop significantly and ratio stays ~1.78.
+        assert!(
+            counts[3] < 60,
+            "expected far fewer than 87 steps at tol=1e-12, got {counts:?}"
+        );
+        let ratio_high = counts[3] as f64 / counts[2] as f64;
+        assert!(
+            ratio_high < 1.95,
+            "expected ~100^(1/8)=1.78 scaling, got ratio {ratio_high:.2} ({counts:?})"
         );
     }
 

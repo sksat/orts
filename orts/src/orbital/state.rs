@@ -153,6 +153,17 @@ impl<F: Eci> OdeState for OrbitalState<F> {
         self.0.error_norm(&y_next.0, &error.0, tol)
     }
 
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        self.0
+            .error_norm_composite(&y_next.0, &err5.0, &err3.0, tol)
+    }
+
     fn project(&mut self, t: f64) -> Projection {
         self.0.project(t)
     }

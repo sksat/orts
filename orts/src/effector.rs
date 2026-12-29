@@ -550,6 +550,38 @@ impl<S: OdeState> OdeState for AugmentedState<S> {
         plant_norm.max(aux_norm)
     }
 
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        let plant_norm =
+            self.plant
+                .error_norm_composite(&y_next.plant, &err5.plant, &err3.plant, tol);
+
+        if self.aux.is_empty() {
+            return plant_norm;
+        }
+
+        let mut e_sum = 0.0;
+        let mut f_sum = 0.0;
+        for i in 0..self.aux.len() {
+            let sc = tol.atol + tol.rtol * self.aux[i].abs().max(y_next.aux[i].abs());
+            let e5 = err5.aux[i] / sc;
+            let e3 = err3.aux[i] / sc;
+            e_sum += e5 * e5;
+            f_sum += e3 * e3;
+        }
+        let aux_norm = utsuroi::dop853_composite_norm(e_sum, f_sum, self.aux.len());
+        if plant_norm.is_nan() || aux_norm.is_nan() {
+            f64::NAN
+        } else {
+            plant_norm.max(aux_norm)
+        }
+    }
+
     fn project(&mut self, t: f64) -> Projection {
         let mut projection = self.plant.project(t);
         // Clamp auxiliary state to bounds (e.g., reaction wheel momentum limits)

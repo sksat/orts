@@ -4,6 +4,74 @@ use crate::Tolerances;
 #[allow(unused_imports)]
 use crate::math::F64Ext;
 
+/// Combine Hairer's DOP853 5th-order and 3rd-order scaled squared error sums
+/// (`E = Σ (err5_i / sc_i)²`, `F = Σ (err3_i / sc_i)²`) over `n` components:
+///
+/// ```text
+/// err = E / sqrt(n * (E + 0.01 * F)) = sqrt(E / (n * (1 + 0.01 * F / E)))
+/// ```
+///
+/// Non-finite handling:
+/// - Any `NaN` input propagates `NaN` (so adaptive steppers report
+///   `IndeterminateErrorNorm`).
+/// - `+Inf` in `e_sum` returns `+Inf` (so steppers shrink the step rather than
+///   computing `Inf / Inf = NaN`).
+/// - `+Inf` in `f_sum` with finite positive `e_sum` falls back to the 5th-order
+///   RMS `sqrt(e_sum / n)` so a blown-up 3rd-order difference never masks a
+///   non-zero 5th-order error as `0.0`.
+/// - `n == 0` or `e_sum <= 0.0` (with non-NaN `f_sum`) returns `0.0`.
+pub fn dop853_composite_norm(e_sum: f64, f_sum: f64, n: usize) -> f64 {
+    if e_sum.is_nan() || f_sum.is_nan() {
+        return f64::NAN;
+    }
+    if n == 0 {
+        return 0.0;
+    }
+    if !e_sum.is_finite() {
+        return f64::INFINITY;
+    }
+    if e_sum <= 0.0 {
+        return 0.0;
+    }
+    let nf = n as f64;
+    if !f_sum.is_finite() {
+        return (e_sum / nf).sqrt();
+    }
+    let ratio = f_sum / e_sum;
+    let denom_factor = 1.0 + 0.01 * ratio;
+    if !denom_factor.is_finite() {
+        return (e_sum / nf).sqrt();
+    }
+    (e_sum / (nf * denom_factor)).sqrt()
+}
+
+/// Combine flat-RMS 5th-order (`a = sqrt(E/n)`) and 3rd-order (`b = sqrt(F/n)`)
+/// norms into Hairer's DOP853 composite norm `a / sqrt(1 + 0.01 * (b / a)²)`.
+///
+/// Algebraically identical to [`dop853_composite_norm`] for any flat RMS state,
+/// without squaring `a` directly (avoiding underflow/overflow at extreme scales).
+#[inline]
+fn combine_dop853_rms(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        return f64::NAN;
+    }
+    if !a.is_finite() {
+        return f64::INFINITY;
+    }
+    if a <= 0.0 {
+        return 0.0;
+    }
+    if !b.is_finite() {
+        return a;
+    }
+    let r = b / a;
+    let denom = (1.0 + 0.01 * r * r).sqrt();
+    if !denom.is_finite() {
+        return a;
+    }
+    a / denom
+}
+
 /// Algebraic operations required by generic ODE solvers.
 ///
 /// Types implementing this trait can be used as state vectors in RK4,
@@ -28,6 +96,32 @@ pub trait OdeState: Clone + Sized {
     ///   sc_i = atol + rtol * max(|y_n_i|, |y_{n+1}_i|)
     ///   err = sqrt(1/N * sum((delta_i / sc_i)^2))
     fn error_norm(&self, y_next: &Self, error: &Self, tol: &Tolerances) -> f64;
+
+    /// Compute Hairer's DOP853 composite error norm from the 5th-order
+    /// difference `err5` and the 3rd-order difference `err3`.
+    ///
+    /// For a flat RMS state with `N` components (`E = Σ (err5_i / sc_i)²`,
+    /// `F = Σ (err3_i / sc_i)²`), Hairer, Nørsett & Wanner (1993) define
+    /// `E / sqrt(N * (E + 0.01 * F))`, which scales as `O(h⁸)` to match the
+    /// 8th-order step-size controller.
+    ///
+    /// The default implementation combines `error_norm(y_next, err5, tol)` and
+    /// `error_norm(y_next, err3, tol)`, which is algebraically identical for
+    /// any flat RMS state. Composite states that combine sub-states with `max`
+    /// (e.g., `SpacecraftState`, `GroupState`, `AugmentedState`) should
+    /// override this to apply the composite norm per sub-state before taking
+    /// the `max`.
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        let a = self.error_norm(y_next, err5, tol);
+        let b = self.error_norm(y_next, err3, tol);
+        combine_dop853_rms(a, b)
+    }
 
     /// Post-step projection (e.g., quaternion normalization, bound clamping).
     ///
@@ -143,6 +237,34 @@ impl<const DIM: usize, const ORDER: usize> OdeState for State<DIM, ORDER> {
 
         (sum_sq / n as f64).sqrt()
     }
+
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        let mut e_sum = 0.0;
+        let mut f_sum = 0.0;
+        let n = DIM * ORDER;
+
+        for i in 0..ORDER {
+            for j in 0..DIM {
+                let sc = tol.atol
+                    + tol.rtol
+                        * self.components[i][j]
+                            .abs()
+                            .max(y_next.components[i][j].abs());
+                let e5 = err5.components[i][j] / sc;
+                let e3 = err3.components[i][j] / sc;
+                e_sum += e5 * e5;
+                f_sum += e3 * e3;
+            }
+        }
+
+        dop853_composite_norm(e_sum, f_sum, n)
+    }
 }
 
 /// Convenience methods for 2nd-order ODE states (e.g., position + velocity).
@@ -193,6 +315,65 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn dop853_composite_norm_matches_hairer_formula_and_edge_cases() {
+        // Direct Hairer formula: E / sqrt(n * (E + 0.01 * F))
+        let e_sum = 4.0;
+        let f_sum = 900.0;
+        let n = 6;
+        let expected = e_sum / (n as f64 * (e_sum + 0.01 * f_sum)).sqrt();
+        let got = dop853_composite_norm(e_sum, f_sum, n);
+        assert!((got - expected).abs() < 1e-15, "got {got}, want {expected}");
+
+        // F = 0 reduces to plain 5th-order RMS sqrt(E / n).
+        let rms = (e_sum / n as f64).sqrt();
+        assert!((dop853_composite_norm(e_sum, 0.0, n) - rms).abs() < 1e-15);
+
+        // E = 0 or n = 0 returns 0 even when F > 0.
+        assert_eq!(dop853_composite_norm(0.0, f_sum, n), 0.0);
+        assert_eq!(dop853_composite_norm(0.0, 0.0, n), 0.0);
+        assert_eq!(dop853_composite_norm(e_sum, f_sum, 0), 0.0);
+
+        // Non-finite inputs: NaN propagates, +Inf in E returns +Inf (not NaN),
+        // +Inf in F falls back to 5th-order RMS (never masks E > 0 as 0).
+        assert!(dop853_composite_norm(f64::NAN, 1.0, n).is_nan());
+        assert!(dop853_composite_norm(1.0, f64::NAN, n).is_nan());
+        assert!(dop853_composite_norm(f64::INFINITY, f64::INFINITY, n).is_infinite());
+        assert!(dop853_composite_norm(f64::INFINITY, 0.0, n).is_infinite());
+        assert!((dop853_composite_norm(e_sum, f64::INFINITY, n) - rms).abs() < 1e-15);
+
+        // State::error_norm_composite matches combine_dop853_rms(error_norm(err5), error_norm(err3)).
+        let y = State::<3, 2>::new(
+            SVector::from([1.0, 2.0, 3.0]),
+            SVector::from([0.5, -0.5, 1.0]),
+        );
+        let y_next = State::<3, 2>::new(
+            SVector::from([1.1, 1.9, 3.1]),
+            SVector::from([0.4, -0.6, 1.1]),
+        );
+        let err5 = State::<3, 2>::new(
+            SVector::from([1e-8, 2e-8, -1e-8]),
+            SVector::from([3e-8, -2e-8, 1e-8]),
+        );
+        let err3 = State::<3, 2>::new(
+            SVector::from([1e-5, -2e-5, 3e-5]),
+            SVector::from([-1e-5, 2e-5, 1e-5]),
+        );
+        let tol = Tolerances {
+            atol: 1e-10,
+            rtol: 1e-8,
+        };
+        let direct = y.error_norm_composite(&y_next, &err5, &err3, &tol);
+        let via_rms = combine_dop853_rms(
+            y.error_norm(&y_next, &err5, &tol),
+            y.error_norm(&y_next, &err3, &tol),
+        );
+        assert!(
+            (direct - via_rms).abs() < 1e-15 * direct.max(1.0),
+            "direct={direct}, via_rms={via_rms}"
+        );
+    }
 
     proptest! {
         /// axpy(0, other) == self (adding zero doesn't change state)

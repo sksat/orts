@@ -72,6 +72,35 @@ impl<S: OdeState> OdeState for GroupState<S> {
             .fold(0.0_f64, f64::max)
     }
 
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        if self.states.is_empty() {
+            return 0.0;
+        }
+        let mut max_err = 0.0_f64;
+        for (((yn, ynext), e5), e3) in self
+            .states
+            .iter()
+            .zip(&y_next.states)
+            .zip(&err5.states)
+            .zip(&err3.states)
+        {
+            let e = yn.error_norm_composite(ynext, e5, e3, tol);
+            if e.is_nan() {
+                return f64::NAN;
+            }
+            if e > max_err {
+                max_err = e;
+            }
+        }
+        max_err
+    }
+
     fn project(&mut self, t: f64) -> Projection {
         let mut projection = Projection::Unchanged;
         for s in &mut self.states {
@@ -202,6 +231,28 @@ mod tests {
         let tol = Tolerances::default();
         let empty: GroupState<OrbitalState> = GroupState::new(vec![]);
         assert_eq!(empty.error_norm(&empty, &empty, &tol), 0.0);
+        assert_eq!(
+            empty.error_norm_composite(&empty, &empty, &empty, &tol),
+            0.0
+        );
+    }
+
+    #[test]
+    fn error_norm_composite_applies_per_satellite_before_max() {
+        let g = two_orbit_group();
+        let err5 = GroupState::new(vec![orbit_state(1e-6, 0.0), orbit_state(0.0, 0.0)]);
+        // Large err3 on satellite 2 must not discount satellite 1's err5.
+        let err3 = GroupState::new(vec![orbit_state(0.0, 0.0), orbit_state(1.0, 0.0)]);
+        let tol = Tolerances {
+            atol: 1e-9,
+            rtol: 1e-9,
+        };
+        let composite = g.error_norm_composite(&g, &err5, &err3, &tol);
+        let sat1_only = g.states[0].error_norm(&g.states[0], &err5.states[0], &tol);
+        assert!(
+            (composite - sat1_only).abs() < 1e-12 * sat1_only,
+            "sat2 err3 leaked into sat1 norm: composite={composite}, sat1_only={sat1_only}"
+        );
     }
 
     #[test]
