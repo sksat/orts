@@ -2065,7 +2065,13 @@ section is subdivided by package.
   1.3e-12 from the exact solution. One orbit in an `orts-cli` test ends
   1.5e-6 km from the reference where it ended 2.8e-9 km. To keep the accuracy
   you had, lower `atol` and `rtol`. This applies to `orts` runs with
-  `integrator = "dop853"` as well; the default, `dp45`, is unchanged.
+  `--integrator dop853`, or `type = "dop853"` under `[integrator]`, as well; the
+  default, `dp45`, is unchanged. `orts run` looks for ground-station contacts
+  and atmospheric entry at the ends of steps, so with an `output_interval`
+  longer than a step, wider steps can pass over a short one: a one-day run
+  recording only its end missed one of six contacts, a pass of about four
+  minutes. With an `output_interval` of 10 s the contacts are the same
+  as before.
   An `OdeState` whose `error_norm` takes the maximum over parts of the state
   should also implement the new `OdeState::error_norm_composite`, applying the
   norm to each part before the maximum; for a plain RMS the default is

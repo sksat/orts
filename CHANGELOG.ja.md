@@ -1566,8 +1566,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   今は 5 次と 3 次の差を組み合わせる。調和振動子の 1 周期を tolerance 1e-12 で積分すると、
   92 step かかっていたのが 32 step になり、終端の厳密解との差は 1.3e-12 である。`orts-cli` のテストの
   軌道 1 周では、終端の誤差が 2.8e-9 km から 1.5e-6 km になった。これまでの精度を保つには
-  `atol` と `rtol` を小さくする。`orts` を `integrator = "dop853"` で実行する場合も同じように変わり、
-  既定の `dp45` は変わらない。
+  `atol` と `rtol` を小さくする。`orts` を `--integrator dop853`、または `[integrator]` の
+  `type = "dop853"` で実行する場合も同じように変わり、既定の `dp45` は変わらない。
+  `orts run` は地上局の contact と大気圏突入を step の終わりで判定するので、`output_interval` が
+  step より長いと、広くなった step が短い contact や突入を飛び越えることがある。1 日分を終端だけ
+  記録する設定では、6 回の contact のうち、4 分ほど続く 1 回を見落とした。`output_interval` が
+  10 s なら、contact は従来と同じになる。
   `error_norm` で状態の部分ごとの最大値を取る `OdeState` は、新しい `OdeState::error_norm_composite` も
   実装し、部分ごとに norm を求めてから最大値を取る。全成分の RMS を返す `OdeState` は、既定の実装で
   正しい値になる。([#673](https://github.com/sksat/orts/pull/673))
