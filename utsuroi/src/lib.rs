@@ -36,7 +36,7 @@ pub use solver::dp45::{AdaptiveStepper, DormandPrince};
 pub use solver::rk4::Rk4;
 pub use solver::verlet::StormerVerlet;
 pub use solver::yoshida::{Yoshida4, Yoshida6, Yoshida8};
-pub use state::{DynamicalSystem, OdeState, Projection, State};
+pub use state::{DynamicalSystem, OdeState, Projection, State, dop853_composite_norm};
 
 #[cfg(test)]
 mod tests {

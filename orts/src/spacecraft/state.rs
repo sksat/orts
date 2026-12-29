@@ -140,6 +140,35 @@ impl<F: Eci> OdeState for SpacecraftState<F> {
         orbit_norm.max(attitude_norm).max(mass_norm)
     }
 
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        let orbit_norm =
+            self.orbit
+                .error_norm_composite(&y_next.orbit, &err5.orbit, &err3.orbit, tol);
+        let attitude_norm = self.attitude.error_norm_composite(
+            &y_next.attitude,
+            &err5.attitude,
+            &err3.attitude,
+            tol,
+        );
+
+        let sc = tol.atol + tol.rtol * self.mass.abs().max(y_next.mass.abs());
+        let e5 = err5.mass / sc;
+        let e3 = err3.mass / sc;
+        let mass_norm = utsuroi::dop853_composite_norm(e5 * e5, e3 * e3, 1);
+
+        if orbit_norm.is_nan() || attitude_norm.is_nan() || mass_norm.is_nan() {
+            f64::NAN
+        } else {
+            orbit_norm.max(attitude_norm).max(mass_norm)
+        }
+    }
+
     fn project(&mut self, t: f64) -> Projection {
         self.attitude.project(t)
     }
@@ -320,6 +349,38 @@ mod tests {
         let sc = tol.atol + tol.rtol * 500.0;
         let expected_mass_norm = (10.0 / sc).abs();
         assert!((norm - expected_mass_norm).abs() / expected_mass_norm < 1e-10);
+    }
+
+    #[test]
+    fn error_norm_composite_applies_hairer_per_substate_before_max() {
+        let s = sample_state();
+        let err5 = SpacecraftState {
+            orbit: OrbitalState::new(Vector3::new(1e-6, 0.0, 0.0), Vector3::zeros()),
+            attitude: AttitudeState {
+                quaternion: Vector4::zeros(),
+                angular_velocity: Vector3::zeros(),
+            },
+            mass: 0.0,
+        };
+        // Large err3 exclusively in attitude must NOT discount orbit's err5.
+        let err3 = SpacecraftState {
+            orbit: OrbitalState::new(Vector3::zeros(), Vector3::zeros()),
+            attitude: AttitudeState {
+                quaternion: Vector4::new(1.0, 0.0, 0.0, 0.0),
+                angular_velocity: Vector3::zeros(),
+            },
+            mass: 0.0,
+        };
+        let tol = Tolerances {
+            atol: 1e-9,
+            rtol: 1e-9,
+        };
+        let composite = s.error_norm_composite(&s, &err5, &err3, &tol);
+        let orbit_only = s.orbit.error_norm(&s.orbit, &err5.orbit, &tol);
+        assert!(
+            (composite - orbit_only).abs() < 1e-12 * orbit_only,
+            "attitude err3 leaked into orbit norm: composite={composite}, orbit_only={orbit_only}"
+        );
     }
 
     #[test]

@@ -269,6 +269,21 @@ impl OdeState for Marked<'_> {
         (error.y / sc).abs()
     }
 
+    fn error_norm_composite(
+        &self,
+        y_next: &Self,
+        err5: &Self,
+        err3: &Self,
+        tol: &Tolerances,
+    ) -> f64 {
+        // One call per accept/reject decision, i.e. one per trial.
+        self.spy.trials.set(self.spy.trials.get() + 1);
+        let sc = tol.atol + tol.rtol * self.y.abs().max(y_next.y.abs());
+        let e5 = err5.y / sc;
+        let e3 = err3.y / sc;
+        crate::dop853_composite_norm(e5 * e5, e3 * e3, 1)
+    }
+
     fn project(&mut self, _t: f64) -> Projection {
         if self.reset_marker && self.marker != 0.0 {
             self.marker = 0.0;

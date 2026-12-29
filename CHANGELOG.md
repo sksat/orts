@@ -2056,6 +2056,26 @@ section is subdivided by package.
   before comparing what they cost. ([#409](https://github.com/sksat/orts/pull/409))
 
 #### Changed
+- **The step control of `Dop853` uses the error norm of Hairer's `dop853.f`,
+  so the same tolerance gives fewer, wider steps and a larger error.** It used
+  the 5th-order embedded difference alone, which overestimates the error of the
+  8th-order solution, and took more steps than the tolerance asked for. It now
+  combines the 5th- and 3rd-order differences. One period of a harmonic
+  oscillator at a tolerance of 1e-12 takes 32 steps where it took 92, and ends
+  1.3e-12 from the exact solution. One orbit in an `orts-cli` test ends
+  1.5e-6 km from the reference where it ended 2.8e-9 km. To keep the accuracy
+  you had, lower `atol` and `rtol`. This applies to `orts` runs with
+  `--integrator dop853`, or `type = "dop853"` under `[integrator]`, as well; the
+  default, `dp45`, is unchanged. `orts run` looks for ground-station contacts
+  and atmospheric entry at the ends of steps, so with an `output_interval`
+  longer than a step, wider steps can pass over a short one: a one-day run
+  recording only its end missed one of six contacts, a pass of about four
+  minutes. With an `output_interval` of 10 s the contacts are the same
+  as before.
+  An `OdeState` whose `error_norm` takes the maximum over parts of the state
+  should also implement the new `OdeState::error_norm_composite`, applying the
+  norm to each part before the maximum; for a plain RMS the default is
+  exact. ([#673](https://github.com/sksat/orts/pull/673))
 - `Integrator` requires `step_unprojected` and provides `step`, which projects
   what it returns. A root-event search reads the raw candidate, and every
   implementation already built one before projecting it. **Breaking** for an

@@ -1905,12 +1905,15 @@ mod tests {
 
         let reference = after_one_orbit(IntegratorChoice::Rk4, 0.5);
         let coarse_rk4 = (after_one_orbit(IntegratorChoice::Rk4, period) - reference).norm();
-        let dop853 = (after_one_orbit(IntegratorChoice::Dop853, period) - reference).norm();
-        let dp45 = (after_one_orbit(IntegratorChoice::Dp45, period) - reference).norm();
+        let dop853_pos = after_one_orbit(IntegratorChoice::Dop853, period);
+        let dp45_pos = after_one_orbit(IntegratorChoice::Dp45, period);
+        let dop853 = (dop853_pos - reference).norm();
+        let dp45 = (dp45_pos - reference).norm();
 
         // Measured: one RK4 step over the period lands 5.95e4 km from the
-        // reference, while DOP853 lands 2.8e-9 km from it and DP45 4.7e-6 km.
-        // The bound is 1 km, which both sides clear by four orders or more.
+        // reference, while DOP853 lands ~1.5e-6 km from it and DP45 ~4.7e-6 km
+        // (both targeting tol = 1e-10 over r ≈ 6778 km).
+        // The bound is 1 km, which both sides clear by five orders or more.
         assert!(
             coarse_rk4 > 1.0,
             "one RK4 step over a whole period cannot follow the orbit, \
@@ -1925,12 +1928,13 @@ mod tests {
             "DP45 subdivides the span, got {dp45:.3e} km from the reference"
         );
         // The two adaptive arms are told apart, so serving one where the config
-        // asked for the other fails here. At the same tolerance the 8th-order
-        // method holds a tighter error than the 5th: measured, 2.8e-9 km
-        // against 4.7e-6 km, a factor of 1700. The bound is 10.
+        // asked for the other fails here. With Hairer's composite norm (#410),
+        // both solvers target the requested tolerance (~1e-6 km) rather than
+        // DOP853 over-solving, and DOP853 still lands ~3× closer than DP45
+        // (measured: 1.52e-6 km vs 4.69e-6 km) at a distinct final position.
         assert!(
-            dop853 * 10.0 < dp45,
-            "DOP853 should hold a tighter error than DP45 at the same tolerance: \
+            (dop853_pos - dp45_pos).norm() > 1e-7 && dop853 < dp45,
+            "DOP853 and DP45 should be distinct and DOP853 tighter than DP45: \
              {dop853:.3e} km against {dp45:.3e} km"
         );
     }
