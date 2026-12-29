@@ -507,6 +507,15 @@ describe("TimeSeriesChart lifecycle", () => {
     });
     afterEach(() => act(() => root.unmount()));
 
+    it("does not zoom into all of an axis whose end is rounded in the selection", () => {
+      render(100);
+      chart().scales.x = { min: 0.2, max: 0.9 };
+      expect(chart().posToVal(100)).toBeLessThan(0.9);
+      fire("mousedown");
+      release(0, 100);
+      expect(onZoom).not.toHaveBeenCalled();
+    });
+
     it("rests its x axis from the press on, and draws the new data", () => {
       render(100);
       fire("mousedown");

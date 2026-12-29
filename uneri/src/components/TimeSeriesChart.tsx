@@ -228,7 +228,10 @@ function selectedRange(u: uPlot): { min: number; max: number } | null {
   const shown = u.scales.x;
   if (u.data[0].length === 0 || !(min < max)) return null;
   if (shown.min == null || shown.max == null) return null;
-  return min > shown.min || max < shown.max ? { min, max } : null;
+  // Positions are converted with rounding, so the ends of the axis come out near it.
+  const rounding = 1e-9 * (shown.max - shown.min);
+  const isPart = min > shown.min + rounding || max < shown.max - rounding;
+  return isPart ? { min, max } : null;
 }
 
 interface TimeSeriesChartProps {
