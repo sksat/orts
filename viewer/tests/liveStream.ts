@@ -31,9 +31,14 @@ function state(id: string, t: number, radius: number): string {
 
 /**
  * Open the viewer on a server that has `BACKLOG_S` of data at once and sends
- * one more sample of each satellite every 100 ms.
+ * one more sample of each satellite every 100 ms. It leaves out what is within
+ * `gap`, and gives that when asked for a part of it.
  */
-export async function openLiveStream(page: Page, ids: string[] = ["sat"]): Promise<void> {
+export async function openLiveStream(
+  page: Page,
+  ids: string[] = ["sat"],
+  gap: [number, number] = [0, 0],
+): Promise<void> {
   await page.routeWebSocket(/\/ws$/, (ws) => {
     ws.send(
       JSON.stringify({
@@ -50,12 +55,21 @@ export async function openLiveStream(page: Page, ids: string[] = ["sat"]): Promi
     );
     ws.send(JSON.stringify({ type: "history", states: [] }));
     let t = 0;
+    const radius = (id: string) => 6778 + ids.indexOf(id) * 100;
     const sendNext = () => {
-      ids.forEach((id, i) => {
-        ws.send(state(id, t, 6778 + i * 100));
-      });
+      const isLeftOut = t > gap[0] && t < gap[1];
+      for (const id of isLeftOut ? [] : ids) ws.send(state(id, t, radius(id)));
       t += SAMPLE_S;
     };
+    ws.onMessage((message) => {
+      const { type, t_min, t_max, entity_path: id } = JSON.parse(message.toString());
+      if (type !== "query_range" || t_min <= gap[0] || t_max >= gap[1]) return;
+      const states: unknown[] = [];
+      for (let at = Math.ceil(t_min / SAMPLE_S) * SAMPLE_S; at <= t_max; at += SAMPLE_S) {
+        states.push(JSON.parse(state(id, at, radius(id))));
+      }
+      ws.send(JSON.stringify({ type: "query_range_response", t_min, t_max, states }));
+    });
     while (t <= BACKLOG_S) sendNext();
     const timer = setInterval(sendNext, 100);
     ws.onClose(() => clearInterval(timer));

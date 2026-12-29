@@ -236,8 +236,11 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     isAnswered &&
     (isMultiSatellite
       ? hasWholeRange(multiZoomAnswer, ({ altitude }) =>
-          // Every sample has an altitude.
-          altitude ? commonEnd(altitude, satelliteConfigs.length) : -Infinity,
+          // Every sample has an altitude. The server is asked for a range without
+          // any, and what it sends reaches DuckDB later.
+          altitude && zoomRange && countInRange(altitude.t, zoomRange) > 0
+            ? commonEnd(altitude, satelliteConfigs.length)
+            : -Infinity,
         )
       : hasWholeRange(zoomAnswer, chartEnd));
   // The Worker of several satellites sends its data only once it got more.

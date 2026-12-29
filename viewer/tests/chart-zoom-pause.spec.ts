@@ -102,6 +102,29 @@ test("a double click leaves a zoom, and the live chart goes on with new data", a
   expect((await axisLog()).at(-1)?.[0]).toBeLessThan(0.02 * shown);
 });
 
+test("a zoom into what only the server has shows its samples", async ({ page }) => {
+  await openLiveStream(page, ["alpha", "beta"], [200, 800]);
+  await expect.poll(() => chartSpan(page), { timeout: 30_000 }).not.toBeNull();
+  const axisLog = await recordAxis(page);
+  // Within that part also on an axis that has grown to twice the backlog.
+  const [min, max] = await dragOverChart(page, 0.25, 0.35, axisLog);
+  const samplesWithin = () =>
+    page.evaluate(
+      ([from, to]) => {
+        const charts = (window as unknown as Record<string, any>).__debug_multi_chart_data;
+        const { t, values } = charts.altitude as { t: Float64Array; values: Float64Array[] };
+        return values.map((v) => v.filter((y, i) => t[i] >= from && t[i] <= to && y > 0).length);
+      },
+      [min, max],
+    );
+  expect([min > 200, max < 800]).toEqual([true, true]);
+  // A tenth of an axis of 1,000 s or more, with a sample every 10 s.
+  await expect
+    .poll(async () => Math.min(...(await samplesWithin())), { timeout: 30_000 })
+    .toBeGreaterThan(5);
+  expect(await samplesWithin()).toHaveLength(2);
+});
+
 for (const ids of [["alpha"], ["alpha", "beta"]]) {
   test(`a drag between two samples shows that part of the chart of ${ids.length}`, async ({
     page,
