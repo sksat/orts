@@ -73,7 +73,7 @@ impl Orbit {
     }
 }
 
-/// Periapsis 97 km up: under 100 km for a minute or so each orbit.
+/// Periapsis 97 km up: under 100 km for 159 s each orbit.
 fn dipping_orbit() -> Orbit {
     let e = 0.1;
     Orbit {
