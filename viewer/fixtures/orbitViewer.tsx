@@ -29,7 +29,13 @@
  */
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Quat, SatelliteState, Vec3, ViewerReferenceFrame } from "../src/lib/index.js";
+import type {
+  OrbitViewerProps,
+  Quat,
+  SatelliteState,
+  Vec3,
+  ViewerReferenceFrame,
+} from "../src/lib/index.js";
 import { isArikaReady, OrbitViewer } from "../src/lib/index.js";
 
 const params = new URLSearchParams(window.location.search);
@@ -40,13 +46,15 @@ declare global {
     /**
      * Replace every satellite's attitude after mount, or withdraw it with `null`.
      *
-     * The one prop this fixture does not take from the URL alone. Some behaviour
-     * is reachable only by *losing* a usable attitude: a group that keeps the
+     * Not taken from the URL alone, because some behaviour is reachable only by
+     * *losing* a usable attitude: a group that keeps the
      * rotation its last good sample gave it renders identically to a correct one
      * until the sample stops carrying it, so a scene mounted in its final state
      * cannot tell the two apart.
      */
     __fixture_set_attitude?: (attitude: Quat | null) => void;
+    /** Give the scene other props after mount, over the ones from the URL. */
+    __fixture_set_props?: (props: Partial<OrbitViewerProps>) => void;
   }
 }
 window.__fixture_arika_ready = () => isArikaReady();
@@ -104,15 +112,18 @@ const arrows = params.get("arrows");
 const epoch = params.get("epoch");
 const sceneTime = params.get("t");
 
-/** The scene, plus the one prop a test can change after mount. */
+/** The scene, plus the props a test can change after mount. */
 function Fixture() {
   // `undefined` means "as the URL gave it"; a value or `null` means a test has
   // taken over, `null` withdrawing the attitude entirely.
   const [override, setOverride] = useState<Quat | null | undefined>(undefined);
+  const [props, setProps] = useState<Partial<OrbitViewerProps>>({});
   useEffect(() => {
     window.__fixture_set_attitude = (attitude) => setOverride(attitude);
+    window.__fixture_set_props = (given) => setProps((before) => ({ ...before, ...given }));
     return () => {
       window.__fixture_set_attitude = undefined;
+      window.__fixture_set_props = undefined;
     };
   }, []);
   const shown =
@@ -143,6 +154,7 @@ function Fixture() {
           ? undefined
           : { sun: arrows.includes("sun"), nadir: arrows.includes("nadir") }
       }
+      {...props}
     />
   );
 }

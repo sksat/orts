@@ -1711,6 +1711,15 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `viewer`
 
 #### Added
+- 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
+  - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
+    記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は
+    URL に書き戻される
+  - `cameraFrom=sun` は太陽の側に、`cameraFrom=dir:<x>,<y>,<z>` は指定した向きにカメラを置く。
+    `OrbitScene` と `OrbitViewer` でも、`cameraFrom` prop で同じ指定ができる
+  - `satModel=<url>` と `satModelNativeSpan` で、衛星を手持ちの glTF / GLB モデルで描く
+
+  ([#637](https://github.com/sksat/orts/pull/637))
 - simulation の設定 dialog に Speed の選択を追加した: server の既定 (server の
   idle status が伝えた値を併記)、realtime、accelerated。dt と output interval は、
   ユーザーが入力するまでこの選択に合わせて切り替わる: realtime は 0.1 s / 0.1 s
@@ -1814,6 +1823,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- 軌道ビューで、ISS のように 3D モデルで描く衛星の機体軸が見えるようにした。これまでは長さがモデルの
+  約 4% で、モデルの中に隠れていた。
 - 衛星が 1 機の CSV を開いたとき、高度・比エネルギー・角運動量・速さのチャートが正しい値を
   示すようにした。これまでは、一時停止するまで 0 のままだった。CSV にはこれらの
   列が無いので、`.rrd` と同じように位置と速度から計算する。

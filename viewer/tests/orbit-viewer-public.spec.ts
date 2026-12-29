@@ -762,3 +762,155 @@ test("a model gives up its rotation when the attitude stops being usable", async
     )
     .toBe(true);
 });
+
+/** The unit direction from the scene centre to the camera, or null before there is one. */
+const cameraDirection = (page: Page): Promise<number[] | null> =>
+  page.evaluate(() => {
+    const view = (
+      window as unknown as {
+        __debug_get_camera_view?: () => { position: [number, number, number] } | null;
+      }
+    ).__debug_get_camera_view?.();
+    if (!view) return null;
+    const len = Math.hypot(...view.position);
+    return view.position.map((c) => c / len);
+  });
+
+const alignment = (a: number[] | null, b: number[]): number =>
+  a == null ? -1 : a.reduce((sum, c, i) => sum + c * b[i], 0);
+
+test("a new cameraFrom moves the camera, and an equal one leaves it to the reader", async ({
+  page,
+}) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+
+  type From = { direction: [number, number, number]; azimuthDeg?: number };
+  const give = (from: From) =>
+    page.evaluate((f) => window.__fixture_set_props?.({ cameraFrom: f }), from);
+  const expectAlong = (want: number[]) =>
+    expect
+      .poll(async () => alignment(await cameraDirection(page), want), { timeout: 15000 })
+      .toBeGreaterThan(0.9999);
+
+  await give({ direction: [1, 0, 0] });
+  await expectAlong([1, 0, 0]);
+
+  // The centre and the frame stay as they were: only the prop differs.
+  await give({ direction: [0, 1, 0] });
+  await expectAlong([0, 1, 0]);
+  await give({ direction: [0, 1, 0], azimuthDeg: 90 });
+  await expectAlong([-1, 0, 0]);
+
+  // The reader turns the view. An app that writes the prop inline hands over a
+  // new object on every render, which must not take the view back.
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("the canvas has no box");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 150, cy, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [-1, 0, 0]), { timeout: 15000 })
+    .toBeLessThan(0.99);
+
+  await give({ direction: [0, 1, 0], azimuthDeg: 90 });
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  expect(alignment(await cameraDirection(page), [-1, 0, 0])).toBeLessThan(0.99);
+});
+
+test("another central body moves a Sun-side camera to that body's Sun", async ({ page }) => {
+  const mars = { id: "mars", radiusKm: 3396.2 };
+  const sunSide = () =>
+    page.evaluate(() => window.__fixture_set_props?.({ cameraFrom: { direction: "sun" } }));
+  const settled = async () => {
+    await expect.poll(async () => (await cameraDirection(page)) != null).toBe(true);
+    await page.evaluate(async () => {
+      for (let i = 0; i < 30; i++) await new Promise((done) => requestAnimationFrame(done));
+    });
+    return (await cameraDirection(page)) as number[];
+  };
+
+  // Where the camera goes when the scene opens around Mars.
+  await open(page, `epoch=${EPOCH}&body=${mars.id}&radius=${mars.radiusKm}`);
+  await sunSide();
+  const fromMars = await settled();
+
+  await open(page, `epoch=${EPOCH}`);
+  await sunSide();
+  const fromEarth = await settled();
+  // The two planets are far enough apart around the Sun to tell the views apart.
+  expect(alignment(fromEarth, fromMars)).toBeLessThan(0.9);
+
+  await page.evaluate((body) => window.__fixture_set_props?.({ centralBody: body }), mars);
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), fromMars), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+});
+
+test("a drag still easing out does not carry a newly placed camera away", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // The app says where the controls look; the camera is still the one to place.
+  await page.evaluate(() =>
+    window.__fixture_set_props?.({
+      controls: { target: [0, 0, 0] },
+      cameraFrom: { direction: [1, 0, 0] },
+    }),
+  );
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [1, 0, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("the canvas has no box");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 300, cy);
+  await page.evaluate(() => window.__fixture_set_props?.({ cameraFrom: { direction: [0, 1, 0] } }));
+  await page.mouse.up();
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [0, 1, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9);
+  // Long enough for the damping, which takes a tenth off per frame, to play out.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 60; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  expect(alignment(await cameraDirection(page), [0, 1, 0])).toBeGreaterThan(0.9999);
+});
+
+test("a camera nobody can turn still looks at the centre from cameraFrom", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // How far the view points from the scene centre, as a cosine; 1 is straight at it.
+  const towardCentre = () =>
+    page.evaluate(() => {
+      const view = (
+        window as unknown as {
+          __debug_get_camera_view?: () => { position: number[]; forward: number[] } | null;
+        }
+      ).__debug_get_camera_view?.();
+      if (!view) return -1;
+      const len = Math.hypot(...view.position);
+      return view.forward.reduce((sum, c, i) => sum - (c * view.position[i]) / len, 0);
+    });
+
+  for (const direction of [
+    [1, 0, 0],
+    [0, 1, 0],
+  ] as [number, number, number][]) {
+    await page.evaluate(
+      (d) =>
+        window.__fixture_set_props?.({
+          controls: { enabled: false },
+          cameraFrom: { direction: d },
+        }),
+      direction,
+    );
+    await expect
+      .poll(async () => alignment(await cameraDirection(page), direction), { timeout: 15000 })
+      .toBeGreaterThan(0.9999);
+    await expect.poll(towardCentre).toBeGreaterThan(0.9999);
+  }
+});

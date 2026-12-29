@@ -53,8 +53,12 @@ import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
 import { planInitialRangeQuery } from "./utils/initialRangeQuery.js";
 import {
+  readCameraFromParam,
+  readSatelliteFrameParam,
   readTimeRangeParam,
   readViewParam,
+  writeCenterParam,
+  writeFrameParam,
   writeTimeRangeParam,
   writeViewParam,
 } from "./utils/urlParams.js";
@@ -109,6 +113,29 @@ export function App() {
   }, []);
 
   const [referenceFrame, setReferenceFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
+
+  // A frame centred on a satellite or a recorded body that the `center` and
+  // `frame` URL parameters asked for, until the source has it. Both arrive after
+  // load, so the frame stays on the central body meanwhile, and an id that never
+  // appears leaves it there. The request is kept in the URL while it waits, so a
+  // reload (a kiosk restarting with the server) still asks for it. Any frame the
+  // reader picks replaces it.
+  const [pendingUrlFrame, setPendingUrlFrame] = useState<ReferenceFrame | null>(
+    readSatelliteFrameParam,
+  );
+  const handleReferenceFrameChange = useCallback((frame: ReferenceFrame) => {
+    setPendingUrlFrame(null);
+    setReferenceFrame(frame);
+  }, []);
+  const urlFrame = pendingUrlFrame ?? referenceFrame;
+  useEffect(() => {
+    writeCenterParam(urlFrame.center);
+    writeFrameParam(urlFrame);
+  }, [urlFrame]);
+
+  // Where the orbit camera starts (`cameraFrom`), read once: it places the camera
+  // when a frame is entered and leaves it to the reader from then on.
+  const [cameraFrom] = useState(readCameraFromParam);
 
   // Which presentation is showing, persisted to the URL. Each view keeps its own
   // display state: the orbit view's frame pairs a centre with an orientation, the
@@ -543,6 +570,16 @@ export function App() {
     [satellites],
   );
 
+  // Apply the URL's frame once its centre is one the Center selector offers: a
+  // satellite of the source's list, or a recorded body.
+  useEffect(() => {
+    if (pendingUrlFrame?.center.type !== "satellite") return;
+    const id = pendingUrlFrame.center.id;
+    if (![...(simInfo?.satellites ?? []), ...centreBodies].some((s) => s.id === id)) return;
+    setReferenceFrame(pendingUrlFrame);
+    setPendingUrlFrame(null);
+  }, [pendingUrlFrame, simInfo, centreBodies]);
+
   const attitudeSubjectId = useMemo(() => {
     if (selectedSatelliteId != null && spacecraft.some((s) => s.id === selectedSatelliteId)) {
       return selectedSatelliteId;
@@ -838,7 +875,7 @@ export function App() {
           {view === "orbit" ? (
             <OrbitOverlay
               referenceFrame={referenceFrame}
-              onReferenceFrameChange={setReferenceFrame}
+              onReferenceFrameChange={handleReferenceFrameChange}
               satellites={simInfo?.satellites}
               bodies={centreBodies}
               centralBody={centralBody}
@@ -922,9 +959,9 @@ export function App() {
             <>
               <InitialCameraFit fov={ATTITUDE_FOV} reframe />
               <FarPlaneBeyondScene span={NOMINAL_SPACECRAFT_SPAN} />
-              <CameraViewProbe />
             </>
           )}
+          <CameraViewProbe />
           {view === "orbit" ? (
             <OrbitScene
               centralBody={{ id: centralBody, radiusKm: centralBodyRadius }}
@@ -937,6 +974,7 @@ export function App() {
               atmosphereScale="visual"
               textureVersion={textureRevision}
               textureBaseUrl={textureBaseUrl}
+              cameraFrom={cameraFrom ?? undefined}
             />
           ) : (
             attitudeBody != null && (

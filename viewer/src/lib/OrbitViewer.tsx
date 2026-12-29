@@ -1,4 +1,5 @@
 import { Canvas } from "@react-three/fiber";
+import { CameraViewProbe } from "../components/CameraViewProbe.js";
 import { DEFAULT_CAMERA_POSITION, SCENE_UP } from "../sceneFrame.js";
 import { OrbitScene } from "./OrbitScene.js";
 import type { OrbitViewerProps } from "./types.js";
@@ -43,6 +44,7 @@ export function OrbitViewer({ className, style, canvas, ...sceneProps }: OrbitVi
         }}
         gl={{ logarithmicDepthBuffer: true, ...canvas?.gl }}
       >
+        <CameraViewProbe />
         <OrbitScene {...sceneProps} />
       </Canvas>
     </div>

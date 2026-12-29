@@ -2243,6 +2243,17 @@ section is subdivided by package.
 ### `viewer`
 
 #### Added
+- The URL can set how the orbit view starts, for a display nobody clicks:
+  - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
+    as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks
+    the axes. A centre and axes chosen in the viewer are written back to the URL.
+  - `cameraFrom=sun` places the camera on the Sun side, and
+    `cameraFrom=dir:<x>,<y>,<z>` along a direction. `OrbitScene` and
+    `OrbitViewer` take the same as a `cameraFrom` prop.
+  - `satModel=<url>` with `satModelNativeSpan` draws satellites with your own
+    glTF / GLB model.
+
+  ([#637](https://github.com/sksat/orts/pull/637))
 - The simulation config dialog has a Speed choice: the server's default
   (named once the server's idle status says what it is), realtime, or
   accelerated. The dt and output interval follow it until the user types
@@ -2363,6 +2374,8 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- The orbit view shows the body axes of a satellite drawn with a 3D model, such as
+  the ISS. They were about 4% of the model's size and hidden inside it.
 - Opening a CSV of one satellite shows its altitude, specific energy, angular
   momentum and speed in the charts. They read 0 until the view was paused: a
   CSV has no columns for them, and the viewer now computes them from the position

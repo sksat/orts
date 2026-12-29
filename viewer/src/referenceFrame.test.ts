@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FRAME,
+  encodeCenterKey,
   type FrameCenter,
   frameCenterEquals,
+  frameWithCenter,
   isDefaultEci,
   isLegacyEcef,
   type ReferenceFrame,
@@ -102,5 +104,54 @@ describe("frameCenterEquals", () => {
     const a: FrameCenter = { type: "moon" };
     const b: FrameCenter = { type: "sun" };
     expect(frameCenterEquals(a, b)).toBe(false);
+  });
+});
+
+describe("encodeCenterKey", () => {
+  it("prefixes a satellite id", () => {
+    expect(encodeCenterKey({ type: "satellite", id: "leo" })).toBe("satellite:leo");
+  });
+
+  it("uses the type for a body centre", () => {
+    expect(encodeCenterKey({ type: "central_body" })).toBe("central_body");
+  });
+});
+
+describe("frameWithCenter", () => {
+  const sat: FrameCenter = { type: "satellite", id: "leo" };
+  const other: FrameCenter = { type: "satellite", id: "geo" };
+  const body: FrameCenter = { type: "central_body" };
+
+  it("starts a satellite centre in the orbit frame from a body centre", () => {
+    expect(frameWithCenter(DEFAULT_FRAME, sat)).toEqual({
+      center: sat,
+      orientation: "local_orbital",
+    });
+    expect(frameWithCenter({ center: body, orientation: "body_fixed" }, sat)).toEqual({
+      center: sat,
+      orientation: "local_orbital",
+    });
+  });
+
+  it("keeps the orientation when moving between satellites", () => {
+    expect(frameWithCenter({ center: sat, orientation: "inertial" }, other)).toEqual({
+      center: other,
+      orientation: "inertial",
+    });
+    expect(frameWithCenter({ center: sat, orientation: "local_orbital" }, other)).toEqual({
+      center: other,
+      orientation: "local_orbital",
+    });
+  });
+
+  it("drops the orbit frame when returning to the body", () => {
+    expect(frameWithCenter({ center: sat, orientation: "local_orbital" }, body)).toEqual({
+      center: body,
+      orientation: "inertial",
+    });
+    expect(frameWithCenter({ center: sat, orientation: "inertial" }, body)).toEqual({
+      center: body,
+      orientation: "inertial",
+    });
   });
 });

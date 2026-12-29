@@ -1,9 +1,13 @@
-import { Suspense, useEffect } from "react";
+import { Component, type ReactNode, Suspense, useEffect } from "react";
 import { recordSpacecraftVisual } from "../debug/spacecraftVisual.js";
 import type { Quat } from "../displayFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import {
+  getSatelliteModelConfig,
+  reportSatelliteModelFailure,
+  useSatelliteModelFailures,
+} from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
-import { DEFAULT_SPHERE_RADIUS } from "../spacecraftScale.js";
+import { DEFAULT_SPHERE_RADIUS, defaultAxisLength } from "../spacecraftScale.js";
 import { BodyAxes } from "./BodyAxes.js";
 import { PrimitiveMarker } from "./PrimitiveMarker.js";
 import { SatelliteModel } from "./SatelliteModel.js";
@@ -25,6 +29,31 @@ export function SphereMarker({
       <meshBasicMaterial color={color} />
     </mesh>
   );
+}
+
+interface ModelLoadBoundaryProps {
+  modelUrl: string;
+  children: ReactNode;
+}
+
+/**
+ * Catches a model that cannot be loaded and reports it, after which the lookup
+ * answers "no model" and the marker stands in.
+ */
+class ModelLoadBoundary extends Component<ModelLoadBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    reportSatelliteModelFailure(this.props.modelUrl, error);
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 interface SpacecraftVisualProps {
@@ -102,6 +131,8 @@ export function SpacecraftVisual({
   visualSpan,
   attitudeRefused = false,
 }: SpacecraftVisualProps) {
+  // Renders again when a model fails, so the marker takes its place.
+  useSatelliteModelFailures();
   const modelConfig = !attitudeRefused && satId ? getSatelliteModelConfig(satId, satName) : null;
   // (dev/E2E only) Which of the two visuals this component selected.
   useEffect(() => {
@@ -111,10 +142,7 @@ export function SpacecraftVisual({
   // The default axis length follows the scale the model is *drawn* at, not the
   // registry's: overriding one without the other would silently change the ratio
   // between a spacecraft and its axes.
-  const effectiveModelScale = modelScale ?? modelConfig?.scale;
-  const resolvedAxisLength =
-    axisLength ??
-    (effectiveModelScale != null ? effectiveModelScale * 5 : DEFAULT_SPHERE_RADIUS * 6);
+  const resolvedAxisLength = axisLength ?? defaultAxisLength(modelConfig, modelScale);
 
   const bodyAxes = quaternion ? (
     <BodyAxes
@@ -129,14 +157,18 @@ export function SpacecraftVisual({
   if (modelConfig) {
     return (
       <>
-        <Suspense fallback={<SphereMarker position={position} color={color} radius={markerSize} />}>
-          <SatelliteModel
-            position={position}
-            config={modelConfig}
-            scale={modelScale}
-            quaternion={quaternion}
-          />
-        </Suspense>
+        <ModelLoadBoundary modelUrl={modelConfig.modelUrl}>
+          <Suspense
+            fallback={<SphereMarker position={position} color={color} radius={markerSize} />}
+          >
+            <SatelliteModel
+              position={position}
+              config={modelConfig}
+              scale={modelScale}
+              quaternion={quaternion}
+            />
+          </Suspense>
+        </ModelLoadBoundary>
         {bodyAxes}
       </>
     );

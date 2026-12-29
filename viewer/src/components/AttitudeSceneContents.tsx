@@ -1,7 +1,7 @@
 import { OrbitControls, type OrbitControlsProps } from "@react-three/drei";
 import type { DirectionVector } from "../directionVectors.js";
 import type { Quat, Vec3 } from "../displayFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import { getSatelliteModelConfig, useSatelliteModelFailures } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import {
   axisLengthForSpan,
@@ -89,6 +89,8 @@ export function AttitudeSceneContents({
   axes = true,
 }: AttitudeSceneContentsProps) {
   const span = NOMINAL_SPACECRAFT_SPAN;
+  // Renders again when a model fails: the arrows are then sized for the marker.
+  useSatelliteModelFailures();
   const modelConfig = satId ? getSatelliteModelConfig(satId, satName) : null;
   // TODO: a model registered without `nativeSpanUnits` cannot be normalised, so
   // it falls back to the registry's own scale — which is relative to a central
