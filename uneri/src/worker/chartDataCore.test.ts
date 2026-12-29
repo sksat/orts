@@ -815,10 +815,16 @@ describe("ChartDataCore fetch window", () => {
   });
 
   it("includes a row that arrives at the start of an empty window", async () => {
-    const { core, posted } = await setupWindowed();
+    const { core, conn, posted } = await setupWindowed();
     moveTo(core, 1100, 1400);
     await core.tickOnce();
     expect(lastTimes(posted)).toEqual([]);
+
+    // Until rows arrive, the downsampling query is not repeated.
+    const before = conn.queries.length;
+    await core.tickOnce();
+    expect(conn.queries.slice(before).some((q) => q.startsWith("WITH filtered"))).toBe(false);
+
     core.handle({ type: "ingest", rows: rows(1100, 1200), latestT: 1200 });
     await core.tickOnce();
     expect(lastTimes(posted)).toEqual([1100, 1200]);

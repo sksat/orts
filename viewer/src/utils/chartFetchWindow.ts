@@ -18,9 +18,11 @@ const MIN_STEP_WALL_SECONDS = 1;
  * before the playback time can be cut from it, or null to follow the newest
  * sample.
  *
- * The interval moves in steps, so playback refetches once per step rather than
- * every frame, and reaches at least one step past the playback time: while the
- * next interval is being fetched, playback is still inside this one.
+ * At rest it is exactly that range, so all the points the worker returns are
+ * shown. While playing it moves in steps, so playback refetches once per step
+ * rather than every frame, and reaches at least one step past the playback
+ * time: while the next interval is being fetched, playback is still inside this
+ * one.
  */
 export function chartFetchWindow(
   playback: ChartFetchPlayback,
@@ -28,8 +30,8 @@ export function chartFetchWindow(
 ): FetchWindow | null {
   const cursor = chartCursorTime(playback);
   if (cursor === undefined || timeRange === null) return null;
-  const minStep = playback.isPlaying ? playback.speed * MIN_STEP_WALL_SECONDS : 0;
-  const step = Math.max(timeRange / 4, minStep);
+  if (!playback.isPlaying) return { tMin: cursor - timeRange, tMax: cursor };
+  const step = Math.max(timeRange / 4, playback.speed * MIN_STEP_WALL_SECONDS);
   const start = Math.floor(cursor / step) * step;
   // The product can round to just above the cursor.
   return { tMin: Math.min(start, cursor) - timeRange, tMax: start + 2 * step };

@@ -531,6 +531,9 @@ export class ChartDataCore {
         // Only claim the table holds data if it is still the same table: a
         // column change accepted during the insert makes these rows stale.
         if (epoch === this.datasetEpoch) this.hasData = true;
+        // The incremental query starts after the newest row of the snapshot; an
+        // empty one has none to start from.
+        if (this.coldSnapshot?.t.length === 0) this.coldRefreshNeeded = true;
         this.ingestRetryCount = 0;
       } catch (e) {
         console.warn("chartDataWorker: insert failed:", e);
@@ -578,9 +581,6 @@ export class ChartDataCore {
 
     const needsCold =
       this.coldRefreshNeeded ||
-      // The incremental query starts after the newest row of the snapshot; an
-      // empty window has none to start from.
-      (fetchWindow != null && this.coldSnapshot?.t.length === 0) ||
       this.ticksSinceCold >= effectiveColdEveryN ||
       (this.hotBuffer != null && this.hotBuffer.t.length > this.hotRowBudget);
 
