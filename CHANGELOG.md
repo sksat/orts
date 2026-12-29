@@ -2366,7 +2366,7 @@ section is subdivided by package.
 
 #### Changed
 - A file that has finished loading pauses at its end and is replayed: the
-  playback bar shows Replay with no Live button, playback that reaches the end
+  playback bar shows Replay with no `Go to live`, playback that reaches the end
   pauses there, and the chart is drawn from DuckDB. ([#608](https://github.com/sksat/orts/pull/608))
 - The orbit and attitude views fill the window, with the panels over them. The
   frame, the display settings and the run's conditions open from the buttons at

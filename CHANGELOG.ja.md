@@ -1812,7 +1812,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 
 #### Changed
 - 読み込みを終えたファイルは、末尾で一時停止して replay する。再生バーは Replay の
-  表示で Live の button は出ず、再生が末尾に届くとそこで一時停止し、チャートは DuckDB
+  表示で `Go to live` は出ず、再生が末尾に届くとそこで一時停止し、チャートは DuckDB
   から描く。([#608](https://github.com/sksat/orts/pull/608))
 - 軌道ビューと姿勢ビューをウィンドウ全面に表示し、パネルをその上に重ねるようにした。フレーム、
   表示設定、実行条件は左のボタンから、チャートは右の `Charts` から開く。以前はチャートを畳むと

@@ -2,7 +2,7 @@
  * E2E test: a file with more points than a stream's buffers keep is shown whole.
  *
  * A stream's trail keeps 50,000 points (75,000 before it trims) and the live
- * chart buffer 50,000. A file keeps every point it loads (DESIGN.md, the file
+ * chart buffer 50,000. A file keeps every point it loads (viewer/DESIGN.md, the file
  * source policy), so after loading a longer file:
  * - the point count is the file's,
  * - playback rests at the end, replaying rather than following live,

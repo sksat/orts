@@ -106,7 +106,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     sourceKind,
     queryRange,
   } = options;
-  // A file keeps every row it loads (DESIGN.md, the file source policy).
+  // A file keeps every row it loads (viewer/DESIGN.md, the file source policy).
   const compaction = sourceKind !== "file";
 
   // Orbit schema (shared by single & multi-satellite Workers). A `SimInfo` has

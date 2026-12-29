@@ -1,5 +1,5 @@
 /**
- * A loaded file keeps every point it holds (DESIGN.md, the file source
+ * A loaded file keeps every point it holds (viewer/DESIGN.md, the file source
  * policy), so the memory it takes grows with its point count. Measured in
  * Chromium with a one-satellite CSV, the page's JS heap grew by 237 MB for
  * 300,000 points and by 582 MB for 1,000,000 (about 0.5 KB a point; the

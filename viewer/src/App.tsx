@@ -221,7 +221,7 @@ export function App() {
   } = runtime;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
-  // never followed live (DESIGN.md, the file source policy).
+  // never followed live (viewer/DESIGN.md, the file source policy).
   const fileLoaded = sourceKind === "file" && connectionState === "complete";
 
   // File source
