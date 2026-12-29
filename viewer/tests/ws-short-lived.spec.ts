@@ -265,7 +265,8 @@ test("the received data stays on screen until the server is back", async ({ page
   await expect.poll(() => sockets.length, { timeout: 15_000 }).toBe(3);
   await expect(page.getByTestId("ws-status-text")).toHaveText("Reconnecting…");
   // Time stands still from here, so the next dial can only come from the button.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  // Halfway into the wait of 4 s, as the clock runs on until the pause arrives.
+  await page.clock.pauseAt(await page.evaluate((ms) => Date.now() + ms, 2 * REDIAL_BASE_MS));
   expect(await chartTimes(page)).toEqual([100, 110, 120]);
   // Nothing claims to be live meanwhile.
   await expect(page.getByText("Offline", { exact: true })).toBeVisible();
