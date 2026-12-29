@@ -664,6 +664,22 @@ describe("ChartDataCore rebuild", () => {
     expect(chartRowCounts(posted)).toEqual([2]);
   });
 
+  it("answers an empty rebuild whose columns change while it runs", async () => {
+    const { core, conn, posted } = setup();
+    await init(core);
+    conn.stallOn((sql) => sql === "COMMIT");
+    core.handle({ type: "rebuild", rows: [], latestT: -Infinity });
+    await flush();
+    expect(conn.stalledCount).toBe(1);
+
+    core.handle({ type: "update-schema", schema: { ...EARTH_SCHEMA, tableName: "renamed" } });
+    conn.stallOn(null);
+    conn.releaseStalled();
+    await core.whenIdle();
+    await core.tickOnce();
+    expect(chartRowCounts(posted)).toEqual([0]);
+  });
+
   it("broadcasts an empty dataset after an empty rebuild", async () => {
     const { core, conn, posted } = setup();
     await init(core);
