@@ -46,6 +46,8 @@ export interface WebSocketSourceResult {
   disconnect: () => void;
   isConnected: boolean;
   connection: WsConnection;
+  /** The socket is open and the server has answered (see `onAnswer`). */
+  isAnswered: boolean;
   send: (msg: ClientMessage) => void;
   /** `pacing` left out runs at the server's default. */
   handleStartSimulation: (config: SimConfig, pacing?: Pacing) => void;
@@ -82,10 +84,12 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
 
   // An error is not an answer: a refused `info` is reported as one.
   const awaitingAnswerRef = useRef(false);
+  const [answered, setAnswered] = useState(false);
   const handleEvent = useCallback(
     (sourceId: string, event: SourceEvent) => {
       if (awaitingAnswerRef.current && event.kind !== "error") {
         awaitingAnswerRef.current = false;
+        setAnswered(true);
         onAnswer();
       }
       passOn(sourceId, event);
@@ -205,6 +209,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
   const connect = useCallback(() => {
     setServerDefaultPacing(null);
     awaitingAnswerRef.current = true;
+    setAnswered(false);
     openSocket();
   }, [openSocket]);
   const disconnect = useCallback(() => {
@@ -238,6 +243,7 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
     disconnect,
     isConnected,
     connection,
+    isAnswered: isConnected && answered,
     send,
     handleStartSimulation,
     serverDefaultPacing,

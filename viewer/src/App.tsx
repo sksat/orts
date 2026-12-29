@@ -862,10 +862,10 @@ export function App() {
 
   // Auto-close SimConfig modal when leaving idle state or disconnecting
   useEffect(() => {
-    if (serverState !== "idle" || !wsSource.isConnected) {
+    if (serverState !== "idle" || !wsSource.isAnswered) {
       setSimConfigOpen(false);
     }
-  }, [serverState, wsSource.isConnected]);
+  }, [serverState, wsSource.isAnswered]);
 
   const handleOpenSimConfig = useCallback(() => {
     setSimConfigOpen(true);
@@ -898,7 +898,8 @@ export function App() {
       <StatusBar
         isConnected={wsSource.isConnected}
         isReconnecting={reconnecting}
-        serverState={serverState}
+        // Until this server answers, the state is the one the last server left.
+        serverState={wsSource.isAnswered ? serverState : "unknown"}
         wsUrl={wsUrl}
         onWsUrlChange={handleWsUrlChange}
         onConnect={reconnecting ? wsSource.connect : handleConnect}
@@ -1084,13 +1085,13 @@ export function App() {
           onGoLive={fileLoaded ? undefined : realtimePlayback.goLive}
           epochJd={epoch}
           serverPacing={simInfo?.pacing}
-          isOffline={!wsSource.isConnected && !fileSource.fileSourceActive}
+          isOffline={!wsSource.isAnswered && !fileSource.fileSourceActive}
         />
       )}
 
       {/* SimConfig modal (centered overlay) */}
       <SimConfigModal
-        isOpen={simConfigOpen && wsSource.isConnected && serverState === "idle"}
+        isOpen={simConfigOpen && wsSource.isAnswered && serverState === "idle"}
         onStart={wsSource.handleStartSimulation}
         serverDefaultPacing={wsSource.serverDefaultPacing}
         onClose={handleCloseSimConfig}
