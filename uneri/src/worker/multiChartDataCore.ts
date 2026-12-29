@@ -464,6 +464,8 @@ export class MultiChartDataCore {
             "retries",
           );
           this.ingestRetryCounts.delete(satId);
+          // The window already follows their latestT.
+          this.queryEpoch++;
         }
       }
     }

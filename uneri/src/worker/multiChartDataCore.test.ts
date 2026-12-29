@@ -658,6 +658,17 @@ describe("MultiChartDataCore with unchanged data", () => {
     expect(broadcastMetricCounts(posted)).toHaveLength(2);
   });
 
+  it("queries again after dropping rows that moved the window", async () => {
+    const { core, conn } = await setupQueried();
+    core.handle({ type: "multi-configure", timeRange: 50, maxPoints: 2000 });
+    await core.tickOnce();
+    conn.failOn((sql) => sql.startsWith("INSERT"));
+    core.handle({ type: "multi-ingest", satelliteId: SAT_B, rows: rows(1000), latestT: 1000 });
+    const before = conn.queries.length;
+    for (let i = 0; i < 5; i++) await core.tickOnce();
+    expect(conn.queries.slice(before).some((q) => q.includes("t >= 950"))).toBe(true);
+  });
+
   it("compacts a table that stopped growing, and broadcasts what is left", async () => {
     const { core, conn, posted } = setup();
     core.handle({
