@@ -920,6 +920,14 @@ export function App() {
     [narrow, hasRun],
   );
 
+  // A window short enough to scroll its panels can hold the file's result out of
+  // sight, so each new one is brought into view.
+  const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new message
+  useEffect(() => {
+    fileNoticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [fileSource.orbitInfo]);
+
   if (!wasmReady) return null;
 
   const centreName =
@@ -943,7 +951,12 @@ export function App() {
   // Outside the panels' scrolling column: a file that fails to load says so here,
   // in sight and clear of the controls whichever panel is open.
   const fileNotice = fileSource.orbitInfo && (
-    <div className={panelStyles.notice} role="status" data-testid="orbit-info-file">
+    <div
+      ref={fileNoticeRef}
+      className={panelStyles.notice}
+      role="status"
+      data-testid="orbit-info-file"
+    >
       {fileSource.orbitInfo}
     </div>
   );

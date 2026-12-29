@@ -267,6 +267,24 @@ test("a file that fails to load says so under a panel taller than the window", a
   await page.locator('[data-testid="attitude-orientation-inertial"]').click();
 });
 
+test("a file that fails to load scrolls its message into view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 180 });
+  await page.goto("/?noAutoConnect=1");
+  await loadOrbit(page);
+  await openPanel(page, "run");
+  await page.locator('[data-testid="view-orbit"]').scrollIntoViewIfNeeded();
+  const notice = page.locator('[data-testid="orbit-info-file"]');
+  await expect(notice).not.toBeInViewport();
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "bad.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("# central_body = nowhere\n0,7000,0,0,0,7.5,0\n"),
+  });
+  await expect(notice).toContainText(/^Failed to load bad.csv: .*nowhere/);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+});
+
 test("a narrow window shows the charts or a panel, one at a time", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?noAutoConnect=1");
