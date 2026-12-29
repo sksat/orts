@@ -255,7 +255,7 @@ test("a file that fails to load says so under a panel taller than the window", a
     buffer: Buffer.from("# central_body = nowhere\n0,7000,0,0,0,7.5,0\n"),
   });
   const notice = page.locator('[data-testid="orbit-info-file"]');
-  await expect(notice).toContainText("Failed to load");
+  await expect(notice).toContainText(/^Failed to load .*nowhere/);
   await expect(notice).toBeInViewport({ ratio: 1 });
   const shown = await notice.evaluate((el) => [el.clientHeight, el.scrollHeight]);
   expect(shown[0], "the whole message is in sight").toBe(shown[1]);
