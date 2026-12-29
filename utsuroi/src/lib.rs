@@ -5,6 +5,7 @@ mod fixed_step;
 mod integrator;
 pub(crate) mod math;
 mod root;
+mod sampling;
 mod segment;
 mod segment_walk;
 mod solver;

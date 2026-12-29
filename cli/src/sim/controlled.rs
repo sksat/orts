@@ -15,7 +15,7 @@ use orts::sensor::{
 };
 use orts::setup::default_third_bodies;
 
-use crate::sim::core::spacecraft_dynamics_for;
+use crate::sim::core::{EVENT_SAMPLE_INTERVAL_S, spacecraft_dynamics_for};
 use core::ops::ControlFlow;
 use nalgebra::Vector3;
 use orts::boundary::{Boundaries, BoundaryWalk, HasBoundaries, Span, walk_to_target};
@@ -738,7 +738,9 @@ where
                 },
                 state.clone(),
                 |state, t, checked| {
-                    let stepper = DormandPrince.stepper(bound, state, t, *dt, tolerances.clone());
+                    let stepper = DormandPrince
+                        .stepper(bound, state, t, *dt, tolerances.clone())
+                        .sample_every(EVENT_SAMPLE_INTERVAL_S);
                     if checked {
                         stepper.from_checked_state()
                     } else {
@@ -763,7 +765,9 @@ where
                 },
                 state.clone(),
                 |state, t, checked| {
-                    let stepper = Dop853.stepper(bound, state, t, *dt, tolerances.clone());
+                    let stepper = Dop853
+                        .stepper(bound, state, t, *dt, tolerances.clone())
+                        .sample_every(EVENT_SAMPLE_INTERVAL_S);
                     if checked {
                         stepper.from_checked_state()
                     } else {
@@ -1526,16 +1530,16 @@ mod tests {
 
     #[test]
     fn every_integrator_stops_a_falling_satellite() {
-        // The detection time is the first step end past the line, so it is the
-        // step size that decides it: 1 s for Rk4, and whatever the adaptive
-        // pair accepted for the others.
-        for (integrator, expected_t) in [
-            (crate::cli::IntegratorChoice::Rk4, 10.0),
-            (crate::cli::IntegratorChoice::Dp45, 12.0),
-            (crate::cli::IntegratorChoice::Dop853, 12.0),
+        // The line is crossed after 9 s. Rk4 is asked at each step of 1 s, and
+        // the adaptive pair at the multiples of `EVENT_SAMPLE_INTERVAL_S`.
+        let expected_t = 10.0;
+        for integrator in [
+            crate::cli::IntegratorChoice::Rk4,
+            crate::cli::IntegratorChoice::Dp45,
+            crate::cli::IntegratorChoice::Dop853,
         ] {
             let params = params_with(integrator, 1.0, 1e-9);
-            let (mut sat, ticks) = falling_satellite(4.0);
+            let (mut sat, ticks) = falling_satellite(5.0);
             let term = advance_controlled(&mut sat, 0.0, 60.0, &params)
                 .expect("the span is finite everywhere")
                 .unwrap_or_else(|| panic!("{integrator:?} propagated past the Kármán line"));
@@ -1558,7 +1562,7 @@ mod tests {
                 "{integrator:?} committed the state from {alt} km, which is not inside the atmosphere"
             );
 
-            // A tick lands on 12 s, which is where the adaptive pair stops: the
+            // A tick lands on 10 s, which is where all three stop: the
             // controller must not be called at an instant the satellite did not
             // reach.
             let ticks = ticks.lock().expect("no panics in these tests").clone();
@@ -1566,6 +1570,39 @@ mod tests {
                 ticks.iter().all(|&tick| tick < term.t),
                 "{integrator:?} ticked at or past the termination: {ticks:?}"
             );
+        }
+    }
+
+    /// A controller that ticks once a day leaves the span to the integrator,
+    /// whose steps are wider than the time spent below the Kármán line.
+    #[test]
+    fn an_entry_between_two_ticks_stops_the_satellite() {
+        for integrator in [
+            crate::cli::IntegratorChoice::Dp45,
+            crate::cli::IntegratorChoice::Dop853,
+        ] {
+            let params = params_with(integrator, 10.0, 1e-9);
+            let (mut sat, _) = falling_satellite(86_400.0);
+            // Apoapsis of an orbit with its periapsis 97 km up.
+            let props = KnownBody::Earth.properties();
+            let (periapsis, e) = (props.radius + 97.0, 0.1);
+            let apoapsis = periapsis * (1.0 + e) / (1.0 - e);
+            let speed = (props.mu * (1.0 - e) / apoapsis).sqrt();
+            sat.state.plant.orbit = orts::orbital::OrbitalState::new(
+                Vector3::new(-apoapsis, 0.0, 0.0),
+                Vector3::new(0.0, -speed, 0.0),
+            );
+
+            let term = advance_controlled(&mut sat, 0.0, 80_000.0, &params)
+                .expect("the orbit is finite")
+                .unwrap_or_else(|| panic!("{integrator:?} flew through the atmosphere"));
+            assert!(
+                term.t < 3_200.0,
+                "{integrator:?} stopped at {} s, past the first periapsis",
+                term.t
+            );
+            let alt = sat.state.plant.orbit.position().magnitude() - props.radius;
+            assert!((97.0..100.0).contains(&alt), "{integrator:?}: {alt} km");
         }
     }
 

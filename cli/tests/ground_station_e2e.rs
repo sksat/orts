@@ -129,6 +129,61 @@ min_elevation_deg = 5.0
     assert!(checked >= 1, "no contact lines found: {stderr}");
 }
 
+/// The adaptive integrators take steps of minutes between two outputs, so the
+/// output interval used to decide which passes they saw: DOP853 recording only
+/// the end of this day reported five contacts of the six.
+#[test]
+fn adaptive_integrators_report_the_same_passes_at_any_output_interval() {
+    let contacts = |integrator: &str, output_interval: f64| {
+        let output = run_with_config(
+            &format!("adaptive-{integrator}-{output_interval}"),
+            &format!(
+                r#"
+body = "earth"
+dt = 10.0
+output_interval = {output_interval:?}
+epoch = "2026-01-01T00:00:00Z"
+duration = 86400.0
+
+[integrator]
+type = "{integrator}"
+
+[[satellites]]
+id = "sat-1"
+orbit = {{ type = "circular", altitude = 500.0, inclination = 51.6 }}
+
+[[ground_station]]
+name = "gs"
+latitude_deg = 35.0
+longitude_deg = 139.0
+min_elevation_deg = 5.0
+"#
+            ),
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "stderr: {stderr}");
+        stderr
+            .lines()
+            .filter(|l| l.contains("AOS"))
+            .map(extract_times)
+            .collect::<Vec<_>>()
+    };
+    let expected = contacts("rk4", 10.0);
+    assert_eq!(expected.len(), 6, "{expected:?}");
+    for integrator in ["dp45", "dop853"] {
+        for output_interval in [600.0, 86_400.0] {
+            let got = contacts(integrator, output_interval);
+            assert_eq!(got.len(), 6, "{integrator} at {output_interval}: {got:?}");
+            for (got, expected) in got.iter().flatten().zip(expected.iter().flatten()) {
+                assert!(
+                    (got - expected).abs() < 1.0,
+                    "{integrator} at {output_interval}: {got} s, not {expected} s"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn station_out_of_reach_reports_no_contacts() {
     // An equatorial orbit at 400 km is never visible above 5° elevation

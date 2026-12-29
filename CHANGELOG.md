@@ -14,6 +14,10 @@ section is subdivided by package.
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `IndependentGroup::with_sample_interval` asks the event checker, and the
+  observer of `propagate_to_with`, about the states inside the adaptive steps
+  too, at every multiple of the interval. An event that begins and ends inside
+  one step is then seen. ([#677](https://github.com/sksat/orts/pull/677))
 - `EntityPath::celestial_body("moon")` builds `/world/celestial_body/moon`, the
   path a celestial body is recorded at. The viewer and `orts replay` treat what
   is recorded there as a body. A program that records the Moon at `/world/moon`
@@ -1266,6 +1270,16 @@ section is subdivided by package.
   under RK4 when `output_interval` equals `dt`. ([#466](https://github.com/sksat/orts/pull/466))
 
 #### Fixed
+- **`orts run` and `orts serve` see a short atmospheric entry or impact, and
+  `orts run` a short ground-station contact, at any `output_interval`.** With `dp45` or `dop853`,
+  they looked at the ends of the integrator's steps only. With an
+  `output_interval` longer than a step, a satellite could enter the atmosphere
+  and leave it inside one step and fly on, be stopped at 83 km instead of just
+  below 100 km, or pass over a station unreported. They now look every 10 s of
+  simulation time inside the steps too. A run can therefore end earlier than
+  before, at the entry it used to miss. What lasts less than 10 s can still be
+  missed, `rk4` looks once per `dt`, and a satellite with a controller has its
+  contacts read at the controller's ticks, as before. ([#677](https://github.com/sksat/orts/pull/677))
 - `orts replay` of a recording that holds the Moon listed and charted the Moon as
   a satellite. The satellites are now the entities under `/world/sat/`.
 - The viewer of `orts serve` shows the day side of the Earth, the Moon and the
@@ -1929,6 +1943,11 @@ section is subdivided by package.
 ### `utsuroi` (Rust, crates.io)
 
 #### Added
+- `AdaptiveStepper::sample_every` and `AdaptiveStepper853::sample_every` offer
+  the callback and the event check the states inside each step, at every multiple
+  of an interval, from the solver's interpolant (4th order for DP45, 7th for
+  DOP853). The steps stay the same. DP45 needs no extra derivative evaluation;
+  DOP853 needs three more for a step that holds a sample. ([#677](https://github.com/sksat/orts/pull/677))
 - `RootEvent::leaves_zero_towards` asks an event which way its value is about
   to leave zero, where the step's own start value is zero. Such a step's two
   ends are the same pair a value falling straight from zero gives, so they
@@ -1974,7 +1993,7 @@ section is subdivided by package.
   Detection reads the raw candidate, before `OdeState::project`: a projection
   pulls the state back onto its constraint surface and can erase the sign change
   that shows the crossing. Localization is a binary search re-stepping from the
-  step's own start, since neither adaptive solver carries a dense output. Neither
+  step's own start, so each state it reads passed the solver's error control. Neither
   the states it tries nor the one a root stops at reaches the callback: a
   boundary state is not final until the caller has updated the mode it crossed
   into, so the caller reads that state from the stepper and records it when it is
@@ -2066,12 +2085,7 @@ section is subdivided by package.
   1.5e-6 km from the reference where it ended 2.8e-9 km. To keep the accuracy
   you had, lower `atol` and `rtol`. This applies to `orts` runs with
   `--integrator dop853`, or `type = "dop853"` under `[integrator]`, as well; the
-  default, `dp45`, is unchanged. `orts run` looks for ground-station contacts
-  and atmospheric entry at the ends of steps, so with an `output_interval`
-  longer than a step, wider steps can pass over a short one: a one-day run
-  recording only its end missed one of six contacts, a pass of about four
-  minutes. With an `output_interval` of 10 s the contacts are the same
-  as before.
+  default, `dp45`, is unchanged.
   An `OdeState` whose `error_norm` takes the maximum over parts of the state
   should also implement the new `OdeState::error_norm_composite`, applying the
   norm to each part before the maximum; for a plain RMS the default is

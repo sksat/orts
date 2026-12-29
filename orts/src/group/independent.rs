@@ -81,6 +81,7 @@ where
     integrator: IntegratorConfig,
     event_checker: Option<EventChecker<D::State>>,
     search: RootSearch,
+    sample_interval: Option<f64>,
 }
 
 impl<D: DynamicalSystem + HasBoundaries> IndependentGroup<D>
@@ -93,6 +94,7 @@ where
             integrator,
             event_checker: None,
             search: RootSearch::default(),
+            sample_interval: None,
         }
     }
 
@@ -144,8 +146,29 @@ where
         self
     }
 
+    /// Ask the event checker, and the observer of
+    /// [`propagate_to_with`](Self::propagate_to_with), about the states inside
+    /// the adaptive steps too, at every multiple of `interval` [s] of the
+    /// simulation time.
+    ///
+    /// Without this they see the ends of the steps only, and an adaptive step
+    /// can be minutes long: a satellite can enter the atmosphere and leave it,
+    /// or pass over a ground station, inside one. With it, what lasts longer
+    /// than `interval` is always seen, however wide the steps are and wherever
+    /// the caller cuts its targets. The steps themselves stay the same (see
+    /// [`AdaptiveStepper::sample_every`](utsuroi::AdaptiveStepper::sample_every)).
+    ///
+    /// RK4 has no interpolant and keeps to the ends of its steps, whose width is
+    /// the `dt` it was given.
+    pub fn with_sample_interval(mut self, interval: f64) -> Self {
+        self.sample_interval = Some(interval);
+        self
+    }
+
     /// Set an event checker, called on the state each *advancing*
-    /// `propagate_to` starts from and after every accepted step.
+    /// `propagate_to` starts from and after every accepted step, and inside
+    /// the steps where [`with_sample_interval`](Self::with_sample_interval) asks
+    /// for it.
     ///
     /// The initial call is what catches a level-triggered event that already
     /// holds — a satellite starting below the surface, say. Terminating there
@@ -311,7 +334,8 @@ where
     }
 
     /// Propagate all satellites to `t_target`, invoking `observer` with
-    /// `(satellite id, t, state)` at every accepted integrator step.
+    /// `(satellite id, t, state)` at every accepted integrator step, and at the
+    /// times [`with_sample_interval`](Self::with_sample_interval) adds.
     ///
     /// The observer does not influence step selection, so trajectories are
     /// bit-identical to [`propagate_to`](Self::propagate_to). Useful for
@@ -326,6 +350,9 @@ where
         // satellite: the fixed-step RK4 branch below would otherwise spin on
         // `h = 0` (or walk backwards for `dt < 0`) forever.
         self.integrator.validate()?;
+        if let Some(interval) = self.sample_interval {
+            validate_step_size(interval)?;
+        }
         // The target the caller asked for, before the loop reshapes it per
         // satellite. Each of the three steps below hides a non-finite target
         // instead of rejecting it: `entry.t >= t_target` is true for `-inf` and
@@ -343,6 +370,7 @@ where
 
         let mut terminations = Vec::new();
         let integrator = self.integrator.clone();
+        let sample_interval = self.sample_interval;
         let event_checker = &self.event_checker;
         // A group without a checker still has to give the steppers a
         // predicate, and this one never breaks.
@@ -439,8 +467,11 @@ where
                         },
                         entry.state.clone(),
                         |state, t, checked| {
-                            let stepper =
+                            let mut stepper =
                                 DormandPrince.stepper(bound, state, t, *dt, tolerances.clone());
+                            if let Some(interval) = sample_interval {
+                                stepper = stepper.sample_every(interval);
+                            }
                             if checked {
                                 stepper.from_checked_state()
                             } else {
@@ -465,7 +496,11 @@ where
                         },
                         entry.state.clone(),
                         |state, t, checked| {
-                            let stepper = Dop853.stepper(bound, state, t, *dt, tolerances.clone());
+                            let mut stepper =
+                                Dop853.stepper(bound, state, t, *dt, tolerances.clone());
+                            if let Some(interval) = sample_interval {
+                                stepper = stepper.sample_every(interval);
+                            }
                             if checked {
                                 stepper.from_checked_state()
                             } else {
