@@ -25,6 +25,7 @@ import {
   countInRange,
   dataForZoom,
   hasWholeRange,
+  samplesAround,
   type TimeInterval,
   type ZoomAnswer,
 } from "../utils/zoomData.js";
@@ -236,10 +237,9 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
     isAnswered &&
     (isMultiSatellite
       ? hasWholeRange(multiZoomAnswer, ({ altitude }) =>
-          // Every sample has an altitude. The server is asked for a range without
-          // any, and what it sends reaches DuckDB later.
-          altitude && zoomRange && countInRange(altitude.t, zoomRange) > 0
-            ? commonEnd(altitude, satelliteConfigs.length)
+          // Every sample has an altitude.
+          altitude && zoomRange
+            ? commonEnd(altitude, satelliteConfigs.length, zoomRange)
             : -Infinity,
         )
       : hasWholeRange(zoomAnswer, chartEnd));
@@ -398,7 +398,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   }, [effectiveChartVersion, chartBuffer]);
   const zoomedChartData = useMemo(() => {
     if (!zoomRange || isMultiSatellite) return null;
-    if (zoomInBuffer) return wholeBuffer;
+    if (zoomInBuffer) return samplesAround(wholeBuffer, zoomRange);
     return dataForZoom(zoomRange, zoomAnswer, [wholeBuffer, singleChartData], chartTimes);
   }, [zoomRange, isMultiSatellite, zoomInBuffer, singleChartData, wholeBuffer, zoomAnswer]);
 
@@ -423,7 +423,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   const visibleChartData =
     zoomedChartData ?? liveChartData ?? (duckdbLags ? bufferedChartData : duckdbChartData);
   const drawnFromDuckdb = zoomedChartData
-    ? zoomedChartData !== wholeBuffer
+    ? !zoomInBuffer && zoomedChartData !== wholeBuffer
     : visibleChartData === duckdbChartData;
 
   // The same for one satellite: what the charts render, after the live buffer

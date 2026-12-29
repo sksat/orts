@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { commonEnd, dataForZoom, fullestInRange, hasWholeRange } from "./zoomData.js";
+import {
+  commonEnd,
+  dataForZoom,
+  fullestInRange,
+  hasWholeRange,
+  samplesAround,
+} from "./zoomData.js";
 
 // uneri's bundle constructs its Workers from `Worker`, which happy-dom lacks.
 vi.hoisted(() => vi.stubGlobal("Worker", class {}));
@@ -108,20 +114,48 @@ describe("hasWholeRange", () => {
 });
 
 describe("commonEnd", () => {
-  const chart = (...values: number[][]) => ({
-    t: Float64Array.of(580, 590, 600, 610),
-    values: values.map((series) => Float64Array.from(series)),
-    series: values.map((_, i) => ({ label: `sat${i}`, color: "#fff" })),
-  });
+  const range = { tMin: 585, tMax: 605 };
+  const endOf = (...values: number[][]) =>
+    commonEnd(
+      {
+        t: Float64Array.of(580, 590, 600, 610),
+        values: values.map((series) => Float64Array.from(series)),
+        series: values.map((_, i) => ({ label: `sat${i}`, color: "#fff" })),
+      },
+      2,
+      range,
+    );
 
   it("is where the satellite whose rows came last ends", () => {
-    expect(commonEnd(chart([1, 1, 1, 1], [2, 2, NaN, NaN]), 2)).toBe(590);
-    expect(commonEnd(chart([1, NaN, NaN, NaN], [2, 2, 2, 2]), 2)).toBe(580);
-    expect(commonEnd(chart([1, NaN, 1, 1], [2, 2, NaN, 2]), 2)).toBe(610);
+    expect(endOf([1, 1, 1, 1], [2, 2, NaN, NaN])).toBe(590);
+    expect(endOf([1, NaN, 1, NaN], [2, 2, 2, 2])).toBe(600);
+    expect(endOf([1, NaN, 1, 1], [2, 2, NaN, 2])).toBe(610);
   });
 
-  it("is before any time while a satellite has no sample", () => {
-    expect(commonEnd(chart([1, 1, 1, 1], [NaN, NaN, NaN, NaN]), 2)).toBe(-Infinity);
-    expect(commonEnd(chart([1, 1, 1, 1]), 2)).toBe(-Infinity);
+  it("is before any time while a satellite has no sample of the range", () => {
+    // Those next to the range do not tell that the server has none in it.
+    expect(endOf([1, 1, 1, 1], [2, NaN, NaN, 2])).toBe(-Infinity);
+    expect(endOf([1, 1, 1, 1], [NaN, NaN, NaN, NaN])).toBe(-Infinity);
+    expect(endOf([1, 1, 1, 1])).toBe(-Infinity);
+  });
+});
+
+describe("samplesAround", () => {
+  const data = { t: samples(0, 100, 10), altitude: samples(400, 500, 10) };
+  const around = (tMin: number, tMax: number) => {
+    const { t, altitude } = samplesAround(data, { tMin, tMax });
+    expect(Array.from(altitude)).toEqual(Array.from(t, (time) => time + 400));
+    return Array.from(t);
+  };
+
+  it("adds the next sample on each side of the range", () => {
+    expect(around(25, 45)).toEqual([20, 30, 40, 50]);
+    expect(around(30, 40)).toEqual([20, 30, 40, 50]);
+    expect(around(32, 38)).toEqual([30, 40]);
+  });
+
+  it("adds none where the data ends", () => {
+    expect(around(0, 5)).toEqual([0, 10]);
+    expect(around(95, 100)).toEqual([90, 100]);
   });
 });

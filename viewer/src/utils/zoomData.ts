@@ -1,4 +1,4 @@
-import { lowerBound, upperBound } from "@sksat/uneri";
+import { type ChartDataMap, lowerBound, upperBound } from "@sksat/uneri";
 import type { MultiSeriesData } from "../hooks/buildMultiChartData.js";
 
 /** An interval of simulation time [s], both ends included. */
@@ -65,16 +65,20 @@ export function hasWholeRange<T>(
 }
 
 /**
- * The time up to which all of `satellites` have samples in `chart`: the last one
- * of the satellite that ends first. The rows of one can come before another's,
- * and a chart leaves out a satellite that has none.
+ * The time up to which `chart` has the samples of all `satellites`: the last one of
+ * the satellite that ends first, as the rows of one can come before another's. It
+ * is -Infinity while one has none in `range`: the server may still send them.
  */
-export function commonEnd({ t, values }: MultiSeriesData, satellites: number): number {
+export function commonEnd(
+  { t, values }: MultiSeriesData,
+  satellites: number,
+  range: TimeInterval,
+): number {
+  // A chart leaves out a satellite without any sample.
   if (values.length < satellites) return -Infinity;
   const ends = values.map((series) => {
-    let last = series.length - 1;
-    while (last >= 0 && Number.isNaN(series[last])) last--;
-    return last >= 0 ? t[last] : -Infinity;
+    const times = t.filter((_, i) => !Number.isNaN(series[i]));
+    return countInRange(times, range) > 0 ? (times.at(-1) ?? -Infinity) : -Infinity;
   });
   return Math.min(...ends);
 }
@@ -91,4 +95,14 @@ export function dataForZoom<T>(
 ): T | null {
   if (answer?.range === range && countInRange(times(answer.data), range) > 0) return answer.data;
   return fullestInRange([answer?.data ?? null, ...held], times, range);
+}
+
+/** The samples of `data` in `range` and the next on each side, without a copy. */
+export function samplesAround(data: ChartDataMap, { tMin, tMax }: TimeInterval): ChartDataMap {
+  const { t } = data;
+  const start = Math.max(lowerBound(t, tMin, 0, t.length) - 1, 0);
+  const end = Math.min(upperBound(t, tMax, 0, t.length) + 1, t.length);
+  const around: ChartDataMap = { t: t.subarray(start, end) };
+  for (const [name, values] of Object.entries(data)) around[name] = values.subarray(start, end);
+  return around;
 }

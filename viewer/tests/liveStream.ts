@@ -32,7 +32,7 @@ function state(id: string, t: number, radius: number): string {
 /**
  * Open the viewer on a server that has `BACKLOG_S` of data at once and sends
  * one more sample of each satellite every 100 ms. It leaves out what is within
- * `gap`, and gives that when asked for a part of it.
+ * `gap`, and gives that when asked for a part of it, one satellite 3 s after another.
  */
 export async function openLiveStream(
   page: Page,
@@ -68,7 +68,8 @@ export async function openLiveStream(
       for (let at = Math.ceil(t_min / SAMPLE_S) * SAMPLE_S; at <= t_max; at += SAMPLE_S) {
         states.push(JSON.parse(state(id, at, radius(id))));
       }
-      ws.send(JSON.stringify({ type: "query_range_response", t_min, t_max, states }));
+      const reply = JSON.stringify({ type: "query_range_response", t_min, t_max, states });
+      setTimeout(() => ws.send(reply), ids.indexOf(id) * 3000);
     });
     while (t <= BACKLOG_S) sendNext();
     const timer = setInterval(sendNext, 100);
