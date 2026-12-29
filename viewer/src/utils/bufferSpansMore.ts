@@ -13,6 +13,10 @@ function span(t: ArrayLike<number>): number {
  * It does while DuckDB still answers for the interval shown before a seek, or
  * has not ingested every row yet. It does not once the buffer has dropped the
  * older points of a long run, whose DuckDB answer is the longer one.
+ *
+ * It stays true early in a long file charted as a whole, where a bucket is a
+ * large share of the interval up to the playback time: the buffer then holds
+ * every row up to that time, and DuckDB a few of them.
  */
 export function bufferSpansMore(buffered: ArrayLike<number>, queried: ArrayLike<number>): boolean {
   // Downsampling keeps the first row of each bucket, so the last row DuckDB has

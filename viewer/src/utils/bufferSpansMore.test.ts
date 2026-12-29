@@ -18,6 +18,11 @@ describe("bufferSpansMore", () => {
     expect(bufferSpansMore([0, 500, 1000], [0, 500, 995])).toBe(false);
   });
 
+  it("stays true where the buffer has every row and DuckDB's last bucket ends early", () => {
+    // 50,000 rows of 1 s, cut at 2299 s: DuckDB's last row there is at 2275 s.
+    expect(bufferSpansMore([0, 1, 2298, 2299], [0, 25, 2275])).toBe(true);
+  });
+
   it("is false when the buffer holds only the newest part of a long run", () => {
     // 80,101 rows of 10 s, cut at 62.5%: DuckDB's buckets are 400 s wide, so its
     // last row is 390 s before the buffer's, more than half of what that holds.
