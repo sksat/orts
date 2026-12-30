@@ -266,6 +266,23 @@ test("each force is drawn where it acts, as long as it is large", async ({ page 
   await expect(page.getByTestId("forces")).toHaveText("SRP2.00 µNfull arrow 2 µN");
 });
 
+test("two forces that push the same way have an arrow each", async ({ page }) => {
+  await open(page, {
+    at: () => [load("drag", "drag", [-5e-4, 0, 0]), load("srp", "srp", [-2e-6, 0, 0])],
+  });
+  await toggle(page, "drag").click();
+  await toggle(page, "srp").click();
+  await expect.poll(async () => Object.keys(await arrows(page)).sort()).toEqual(["drag", "srp"]);
+  const drawn = await arrows(page);
+  const apart = ([a, b]: Vec3[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  // Each is as long as before and along the force, with room between them for a name.
+  for (const [tail, tip] of [drawn.drag, drawn.srp]) {
+    expect(apart([tail, tip])).toBeCloseTo(1.5, 2);
+    expect(tail[1] - tip[1]).toBeCloseTo(1.5, 2);
+  }
+  expect(apart([drawn.drag[0], drawn.srp[0]])).toBeGreaterThan(0.25);
+});
+
 test("the panels stand in for the marker while a force is drawn", async ({ page }) => {
   await open(page);
   await expect(toggle(page, "panels")).toHaveAttribute("aria-pressed", "false");

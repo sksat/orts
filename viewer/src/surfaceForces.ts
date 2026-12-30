@@ -214,6 +214,36 @@ export function forgetLargestForces(buffer: TrailBufferLike): void {
   largest.delete(buffer);
 }
 
+/**
+ * How far to move each of two arrows that start `radius` from the centre along the
+ * unit vectors `a` and `b`, so that they start at least `gap` apart.
+ *
+ * Zero for two that already do. The others move apart sideways, by the same amount
+ * each: neither its direction nor its length says anything else for it.
+ */
+export function partArrows(a: Vec3, b: Vec3, radius: number, gap: number): [Vec3, Vec3] {
+  const between: Vec3 = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const apart = magnitude(between);
+  const move = (gap - apart * radius) / 2;
+  if (move <= 0) {
+    return [
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
+  }
+  const [x, y, z] = apart > 1e-6 ? between : perpendicular(a);
+  const n = move / Math.hypot(x, y, z);
+  return [
+    [x * n, y * n, z * n],
+    [-x * n, -y * n, -z * n],
+  ];
+}
+
+/** A vector at right angles to `v`, away from the axis `v` is closest to. */
+function perpendicular([x, y, z]: Vec3): Vec3 {
+  return Math.abs(x) < Math.abs(y) ? [0, z, -y] : [-z, 0, x];
+}
+
 const PREFIXES: readonly [number, string][] = [
   [1, "N"],
   [1e-3, "mN"],

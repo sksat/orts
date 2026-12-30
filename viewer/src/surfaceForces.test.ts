@@ -9,6 +9,7 @@ import {
   largestForces,
   lerpForces,
   noteForces,
+  partArrows,
   type SurfaceForce,
   type SurfacePanel,
   surfaceSpan,
@@ -110,6 +111,53 @@ describe("largestForces", () => {
     expect(largestForces(buffer)).toEqual({});
     noteForces(buffer, at(0, drag(1)));
     expect(largestForces(buffer)).toEqual({ drag: 1 });
+  });
+});
+
+describe("partArrows", () => {
+  type V = [number, number, number];
+  const [radius, gap] = [0.9, 0.4];
+  const unit = ([x, y, z]: V): V => {
+    const n = Math.hypot(x, y, z);
+    return [x / n, y / n, z / n];
+  };
+  const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** Distance between the points the two arrows start from. */
+  const startsApart = (a: V, b: V) => {
+    const [moveA, moveB] = partArrows(a, b, radius, gap);
+    return Math.hypot(...a.map((_, i) => a[i] * radius + moveA[i] - (b[i] * radius + moveB[i])));
+  };
+
+  it("sets two along one line side by side, whichever way the line points", () => {
+    for (const v of [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, -1],
+      [1, 1, 1],
+      [-0.2, 0.9, 0.1],
+    ] as V[]) {
+      const a = unit(v);
+      const [moveA, moveB] = partArrows(a, a, radius, gap);
+      expect(startsApart(a, a)).toBeCloseTo(gap, 12);
+      expect(dot(moveA, a)).toBeCloseTo(0, 12);
+      expect(dot(moveB, a)).toBeCloseTo(0, 12);
+    }
+  });
+
+  it("moves two that are nearly along one line only as far as they need", () => {
+    const a = unit([1, 0.1, 0]);
+    const b = unit([1, -0.1, 0]);
+    expect(startsApart(a, b)).toBeCloseTo(gap, 12);
+    expect(partArrows(a, b, radius, gap)[0][1]).toBeGreaterThan(0);
+  });
+
+  it("leaves two that start far enough apart where they are", () => {
+    for (const b of [
+      [0, 1, 0],
+      [-1, 0, 0],
+    ] as V[]) {
+      expect(partArrows([1, 0, 0], b, radius, gap).flat()).toEqual([0, 0, 0, 0, 0, 0]);
+    }
   });
 });
 
