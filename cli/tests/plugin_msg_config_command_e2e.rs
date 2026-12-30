@@ -36,7 +36,7 @@ fn build_config() -> Option<tempfile::NamedTempFile> {
     ));
     if !wasm_path.exists() {
         eprintln!(
-            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-commandable-mode-ff --release",
+            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo component build -p orts-example-plugin-commandable-mode-ff --release",
             wasm_path.display()
         );
         return None;

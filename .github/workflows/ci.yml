@@ -116,6 +116,94 @@ jobs:
         # than the one locally and let assist-only diagnostics through.
         run: pnpm lint
 
+  # Builds every crate with the MSRV: the `rust-version` in the root Cargo.toml,
+  # the only place that states it. Every other job builds with
+  # rust-toolchain.toml, where neither a dependency that raised its requirement
+  # nor a newer std API shows up.
+  #
+  # Uses the committed Cargo.lock and `cargo check`: this says the crates compile,
+  # not that their tests pass there.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up wild linker
+        uses: ./.github/actions/setup-wild
+
+      # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml, so every cargo
+      # and rustc below, the cache key's included, is this version.
+      - name: Read the workspace rust-version
+        id: msrv
+        run: |
+          version=$(awk -F'"' '/^rust-version[[:space:]]*=/ {print $2; exit}' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::the root Cargo.toml declares no rust-version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          targets: wasm32-unknown-unknown, wasm32-wasip1
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # A crate that sets its own version, or none, would not be what this job
+      # says it checked.
+      - name: Every crate declares the workspace rust-version
+        env:
+          MSRV: ${{ steps.msrv.outputs.version }}
+        run: |
+          cargo metadata --locked --no-deps --format-version 1 |
+            jq -e -r --arg msrv "$MSRV" '
+              [.packages[] | select(.rust_version != $msrv)]
+              | (.[] | "::error::\(.name) declares rust-version \(.rust_version), not \($msrv)"),
+                (if length > 0 then false else "all crates declare \($msrv)" end)'
+
+      # One crate at a time: features unify across the packages of one build, so
+      # checking them together would hide a feature a crate forgot to ask for.
+      - name: Check each crate
+        run: |
+          failed=0
+          check() {
+            echo "::group::cargo check -p $*"
+            local ok=1
+            cargo check --locked -p "$@" || ok=0
+            echo "::endgroup::"
+            if [ "$ok" = 0 ]; then
+              echo "::error::cargo check -p $* fails on Rust $RUSTUP_TOOLCHAIN"
+              failed=1
+            fi
+          }
+
+          crates=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name')
+          for crate in $crates; do
+            check "$crate"
+            check "$crate" --all-features
+            check "$crate" --no-default-features
+          done
+
+          # The other feature sets the lint job checks.
+          check arika --no-default-features --features alloc
+          check arika --no-default-features --features sgp4
+          check tobari --no-default-features --features alloc
+          check orts --no-default-features --features plugin-wasm
+
+          # The targets these crates exist for.
+          check arika-wasm --target wasm32-unknown-unknown
+          check tobari-wasm --target wasm32-unknown-unknown
+          check rrd-wasm --target wasm32-unknown-unknown --features wasm
+          check orts-plugin-sdk --target wasm32-wasip1
+
+          exit "$failed"
+
   # Supply-chain gate for the Rust side. Renovate's `minimumReleaseAge` cooldown
   # keeps a freshly published version out of the lockfile; this job is the
   # complementary check on what is already in it.
@@ -1513,6 +1601,7 @@ jobs:
     needs:
       - rust-dist
       - build-example-plugins
+      - msrv
       - crate-package-verify
       - npm-publish-dry-run
       - rust-test

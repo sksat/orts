@@ -11,7 +11,7 @@
 //!
 //! ```sh
 //! cd plugin-sdk/examples
-//! cargo +1.91.0 component build -p orts-example-plugin-bdot-finite-diff --release
+//! cargo component build -p orts-example-plugin-bdot-finite-diff --release
 //! ```
 //!
 //! The test is feature-gated behind `plugin-wasm` so it only runs
@@ -68,7 +68,7 @@ fn try_guest_wasm_bytes() -> Option<Vec<u8>> {
         Err(_) => {
             eprintln!(
                 "WASM not found: {path}\n\
-                 Build: cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-bdot-finite-diff --release\n\
+                 Build: cd plugin-sdk/examples && cargo component build -p orts-example-plugin-bdot-finite-diff --release\n\
                  Skipping this test."
             );
             None

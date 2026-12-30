@@ -12,7 +12,7 @@
 //!
 //! ```sh
 //! cd plugin-sdk/examples
-//! cargo +1.91.0 component build -p orts-example-plugin-stream-framed-commander --release
+//! cargo component build -p orts-example-plugin-stream-framed-commander --release
 //! ```
 //!
 //! Soft-skips when the guest has not been built (CI jobs without the wasm
@@ -50,7 +50,7 @@ fn load() -> Option<WasmController> {
         Err(_) => {
             eprintln!(
                 "WASM not found: {path}\n\
-                 Build: cd plugin-sdk/examples && cargo +1.91.0 component build \
+                 Build: cd plugin-sdk/examples && cargo component build \
                  -p orts-example-plugin-stream-framed-commander --release\n\
                  Skipping this test."
             );

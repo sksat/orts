@@ -9,7 +9,7 @@
 //! through a shared tokio runtime + fiber suspension.
 //!
 //! Prerequisites:
-//!   cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release
+//!   cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control --release
 //!
 //! Run:
 //!   cargo bench -p orts --features plugin-wasm-async
@@ -68,7 +68,7 @@ fn try_read_wasm(binary: &str) -> Option<Vec<u8>> {
             eprintln!(
                 "WASM not found: {path}\n\
                  Build the guest first:\n  \
-                 cd plugin-sdk/examples && cargo +1.91.0 component build --release"
+                 cd plugin-sdk/examples && cargo component build --release"
             );
             None
         }
@@ -127,7 +127,7 @@ fn bench_async_update(c: &mut Criterion) {
     ));
     if !path.exists() {
         eprintln!(
-            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release",
+            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control --release",
             path.display()
         );
         return;

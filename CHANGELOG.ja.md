@@ -2131,6 +2131,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### Dependencies
 
 - Rust toolchain → 1.96.0。
+- MSRV が、`wasmtime` 48 に合わせて 1.91 から 1.95 に上がった。
+  どの crate も同じ MSRV を宣言する。
 - Rust: `wasmtime` / `wasmtime-wasi` 44 (security)、`rerun` 0.33、
   `tokio-tungstenite` 0.29、`nalgebra` 0.35、`tokio` 1.52、`axum` 0.8.9。
 - `notalawyer` 0.3 — 埋め込む third-party ライセンス NOTICE を、`cargo about`

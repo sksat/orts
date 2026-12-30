@@ -481,7 +481,7 @@ fn pd_rw_guest_wasm() -> Option<std::path::PathBuf> {
     }
     eprintln!(
         "WASM not found: {}\n\
-         Build: cargo +1.91.0 component build --release \
+         Build: cargo component build --release \
          --manifest-path plugin-sdk/examples/pd-rw-control/Cargo.toml\n\
          Skipping the README quick-start e2e test.",
         path.display()
