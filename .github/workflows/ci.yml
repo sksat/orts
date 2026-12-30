@@ -338,13 +338,12 @@ jobs:
           path: target/debug/orts
           retention-days: 1
 
-  # Reuses cargo cache from rust-build via shared-key to skip recompilation.
-  # Split into two jobs: orts (heavy, ~20 min) runs alone while all
-  # other crates share a single job (~3 min). New crates are
-  # automatically included via --workspace.
+  # Restores main's `rust-native` Cargo cache directly rather than waiting on
+  # `rust-build` (which has `save-if: false` on PRs and does not upload any
+  # artifact this job consumes). Split so `orts` runs in its own jobs while all
+  # other crates share this one; new crates are included via --workspace.
   rust-test:
     runs-on: ubuntu-latest
-    needs: [rust-build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -388,7 +387,6 @@ jobs:
   # orts unit tests + doc tests + example unit tests (lightweight).
   rust-test-orts:
     runs-on: ubuntu-latest
-    needs: [rust-build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -420,10 +418,10 @@ jobs:
         run: cargo test --locked -p orts --doc
 
   # orts integration tests (heavy — each test propagates a
-  # full simulation). Runs in parallel with the lightweight orts job.
+  # full simulation). Uses its own `rust-release` cache and runs in parallel
+  # with `rust-build` and the lightweight orts job.
   rust-test-orts-integration:
     runs-on: ubuntu-latest
-    needs: [rust-build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -460,7 +458,6 @@ jobs:
   # from "guest-facing ABI broke".
   rust-test-plugin-wasm:
     runs-on: ubuntu-latest
-    needs: [rust-build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
