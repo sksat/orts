@@ -770,7 +770,9 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
 
                     total_force_body += force;
                     total_torque_body += lit.centroid.cross(&force);
-                    if let Some(surface) = surface.as_deref_mut() {
+                    if let Some(surface) = surface.as_deref_mut()
+                        && force != Vector3::zeros()
+                    {
                         surface.push(SurfaceLoad {
                             panel: index,
                             point_body: arika::frame::Vec3::from_raw(lit.centroid),
@@ -1668,8 +1670,9 @@ mod tests {
         let plate = SurfacePanel::rectangle([1.0, 1.0], Vector3::y(), Vector3::x(), 2.2, optics);
         let shield = SurfacePanel::rectangle([0.5, 2.0], Vector3::y(), Vector3::x(), 2.0, optics)
             .with_cp_offset(Vector3::new(2.0, 0.5, 0.0));
+        let frictionless = SurfacePanel::at_com(1.0, Vector3::x(), 0.0, optics);
         let drag = mock_drag(
-            SpacecraftShape::panels(vec![sheltered, plate, shield]),
+            SpacecraftShape::panels(vec![sheltered, plate, shield, frictionless]),
             1e-12,
         );
 
@@ -1677,7 +1680,11 @@ mod tests {
         let loads = drag.eval_with_surface_loads(0.0, &state, None, &mut surface);
 
         let got: Vec<usize> = surface.iter().map(|load| load.panel).collect();
-        assert_eq!(got, [1, 2], "the sheltered panel has no force on it");
+        assert_eq!(
+            got,
+            [1, 2],
+            "the sheltered panel and the one with no drag coefficient have no force on them"
+        );
         // ½ ρ v² = 2.8125e-5 N/m²
         let want = [
             (Vector3::new(0.0, -0.5, 0.0), 2.8125e-5 * 2.2 * 2.0),

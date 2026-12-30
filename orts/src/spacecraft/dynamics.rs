@@ -538,9 +538,14 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
             panels.push(surface);
             loads
         });
-        if !mass_is_positive(state.plant.mass) {
+        // The mass that turns an acceleration into a force: none where the
+        // breakdown took the acceleration out, which includes a mass of NaN.
+        let mass = if mass_is_positive(state.plant.mass) {
+            state.plant.mass
+        } else {
             panels.clear();
-        }
+            0.0
+        };
         panels.resize(breakdown.len(), Vec::new());
 
         let to_body = state.plant.attitude_from_inertial();
@@ -553,7 +558,7 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
             accelerations.push((name, loads.acceleration_inertial.magnitude()));
             torques.push((name, loads.torque_body));
             // km/s² → m/s²
-            let force = to_body.transform(&loads.acceleration_inertial) * (state.plant.mass * 1e3);
+            let force = to_body.transform(&loads.acceleration_inertial) * (mass * 1e3);
             forces.push((name, force));
             surface_loads.push((name, surface));
         }
@@ -2282,10 +2287,16 @@ mod tests {
         assert_eq!(panels, [vec![], vec![0, 3], vec![]]);
 
         // With no mass there is no acceleration to report, and no force.
-        state.plant.mass = 0.0;
-        let loads = dynamics.load_breakdown(0.0, &state);
-        assert_eq!(loads.forces[1].1.into_inner(), Vector3::zeros());
-        assert!(loads.surface_loads.iter().all(|(_, s)| s.is_empty()));
+        for mass in [0.0, -1.0, f64::NAN] {
+            state.plant.mass = mass;
+            let loads = dynamics.load_breakdown(0.0, &state);
+            assert_eq!(
+                loads.forces[1].1.into_inner(),
+                Vector3::zeros(),
+                "{mass} kg"
+            );
+            assert!(loads.surface_loads.iter().all(|(_, s)| s.is_empty()));
+        }
     }
 
     /// Both breakdowns come from one evaluation of every model, which is what

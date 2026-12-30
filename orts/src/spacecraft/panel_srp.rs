@@ -338,7 +338,9 @@ impl PanelSrp {
 
                     total_force_body += force;
                     total_torque_body += lit.centroid.cross(&force);
-                    if let Some(surface) = surface.as_deref_mut() {
+                    if let Some(surface) = surface.as_deref_mut()
+                        && force != Vector3::zeros()
+                    {
                         surface.push(SurfaceLoad {
                             panel: index,
                             point_body: arika::frame::Vec3::from_raw(lit.centroid),
