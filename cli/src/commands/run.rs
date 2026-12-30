@@ -5,9 +5,11 @@ use orts::boundary::HasBoundaries;
 use orts::group::{HasPosition, IndependentGroup};
 use orts::orbital::kepler::KeplerianElements;
 use orts::record::archetypes::OrbitalState as RecordOrbitalState;
+use orts::record::component::{Component, ComponentName};
 use orts::record::components::{
-    AngularVelocity3D, BodyRadius, GravitationalParameter, MtqCommand3D, Quaternion4D,
-    RwMomentum3D, RwTorqueCommand3D, ThrusterThrottle3D,
+    AngularVelocity3D, BodyRadius, GravitationalParameter, JointRotation, MechanismFault,
+    MtqCommand3D, Quaternion4D, RwMomentum3D, RwTorqueCommand3D, ThrusterThrottle3D, joint_columns,
+    mechanism_columns,
 };
 use orts::record::entity_path::EntityPath;
 use orts::record::recording::Recording;
@@ -1731,6 +1733,18 @@ fn log_magnetometer_telemetry(
     }
 }
 
+/// Log one value of a component under the column names that `columns` gives it.
+fn log_column<C: Component>(
+    rec: &mut Recording,
+    entity: &EntityPath,
+    tp: &TimePoint,
+    (name, fields): (ComponentName, Vec<String>),
+    value: &C,
+) {
+    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+    rec.log_temporal_scalars(entity, tp, name, &fields, &value.to_scalars());
+}
+
 /// Log controlled satellite state: orbit + attitude + commands + actuator telemetry.
 fn log_controlled_state(
     rec: &mut Recording,
@@ -1811,6 +1825,21 @@ fn log_controlled_state(
             })
             .unwrap_or_else(nalgebra::Vector3::zeros);
         rec.log_temporal(entity, tp, &ThrusterThrottle3D(throttle_vec));
+    }
+
+    // What the mechanisms really did, which the flight software is not told.
+    for joint in sat.joint_devices.joints_at(t) {
+        log_column(
+            rec,
+            entity,
+            tp,
+            joint_columns(&joint.name),
+            &JointRotation(joint.rotation_rad),
+        );
+    }
+    for mechanism in sat.joint_devices.mechanisms_at(t) {
+        let fault = MechanismFault(mechanism.faulted);
+        log_column(rec, entity, tp, mechanism_columns(&mechanism.name), &fault);
     }
 
     // RW momentum telemetry

@@ -5,6 +5,7 @@
 //! joint, and a switch reads a joint and drives an input line. The parts in
 //! [`orts::spacecraft`] know no names, and the flight software knows no parts.
 
+use crate::sim::core::{JointState, MechanismState};
 use orts::plugin::DiscreteLine;
 use orts::spacecraft::{JointPosition, LimitSwitch, OneShotRamp};
 
@@ -101,6 +102,31 @@ impl JointDevices {
     #[cfg(test)]
     pub fn mechanisms(&self) -> &[WiredMechanism] {
         &self.mechanisms
+    }
+
+    /// Where the joints are at `t` [s], in the order of the mechanisms that move them.
+    pub fn joints_at(&self, t: f64) -> Vec<JointState> {
+        self.mechanisms
+            .iter()
+            .map(|mechanism| {
+                let JointPosition::RotationRad(rotation_rad) = mechanism.ramp.position_at(t);
+                JointState {
+                    name: mechanism.joint.clone(),
+                    rotation_rad,
+                }
+            })
+            .collect()
+    }
+
+    /// How the mechanisms are at `t` [s], in the order of the config.
+    pub fn mechanisms_at(&self, t: f64) -> Vec<MechanismState> {
+        self.mechanisms
+            .iter()
+            .map(|mechanism| MechanismState {
+                name: mechanism.name.clone(),
+                faulted: mechanism.ramp.is_faulted_at(t),
+            })
+            .collect()
     }
 
     /// What the flight software reads at `t` [s], in the order of the config.

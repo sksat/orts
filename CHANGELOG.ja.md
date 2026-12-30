@@ -25,7 +25,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   記録できる。`load_rrd_data` は、これを `ModelLoadRow::panels` に読み戻す
 - `spacecraft::OneShotRamp` を追加した。太陽電池パドルのヒンジのように、関節を一度だけ動かす機構を模擬する。
   始動しても外れない、途中の角度で止まる、という故障も扱える。`spacecraft::LimitSwitch` は、関節が決めた
-  位置に届くと閉じるスイッチである。この動きはまだ機体に作用しない
+  位置に届くと閉じるスイッチである。この動きはまだ機体に作用しない。
+  `record::components::joint_columns` と `mechanism_columns` は、関節の角度と機構の故障を記録する列の名前を作る
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
@@ -755,7 +756,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `[[satellites.mechanisms]]` で、太陽電池パドルのヒンジのように動く関節を衛星に載せられる。controller は
   on/off の出力線で機構を始動し、`[[satellites.limit_switches]]` が入力線に出す値を読む。スイッチは関節が
   決めた角度に届くと閉じる。`fault` を書くと、始動しても外れない機構や、途中の角度で止まる機構になるので、
-  FSW の時間切れの処理を試せる。関節が動いても衛星の運動は変わらない
+  FSW の時間切れの処理を試せる。関節が動いても衛星の運動は変わらない。各関節の角度と、各機構が故障したかは、
+  CSV、`.rrd`、`orts serve` のメッセージに入る
 - `orts serve --realtime` で、server が走らせるすべての simulation (command line
   で起動するもの、各 `start_simulation` のもの) を wall clock と同じ速さ (1 sim s
   = 1 wall s) で、1 step = 1 `stream_interval` ずつ進める。指定しなければ従来どおり

@@ -148,6 +148,14 @@ pub enum WsMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         attitude: Option<crate::sim::core::AttitudePayload>,
+        /// The joints that mechanisms move. Omitted from the wire when there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<_>", optional)]
+        joints: Vec<crate::sim::core::JointState>,
+        /// The mechanisms that move them. Omitted from the wire when there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<_>", optional)]
+        mechanisms: Vec<crate::sim::core::MechanismState>,
     },
     /// Bounded history overview sent on connect.
     ///
@@ -232,6 +240,8 @@ impl From<HistoryState> for WsMessage {
             accelerations,
             model_loads,
             attitude,
+            joints,
+            mechanisms,
         } = sample;
         WsMessage::State {
             entity_path,
@@ -251,6 +261,8 @@ impl From<HistoryState> for WsMessage {
             accelerations,
             model_loads,
             attitude,
+            joints,
+            mechanisms,
         }
     }
 }
@@ -612,6 +624,8 @@ mod tests {
             accelerations: HashMap::new(),
             model_loads: Vec::new(),
             attitude: None,
+            joints: Vec::new(),
+            mechanisms: Vec::new(),
         };
         let json = serde_json::to_string(&msg).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -658,6 +672,8 @@ mod tests {
                 source: AttitudeSource::Propagated,
                 rw_momentum: None,
             }),
+            joints: Vec::new(),
+            mechanisms: Vec::new(),
         };
         let json = serde_json::to_string(&msg).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -666,5 +682,41 @@ mod tests {
         assert_eq!(v["attitude"]["source"], "propagated");
         let q = v["attitude"]["quaternion_wxyz"].as_array().unwrap();
         assert_eq!(q.len(), 4);
+    }
+
+    /// Both messages that carry a sample say where the joints are and how the
+    /// mechanisms are, and a satellite without them sends neither key.
+    #[test]
+    fn a_sample_carries_the_joints_and_the_mechanisms() {
+        use crate::sim::core::{JointState, MechanismState};
+        let without = state_json(&make_state(0.0));
+        assert!(!without.contains("joints") && !without.contains("mechanisms"));
+
+        let sample = make_state(0.0).with_mechanisms(
+            vec![JointState {
+                name: "hinge".into(),
+                rotation_rad: 0.5,
+            }],
+            vec![MechanismState {
+                name: "latch".into(),
+                faulted: true,
+            }],
+        );
+        let live: serde_json::Value = serde_json::from_str(&state_json(&sample)).unwrap();
+        assert_eq!(live["type"], "state");
+        let history = WsMessage::History {
+            states: vec![sample],
+        };
+        let past = serde_json::to_value(history).unwrap();
+        for state in [&live, &past["states"][0]] {
+            assert_eq!(
+                state["joints"],
+                serde_json::json!([{ "name": "hinge", "rotation_rad": 0.5 }])
+            );
+            assert_eq!(
+                state["mechanisms"],
+                serde_json::json!([{ "name": "latch", "faulted": true }])
+            );
+        }
     }
 }

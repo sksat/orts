@@ -33,6 +33,8 @@ section is subdivided by package.
   hinge of a solar array wing, including one that fails: it is not released, or it
   gets stuck on the way. `spacecraft::LimitSwitch` closes when a joint gets to a
   position. The motion does not act on the spacecraft yet.
+  `record::components::joint_columns` and `mechanism_columns` name the columns to
+  record the angle of a joint and the failure of a mechanism in.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
@@ -1056,7 +1058,9 @@ section is subdivided by package.
   and sees what `[[satellites.limit_switches]]` put on its input lines: a switch
   closes when a joint gets to an angle. `fault` makes a mechanism that is not
   released, or gets stuck on the way, so the flight software's own timeout can be
-  tried. The motion does not change the satellite's.
+  tried. The motion does not change the satellite's. The CSV, the `.rrd` and the
+  messages of `orts serve` have the angle of each joint and whether each mechanism
+  has failed.
 - `magnetorquers.time_constant` [s] makes each rod's moment approach a new
   command with a first-order response, so a magnetometer read soon after the
   MTQ is switched off still sees its field decaying; left out, a command takes
