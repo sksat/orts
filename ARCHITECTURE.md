@@ -164,6 +164,11 @@ Key points:
   guess at which models to stop; the separate list is the answer, and the
   telemetry breakdowns read the same mode so a record cannot show thrust the
   trajectory never had.
+- `spacecraft::OneShotRamp` moves a joint once, and `spacecraft::LimitSwitch`
+  closes where the joint gets to; they share a `JointPosition` and know nothing of
+  each other. Neither is a `Model` or a `StateEffector`: the motion is prescribed
+  from the time of the trigger, it does not act on the spacecraft, and whoever
+  runs the controller owns them.
 - A system that carries one-sided constraints also implements `HasBoundaries`:
   it answers which boundaries exist, what each one's margin is at a state
   (positive ahead of it, zero on it, negative past it), and what to put on the

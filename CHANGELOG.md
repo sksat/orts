@@ -29,6 +29,10 @@ section is subdivided by package.
 - `record::components::panel_force_columns` and `PanelForceBody3D` record the force
   on each panel and the point it acts at. `load_rrd_data` reads them back as
   `ModelLoadRow::panels`.
+- `spacecraft::OneShotRamp` models a mechanism that turns a joint once, such as the
+  hinge of a solar array wing, including one that fails: it is not released, or it
+  gets stuck on the way. `spacecraft::LimitSwitch` closes when a joint gets to a
+  position. The motion does not act on the spacecraft yet.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
