@@ -6,6 +6,8 @@
 import { expect, test } from "@playwright/test";
 import { chartSpan, openLiveStream, recordAxis, showsRange } from "./liveStream.js";
 
+test.describe.configure({ mode: "parallel" });
+
 test("a live chart keeps its time axis still while it is dragged over", async ({ page }) => {
   await openLiveStream(page);
   await expect.poll(() => chartSpan(page), { timeout: 30_000 }).not.toBeNull();

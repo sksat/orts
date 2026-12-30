@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { openPanel } from "./panels.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** Equatorial circular orbit with position and velocity; the CSV satellite id is `default`. */
 function generateOrbitCSV(numPoints: number, dt: number): string {
   const mu = 398600.4418;

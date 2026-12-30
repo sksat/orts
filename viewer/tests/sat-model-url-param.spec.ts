@@ -11,6 +11,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 import { openPanel } from "./panels.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** One triangle, served in place of the remote model (see orbit-viewer-public.spec.ts). */
 const STAND_IN_MODEL = path.join(
   path.dirname(fileURLToPath(import.meta.url)),

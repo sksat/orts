@@ -11,6 +11,8 @@ import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { REDIAL_BASE_MS } from "../src/autoConnect.js";
 import { MIN_OPEN_MS } from "../src/hooks/wsConnection.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** How long to watch for a dial that must not come: past the first two waits. */
 const QUIET_MS = 4 * REDIAL_BASE_MS;
 

@@ -10,6 +10,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { NARROW_MAX_WIDTH } from "../src/panelState.js";
 import { openPanel } from "./panels.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** One circular orbit, under a file name close to the longest a file system takes. */
 async function loadOrbit(page: Page, entity?: string): Promise<void> {
   const r = 6778;

@@ -17,6 +17,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { DEFAULT_MODEL_DISPLAY_SPAN } from "../src/satelliteModels.js";
 import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** Epoch used wherever the Sun has to be computable (UTC JD). */
 const EPOCH = 2460000.5;
 

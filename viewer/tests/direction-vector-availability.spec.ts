@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { openPanel } from "./panels.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** The single satellite a CSV source yields. */
 const SAT = "default";
 

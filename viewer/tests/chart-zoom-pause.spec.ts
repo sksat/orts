@@ -19,6 +19,8 @@ import {
   showsRange,
 } from "./liveStream.js";
 
+test.describe.configure({ mode: "parallel" });
+
 type Range = [number, number];
 type AxisLog = () => Promise<Range[]>;
 
