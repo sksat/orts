@@ -42,7 +42,7 @@ jobs:
       - name: Install cargo-deny
         uses: taiki-e/install-action@94c31af3204a9f15ab40b35ad084410b905bbc73 # v2.87.17
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.22.3
 
       # Resolves one of three states so a broken run is never mistaken for a
       # clean one. This step does not fail: the tracking issue has to be synced
