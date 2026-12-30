@@ -1747,6 +1747,13 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `viewer`
 
 #### Added
+- 姿勢ビューで、衛星にかかる大気抵抗と太陽輻射圧を機体の上に表示できるようにした。`orts serve` に
+  接続しているときに、`Display` の `Drag` と `SRP` で切り替える。パネルごとの力は作用点に、
+  全体の力は機体の外に、矢印で描く。矢印の長さは力の大きさに比例し、力の値と、最も長い矢印が
+  表す力の大きさは一覧に出る。`Panels` を選ぶと、simulation が力の計算に使うパネルを、3D モデルに重ねて、
+  モデルが無ければマーカーの代わりに描く。パネルの設定とモデルの形が合っているかを確かめられる。
+  ライブラリでは、`AttitudeViewer` と `AttitudeScene` の `forces` で表示する力を選び、
+  `AttitudeBodyState` の `surface`・`forces`・`forceScale` で描く値を渡す
 - `SatelliteState` と `AttitudeBodyState` に `model` を渡すと、その機体を手持ちの glTF / GLB モデルで
   描けるようにした。これまでは、アプリの URL parameter `satModel` でしか指定できなかった
 - 太陽電池パドルの展開のような 3D モデルの可動部の動きを、glTF に入っている animation clip で

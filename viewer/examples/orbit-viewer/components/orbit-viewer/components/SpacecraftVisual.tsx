@@ -84,6 +84,8 @@ interface SpacecraftVisualProps {
    * except for a refused attitude, which suppresses both.
    */
   markerShape?: MarkerShape;
+  /** Drawn in place of the marker, and like it only without a 3D model. */
+  marker?: ReactNode;
   /** Sphere radius / cube half-extent in scene units. */
   markerSize?: number;
   /** Body-axis length in scene units. */
@@ -133,6 +135,7 @@ export function SpacecraftVisual({
   modelClipProgress,
   color = 0xff4444,
   markerShape,
+  marker,
   markerSize,
   axisLength,
   modelScale,
@@ -193,7 +196,9 @@ export function SpacecraftVisual({
     attitudeRefused,
   });
   const fallbackMarker =
-    shape === "sphere" ? (
+    marker != null ? (
+      marker
+    ) : shape === "sphere" ? (
       <SphereMarker position={position} color={color} radius={markerSize} />
     ) : (
       <PrimitiveMarker position={position} quaternion={quaternion} size={markerSize} />

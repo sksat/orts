@@ -11,6 +11,7 @@
 import { TORQUE_CHART_METRICS } from "../chartMetrics.js";
 import { isSatellite } from "../entityKind.js";
 import { type OrbitPoint, torqueComponent } from "../orbit.js";
+import { forgetLargestForces } from "../surfaceForces.js";
 import type { TrailBuffer } from "../utils/TrailBuffer.js";
 import type {
   SatelliteInfo,
@@ -260,6 +261,7 @@ export function createEventDispatcher(
         // Clear existing trail data to avoid stale points from prior sessions
         for (const buf of buffers.trailBuffers.values()) {
           buf.clear();
+          forgetLargestForces(buf);
         }
         buffers.chartBuffer.clear();
         for (const point of event.points) {

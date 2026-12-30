@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { resolveAttitude } from "./attitude.js";
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "./chartMetrics.js";
+import { lerpForces, type SurfaceForce } from "./surfaceForces.js";
 
 /**
  * Earth radius in km -- used as the scene scale factor.
@@ -67,6 +68,8 @@ export interface OrbitPoint {
   wx?: number;
   wy?: number;
   wz?: number;
+  /** The forces on its surface; absent when the source does not report them. */
+  forces?: readonly SurfaceForce[];
 }
 
 /** One `torque_<model>_<axis>` component, read by column name.
@@ -258,6 +261,8 @@ export function lerpPoint(a: OrbitPoint, b: OrbitPoint, frac: number): OrbitPoin
     carryClaimWithoutSlerp(result, a, b, frac);
   }
 
+  const forces = lerpForces(a.forces, b.forces, frac);
+  if (forces != null) result.forces = forces;
   return result;
 }
 

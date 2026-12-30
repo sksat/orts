@@ -103,6 +103,11 @@
           "target": "@components/orbit-viewer/components/FarPlaneBeyondScene.tsx"
         },
         {
+          "path": "src/components/ForceArrows.tsx",
+          "type": "registry:component",
+          "target": "@components/orbit-viewer/components/ForceArrows.tsx"
+        },
+        {
           "path": "src/components/InitialCameraFit.tsx",
           "type": "registry:component",
           "target": "@components/orbit-viewer/components/InitialCameraFit.tsx"
@@ -121,6 +126,11 @@
           "path": "src/components/OrbitTrail.tsx",
           "type": "registry:component",
           "target": "@components/orbit-viewer/components/OrbitTrail.tsx"
+        },
+        {
+          "path": "src/components/PanelSurface.tsx",
+          "type": "registry:component",
+          "target": "@components/orbit-viewer/components/PanelSurface.tsx"
         },
         {
           "path": "src/components/PrimitiveMarker.tsx",
@@ -171,6 +181,11 @@
           "path": "src/debug/directionVectors.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/debug/directionVectors.ts"
+        },
+        {
+          "path": "src/debug/forceArrows.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/debug/forceArrows.ts"
         },
         {
           "path": "src/debug/satWorldQuat.ts",
@@ -293,6 +308,21 @@
           "target": "@components/orbit-viewer/orbit.ts"
         },
         {
+          "path": "src/protocol/generated/ModelLoad.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/protocol/generated/ModelLoad.ts"
+        },
+        {
+          "path": "src/protocol/generated/PanelGeometry.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/protocol/generated/PanelGeometry.ts"
+        },
+        {
+          "path": "src/protocol/generated/PanelLoad.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/protocol/generated/PanelLoad.ts"
+        },
+        {
           "path": "src/referenceFrame.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/referenceFrame.ts"
@@ -336,6 +366,11 @@
           "path": "src/sunLighting.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/sunLighting.ts"
+        },
+        {
+          "path": "src/surfaceForces.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/surfaceForces.ts"
         },
         {
           "path": "src/utils/TrailBuffer.ts",

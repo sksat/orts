@@ -276,6 +276,37 @@ orbit view.
 To compare two spacecraft, place two `AttitudeViewer`s side by side: this view
 puts its spacecraft at the origin, and two cannot both be there.
 
+### Forces on the spacecraft
+
+`AttitudeViewer` draws drag and solar radiation pressure on the spacecraft, from
+values you give in body axes:
+
+```tsx
+<AttitudeViewer
+  body={{
+    id: "sat-1",
+    attitude,
+    // Panels, from the centre of mass [m]. Without `corners` one is drawn as a disc.
+    surface: [{ center: [0.5, 0, 0], normal: [1, 0, 0], area: 1 }],
+    forces: [
+      {
+        kind: "drag",
+        force: [-2e-4, 0, 0], // the whole force [N]
+        panels: [{ panel: 0, point: [0.5, 0, 0], force: [-2e-4, 0, 0] }],
+      },
+    ],
+    forceScale: { drag: 5e-4 }, // what a full arrow stands for [N]
+  }}
+  forces={{ drag: true }}
+/>
+```
+
+Keep `forceScale` the same while time passes, so that lengths can be compared;
+`fullScaleForce(largest)` rounds the largest force up to a suitable value. The panels
+are drawn in place of the marker while a force is, and over a 3D model with
+`forces={{ drag: true, panels: true }}`. `spanKm` of the model puts the forces on the
+part of it they act on.
+
 ## Caveats
 
 - **Client-only.** `OrbitViewer` and `AttitudeViewer` mount a `<canvas>` and use
@@ -306,7 +337,8 @@ Each view has two entry points: a batteries-included component with its own
 Their prop types are public too (`OrbitViewerProps`, `OrbitSceneProps`,
 `AttitudeViewerProps`, `AttitudeSceneProps`, `SatelliteState`,
 `AttitudeBodyState`, `ViewerReferenceFrame`, `AttitudeFrame`,
-`SatelliteModelSpec`, `ModelClipProgress`, `DirectionVectorOptions`, `Vec3`, …), along with the body definitions
+`SatelliteModelSpec`, `ModelClipProgress`, `DirectionVectorOptions`,
+`SurfaceForceOptions`, `SurfaceForce`, `SurfacePanel`, `Vec3`, …), along with the body definitions
 (`DEFAULT_BODIES`, `BodyDefinition`), `MarkerShape`, `SCENE_UP`, and `initArika`.
 
 The Three.js / react-three-fiber building blocks (`CelestialBody`, `Satellite`,

@@ -17,12 +17,24 @@ import {
   NOMINAL_SPACECRAFT_SPAN,
   spanNormalizedModelScale,
 } from "../spacecraftScale.js";
+import {
+  type LargestForces,
+  panelsAreDrawn,
+  type SurfaceForce,
+  type SurfaceForceOptions,
+  type SurfacePanel,
+  surfaceSpan,
+} from "../surfaceForces.js";
 import { AxisTriad } from "./AxisTriad.js";
 import { DirectionArrows } from "./DirectionArrows.js";
+import { ForceArrows } from "./ForceArrows.js";
+import { PanelSurface } from "./PanelSurface.js";
 import { SpacecraftVisual } from "./SpacecraftVisual.js";
 
 /** The spacecraft sits at the origin; that is what makes this the attitude view. */
 const ORIGIN: Vec3 = [0, 0, 0];
+
+const NO_PANELS: readonly SurfacePanel[] = [];
 
 /** Ambient term. Higher than the orbit scene's: there is no lit body to bounce off. */
 const AMBIENT_INTENSITY = 0.35;
@@ -71,6 +83,14 @@ export interface AttitudeSceneContentsProps {
    * claiming to be a measurement; the arrow is the thing that gets dropped.
    */
   sunDirection: Vec3;
+  /** The spacecraft's panels, in body axes. */
+  surface?: readonly SurfacePanel[] | undefined;
+  /** The forces on it, in body axes. */
+  forces?: readonly SurfaceForce[] | undefined;
+  /** The force an arrow of full length stands for [N]. */
+  forceScale?: LargestForces | undefined;
+  /** Which of the forces to draw, and whether the panels. */
+  forceOptions?: SurfaceForceOptions | undefined;
   controls?: boolean | Partial<OrbitControlsProps>;
   /** Draw the reference-frame triad (default true). */
   axes?: boolean;
@@ -96,6 +116,10 @@ export function AttitudeSceneContents({
   defaultMarkerShape,
   vectors,
   sunDirection,
+  surface = NO_PANELS,
+  forces,
+  forceScale,
+  forceOptions,
   controls = true,
   axes = true,
 }: AttitudeSceneContentsProps) {
@@ -127,6 +151,24 @@ export function AttitudeSceneContents({
     attitudeRefused,
   });
 
+  const drawnForces = forces?.filter(({ kind }) => forceOptions?.[kind]) ?? [];
+  const panelsDrawn =
+    panelsAreDrawn(forceOptions, modelConfig != null, forces) && surface.length > 0;
+  // How large a metre is. A model of known size sets it, so that a force lands on
+  // the part of the model it acts on; the panels themselves do otherwise, drawn at
+  // the size of any other spacecraft in this view.
+  const metres =
+    modelIsDrawn && modelConfig.physicalSpanKm != null
+      ? modelConfig.physicalSpanKm * 1000
+      : surfaceSpan(surface);
+  const metre = metres != null ? span / metres : null;
+  const plates =
+    quaternion != null && panelsDrawn && metre != null ? (
+      <PanelSurface panels={surface} quaternion={quaternion} scale={metre} overlay={modelIsDrawn} />
+    ) : null;
+  const startRadius =
+    modelIsDrawn || plates != null ? modelBoundingRadius(span) : markerBoundingRadius(shape, span);
+
   return (
     <>
       <ambientLight intensity={AMBIENT_INTENSITY} />
@@ -150,6 +192,7 @@ export function AttitudeSceneContents({
         modelClipProgress={modelClipProgress}
         color={color}
         markerShape={shape}
+        marker={plates}
         markerSize={span / 2}
         axisLength={axisLengthForSpan(span)}
         modelScale={modelScale}
@@ -167,9 +210,23 @@ export function AttitudeSceneContents({
         // rather than on the registry knowing one, or a registered spacecraft
         // with an unusable attitude would draw a sphere and start its arrows at
         // the model's envelope, well outside it.
-        startRadius={modelIsDrawn ? modelBoundingRadius(span) : markerBoundingRadius(shape, span)}
+        startRadius={startRadius}
         debugId={satId}
       />
+
+      {modelIsDrawn && plates}
+
+      {quaternion != null && drawnForces.length > 0 && (
+        <ForceArrows
+          forces={drawnForces}
+          quaternion={quaternion}
+          fullScale={forceScale ?? {}}
+          metre={metre}
+          span={span}
+          startRadius={startRadius}
+          debugId={satId}
+        />
+      )}
 
       {controls !== false && (
         <OrbitControls
