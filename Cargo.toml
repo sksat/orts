@@ -17,6 +17,7 @@ version = "0.2.0"
 edition = "2024"
 # The MSRV, the same for every crate: what the dependency that needs the most
 # (wasmtime 48) asks for. rust-toolchain.toml is the version developed with.
+# The `msrv` CI job builds every crate with this version.
 rust-version = "1.95.0"
 license = "MIT"
 repository = "https://github.com/sksat/orts"

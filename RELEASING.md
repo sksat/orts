@@ -108,8 +108,8 @@ gh run watch
    経由** ([Cross.toml](Cross.toml)) で glibc floor を host 非依存に pin、
    **musl はホストで native static ビルド**。
 2. **`build-example-plugins` job** — WASM plugin guest を全自動ビルド
-3. **`release` job** (needs: rust-dist, build-example-plugins, crate-package-verify,
-   npm-publish-dry-run, rust-test, rust-test-plugin-wasm, viewer-e2e,
+3. **`release` job** (needs: rust-dist, build-example-plugins, msrv,
+   crate-package-verify, npm-publish-dry-run, rust-test, rust-test-plugin-wasm, viewer-e2e,
    cli-plugin-backend-e2e) — 全テスト + 全検証が通った場合のみ tarball +
    checksum を作成し `softprops/action-gh-release` で **draft** GitHub Release を作成
 
