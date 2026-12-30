@@ -10,6 +10,7 @@ import type { SatelliteInfo as WireSatelliteInfo } from "../protocol/generated/S
 import type { WsMessage } from "../protocol/generated/WsMessage.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { describeCentralBodyError, resolveCentralBody } from "../sources/centralBody.js";
+import { forcesFromLoads, type SurfacePanel, surfaceFromWire } from "../surfaceForces.js";
 import { nextWsConnection, type WsConnection } from "./wsConnection.js";
 
 /** Per-satellite info from the server, normalized for app use. */
@@ -22,6 +23,8 @@ export interface SatelliteInfo {
   perturbations: string[];
   /** Sim-declared viewer marker shape, or null when unset (viewer decides). */
   shape: MarkerShape | null;
+  /** The panels its drag and SRP are computed on; absent when it has none. */
+  panels?: readonly SurfacePanel[];
 }
 
 /**
@@ -123,6 +126,7 @@ function normalizeSatelliteInfo(s: WireSatelliteInfo): SatelliteInfo {
     period: s.period,
     perturbations: s.perturbations ?? [],
     shape: s.shape ?? null,
+    ...(s.panels && { panels: surfaceFromWire(s.panels) }),
   };
 }
 
@@ -187,6 +191,7 @@ function parseHistoryPoints(states: HistoryState[]): OrbitPoint[] {
     ...parseAccelerations(s.accelerations),
     ...parseTorques(s.model_loads),
     ...parseAttitude(s.attitude),
+    ...(s.model_loads && { forces: forcesFromLoads(s.model_loads) }),
   }));
 }
 
@@ -229,6 +234,7 @@ export function dispatchServerMessage(
       ...parseAccelerations(msg.accelerations),
       ...parseTorques(msg.model_loads),
       ...parseAttitude(msg.attitude),
+      ...(msg.model_loads && { forces: forcesFromLoads(msg.model_loads) }),
     });
   } else if (msg.type === "info") {
     // A server that predates `central_body_radius` leaves it out, and the body

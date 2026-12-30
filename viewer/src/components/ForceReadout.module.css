@@ -1,0 +1,50 @@
+.readout {
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  align-items: center;
+  gap: 2px var(--orts-space-md);
+  margin: 0;
+  padding: var(--orts-space-sm) var(--orts-space-md);
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-panel-radius);
+  font-size: var(--orts-font-size-sm);
+  color: var(--orts-text-primary);
+  list-style: none;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.row {
+  display: contents;
+}
+
+.name {
+  font-weight: 600;
+}
+
+/* As wide as its longest text, so that the row does not move as it counts. */
+.value {
+  min-width: 7ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.scale {
+  display: flex;
+  align-items: center;
+  gap: var(--orts-space-sm);
+  color: var(--orts-text-secondary);
+}
+
+.track {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--orts-border-subtle);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}

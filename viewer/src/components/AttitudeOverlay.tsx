@@ -1,7 +1,15 @@
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { AttitudeFrame } from "../lib/types.js";
 import type { OverlayPanelId } from "../panelState.js";
+import type {
+  ForceKind,
+  LargestForces,
+  SurfaceForce,
+  SurfaceForceOptions,
+} from "../surfaceForces.js";
 import { DirectionVectorControls } from "./DirectionVectorControls.js";
+import { ForceControls } from "./ForceControls.js";
+import { ForceReadout } from "./ForceReadout.js";
 import selectorStyles from "./FrameSelector.module.css";
 import { type ModelOverride, ModelSelector, type ModelSubject } from "./ModelSelector.js";
 import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
@@ -58,6 +66,16 @@ export interface AttitudeOverlayProps {
    * without them.
    */
   bodyAxesDrawn?: boolean;
+  forceOptions: SurfaceForceOptions;
+  onForceOptionsChange: (value: SurfaceForceOptions) => void;
+  /** The forces on the spacecraft shown, when the source reports them. */
+  forces?: readonly SurfaceForce[];
+  /** The force an arrow of full length stands for. */
+  forceScale: LargestForces;
+  /** Whether the simulation says which panels the spacecraft is made of. */
+  hasPanels: boolean;
+  /** Whether the scene draws them. */
+  panelsDrawn: boolean;
 }
 
 /**
@@ -90,6 +108,12 @@ export function AttitudeOverlay({
   onModelOverride,
   hasBody,
   bodyAxesDrawn = true,
+  forceOptions,
+  onForceOptionsChange,
+  forces,
+  forceScale,
+  hasPanels,
+  panelsDrawn,
 }: AttitudeOverlayProps) {
   const orientationOptions: SegmentedOption<AttitudeFrame>[] = [
     { value: "inertial", label: "Inertial", testId: "attitude-orientation-inertial" },
@@ -122,6 +146,14 @@ export function AttitudeOverlay({
     : satellites.length === 0
       ? "Waiting for spacecraft data"
       : "This spacecraft has no attitude";
+
+  // An arrow needs the body's axes, so a refused attitude takes these with it too.
+  const noAxes = noBody ?? (bodyAxesDrawn ? undefined : "This spacecraft has no usable attitude");
+  const noForces = noAxes ?? (forces == null ? "This source does not report forces" : undefined);
+  const forceUnavailable = (kind: ForceKind) =>
+    noForces ??
+    (forces?.some((f) => f.kind === kind) ? undefined : "This spacecraft is simulated without it");
+  const drawnForces = noForces == null ? forces?.filter(({ kind }) => forceOptions[kind]) : [];
 
   const subject = satellites.find((sat) => sat.id === selectedSatelliteId);
   const orientationText = orientationOptions.find((o) => o.value === orientation)?.label ?? "";
@@ -181,6 +213,16 @@ export function AttitudeOverlay({
                 overrides={modelOverrides}
                 onOverrideChange={onModelOverride}
               />
+              <ForceControls
+                value={forceOptions}
+                onChange={onForceOptionsChange}
+                panelsDrawn={panelsDrawn}
+                unavailable={{
+                  drag: forceUnavailable("drag"),
+                  srp: forceUnavailable("srp"),
+                  panels: hasPanels ? noAxes : "This source does not say what panels it has",
+                }}
+              />
             </>
           ),
         },
@@ -188,6 +230,9 @@ export function AttitudeOverlay({
       ]}
     >
       {hasBody && <SceneLegend showBodyAxes={bodyAxesDrawn} />}
+      {drawnForces != null && drawnForces.length > 0 && (
+        <ForceReadout forces={drawnForces} fullScale={forceScale} />
+      )}
       <div className={styles.notice} data-testid="attitude-info">
         Attitude view — no central body or trails
       </div>

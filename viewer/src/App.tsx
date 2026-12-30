@@ -72,6 +72,15 @@ import { useSourceRuntime } from "./sources/useSourceRuntime.js";
 import { useWebSocketSource, WS_SOURCE_ID } from "./sources/useWebSocketSource.js";
 import { NOMINAL_SPACECRAFT_SPAN } from "./spacecraftScale.js";
 import hudStyles from "./styles/Hud.module.css";
+import {
+  type ForceKind,
+  fullScaleForce,
+  type LargestForces,
+  largestForces,
+  panelsAreDrawn,
+  type SurfaceForceOptions,
+  type SurfacePanel,
+} from "./surfaceForces.js";
 import { resolveTextureBaseUrl } from "./textureBaseUrl.js";
 import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
@@ -115,6 +124,7 @@ const LEGEND_FRAME: DisplayFrame = { kind: "inertial", origin: null };
 const SUN_PRESENT: DisplayVec3 = [1, 0, 0];
 
 /** Both reference-direction arrows on, the starting state for either view. */
+const NO_PANELS: readonly SurfacePanel[] = [];
 const DEFAULT_DIRECTION_VECTORS: DirectionVectorOptions = { sun: true, nadir: true };
 
 /**
@@ -211,6 +221,7 @@ export function App() {
 
   const [wsUrl, setWsUrl] = useState(DEFAULT_WS_URL);
 
+  const [forceOptions, setForceOptions] = useState<SurfaceForceOptions>({});
   // Satellite marker shape: global default (persisted to URL) + per-satellite overrides.
   const [defaultMarkerShape, setDefaultMarkerShape] = useState<MarkerShape | null>(() =>
     readSatShapeParam(),
@@ -816,6 +827,28 @@ export function App() {
     [spacecraft, satModel, modelFailures],
   );
 
+  const attitudeForces =
+    attitudeSubjectId == null
+      ? undefined
+      : snapshot.satellitePositions.get(attitudeSubjectId)?.forces;
+  const attitudeSurface = useMemo(
+    () => simInfo?.satellites.find((s) => s.id === attitudeSubjectId)?.panels ?? NO_PANELS,
+    [simInfo, attitudeSubjectId],
+  );
+  /**
+   * What a full arrow stands for: a round number above the largest force received
+   * so far.
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: trailBuffersMap is a stable ref-held Map mutated in place; chartBufferVersion says when.
+  const forceScale = useMemo<LargestForces>(() => {
+    const buffer = attitudeSubjectId == null ? null : trailBuffersMap.get(attitudeSubjectId);
+    const scale: LargestForces = {};
+    for (const [kind, newtons] of Object.entries(buffer ? largestForces(buffer) : {})) {
+      scale[kind as ForceKind] = fullScaleForce(newtons) ?? undefined;
+    }
+    return scale;
+  }, [chartBufferVersion, attitudeSubjectId]);
+
   /**
    * The attitude view's subject. Null when the chosen spacecraft has no attitude:
    * this view has nothing to show then, and inventing an identity quaternion would
@@ -835,8 +868,11 @@ export function App() {
       modelClipProgress: sat.modelClipProgress,
       color: sat.color,
       markerShape: sat.markerShape,
+      surface: attitudeSurface,
+      forces: attitudeForces,
+      forceScale,
     };
-  }, [spacecraft, attitudeSubjectId]);
+  }, [spacecraft, attitudeSubjectId, attitudeSurface, attitudeForces, forceScale]);
 
   /**
    * Which arrows a scene would draw for a spacecraft at this position — asked of
@@ -997,6 +1033,22 @@ export function App() {
    * cannot name a triad the reader has no way to see.
    */
   const attitudeBodyAxesDrawn = unitAttitude(attitudeBody?.attitude) != null;
+
+  // Renders again when a model fails: the marker is then what is drawn.
+  useSatelliteModelFailures();
+  const attitudePanelsDrawn =
+    attitudeSurface.length > 0 &&
+    attitudeBodyAxesDrawn &&
+    panelsAreDrawn(
+      forceOptions,
+      attitudeBody != null &&
+        getSatelliteModelConfig(
+          attitudeBody.id,
+          attitudeBody.name,
+          attitudeBody.model && resolveModelChoice(attitudeBody.model),
+        ) != null,
+      attitudeForces,
+    );
 
   // Total points across all satellite buffers.
   // chartBufferVersion bumps on data ingest AND on resetBuffers (clear),
@@ -1188,6 +1240,8 @@ export function App() {
                 defaultMarkerShape={defaultMarkerShape}
                 directionVectors={directionVectors}
                 onModelCreditsChange={handleAttitudeCredits}
+                // Decided here once, so that the control cannot say otherwise.
+                forces={{ ...forceOptions, panels: attitudePanelsDrawn }}
               />
             )
           )}
@@ -1292,6 +1346,12 @@ export function App() {
               onModelOverride={handleModelOverride}
               hasBody={attitudeBody != null}
               bodyAxesDrawn={attitudeBodyAxesDrawn}
+              forceOptions={forceOptions}
+              onForceOptionsChange={setForceOptions}
+              forces={attitudeForces}
+              forceScale={forceScale}
+              hasPanels={attitudeSurface.length > 0}
+              panelsDrawn={attitudePanelsDrawn}
               openPanel={panels.overlay}
               onTogglePanel={handleTogglePanel}
               runPanel={runPanel}

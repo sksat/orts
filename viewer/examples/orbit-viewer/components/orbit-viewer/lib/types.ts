@@ -8,6 +8,12 @@ import type { ModelClipProgress } from "../modelClips.js";
 import type { ModelCreditsListener } from "../modelCredits.js";
 import type { SatelliteModelChoice } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
+import type {
+  LargestForces,
+  SurfaceForce,
+  SurfaceForceOptions,
+  SurfacePanel,
+} from "../surfaceForces.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
 
 /** A 3D vector `[x, y, z]`. Distances are in kilometres. */
@@ -411,6 +417,17 @@ export interface AttitudeBodyState {
   color?: number;
   /** Marker shape override for a spacecraft with no 3D model. */
   markerShape?: MarkerShape | null;
+  /** Its flat panels, from the centre of mass, for {@link AttitudeSceneDataProps.forces}. */
+  surface?: readonly SurfacePanel[] | undefined;
+  /** The forces on it, for {@link AttitudeSceneDataProps.forces} to draw. */
+  forces?: readonly SurfaceForce[] | undefined;
+  /**
+   * The force that an arrow of full length stands for [N]. Keep it the same while
+   * time passes, so that lengths can be compared: a round number above the largest
+   * force the spacecraft meets. Default: the force of the moment, which draws every
+   * arrow at full length.
+   */
+  forceScale?: LargestForces | undefined;
 }
 
 /** Data props shared by {@link AttitudeScene} and {@link AttitudeViewer}. */
@@ -452,6 +469,8 @@ export interface AttitudeSceneDataProps {
   defaultMarkerShape?: MarkerShape | null;
   /** Which reference-direction arrows to draw. Default: all of them. */
   directionVectors?: DirectionVectorOptions;
+  /** Which forces on the spacecraft to draw. Default: none. */
+  forces?: SurfaceForceOptions | undefined;
 }
 
 /**

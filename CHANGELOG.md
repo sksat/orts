@@ -2293,6 +2293,15 @@ section is subdivided by package.
 ### `viewer`
 
 #### Added
+- The attitude view draws atmospheric drag and solar radiation pressure on the
+  spacecraft while it follows `orts serve`: turn on `Drag` or `SRP` under
+  `Display`. An arrow at each panel shows the force on it, at the point it acts at,
+  and one more the whole force. Their lengths are proportional to the force, and
+  the readout gives its value and what a full arrow stands for. `Panels` draws the
+  panels the simulation uses, over a 3D model or in place of the marker, which
+  shows whether they agree with the model. In the library, `AttitudeViewer` and
+  `AttitudeScene` take `forces`, and `AttitudeBodyState` the `surface`, `forces`
+  and `forceScale` to draw.
 - `SatelliteState` and `AttitudeBodyState` take a `model`, which draws that
   spacecraft with your own glTF / GLB file. Until now only the app could, through
   its `satModel` URL parameter.

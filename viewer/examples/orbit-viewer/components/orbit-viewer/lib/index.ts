@@ -28,6 +28,16 @@ export type { MarkerShape } from "../satelliteShapes.js";
 // Camera up convention: initialise a bring-your-own `<Canvas>` camera with it
 // (see OrbitScene); OrbitViewer applies it for you.
 export { SCENE_UP } from "../sceneFrame.js";
+// The forces AttitudeScene draws (AttitudeScene.forces, AttitudeBodyState.forces).
+export {
+  type ForceKind,
+  fullScaleForce,
+  type LargestForces,
+  type PanelForce,
+  type SurfaceForce,
+  type SurfaceForceOptions,
+  type SurfacePanel,
+} from "../surfaceForces.js";
 export { TrailBuffer, type TrailBufferLike } from "../utils/TrailBuffer.js";
 // arika WASM control (Sun direction / body rotation). OrbitViewer/OrbitScene
 // auto-init when given an epoch; these let an embedder pre-load or point at an

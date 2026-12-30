@@ -13,6 +13,7 @@ import {
 import { ModelCreditScope } from "../modelCredits.js";
 import { resolveModelChoice } from "../satelliteModels.js";
 import { computeLvlhAxes } from "../sceneFrame.js";
+import { type LargestForces, largestArrow } from "../surfaceForces.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { earth_rotation_angle } from "../wasm/arikaInit.js";
 import { useArikaReady } from "../wasm/useArikaReady.js";
@@ -65,6 +66,7 @@ export function AttitudeScene({
   time = 0,
   defaultMarkerShape,
   directionVectors,
+  forces,
   controls = true,
   axes = true,
   onModelCreditsChange,
@@ -182,6 +184,11 @@ export function AttitudeScene({
   // Every render, like the other fields of `body`: a caller may reuse the object.
   const modelConfig = model != null ? resolveModelChoice(model) : null;
 
+  const forceScale: LargestForces = {};
+  for (const force of body.forces ?? []) {
+    forceScale[force.kind] = body.forceScale?.[force.kind] ?? largestArrow(force);
+  }
+
   const displayQuat = useMemo(() => displayQuaternion(frame, attitude), [frame, attitude]);
 
   return (
@@ -197,6 +204,10 @@ export function AttitudeScene({
         defaultMarkerShape={defaultMarkerShape}
         vectors={vectors}
         sunDirection={sunSceneDirection}
+        surface={body.surface}
+        forces={body.forces}
+        forceScale={forceScale}
+        forceOptions={forces}
         controls={controls}
         axes={axes}
       />

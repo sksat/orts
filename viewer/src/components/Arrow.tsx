@@ -17,6 +17,8 @@ export interface ArrowProps extends ArrowGeometry {
   opacity?: number;
   /** Receives the head mesh, whose world position gives the drawn direction. */
   headRef?: (mesh: THREE.Object3D | null) => void;
+  /** Names the arrow's group `arrow:<name>`, for a debug hook to find it by. */
+  name?: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export function Arrow({
   startOffset,
   opacity = 1,
   headRef,
+  name,
 }: ArrowProps) {
   const quaternion = useMemo(
     () =>
@@ -47,21 +50,24 @@ export function Arrow({
   );
 
   // A head longer than the arrow would invert the shaft; clamp instead of
-  // drawing a mesh with negative height.
+  // drawing a mesh with negative height, and keep the head's shape.
   const head = Math.min(headLength, length);
+  const headScale = headLength > 0 ? head / headLength : 1;
   const shaftLength = length - head;
   const transparent = opacity < 1;
 
   return (
-    <group quaternion={quaternion}>
+    <group quaternion={quaternion} name={name == null ? "" : `arrow:${name}`}>
       {shaftLength > 0 && (
-        <mesh position={[0, startOffset + shaftLength / 2, 0]}>
-          <cylinderGeometry args={[shaftRadius, shaftRadius, shaftLength, SHAFT_SEGMENTS]} />
+        // The length is a scale rather than an argument of the geometry, which
+        // would build another one at every frame that an arrow's length changes.
+        <mesh position={[0, startOffset + shaftLength / 2, 0]} scale={[1, shaftLength, 1]}>
+          <cylinderGeometry args={[shaftRadius, shaftRadius, 1, SHAFT_SEGMENTS]} />
           <meshBasicMaterial color={color} transparent={transparent} opacity={opacity} />
         </mesh>
       )}
-      <mesh ref={headRef} position={[0, startOffset + shaftLength + head / 2, 0]}>
-        <coneGeometry args={[headRadius, head, HEAD_SEGMENTS]} />
+      <mesh ref={headRef} position={[0, startOffset + shaftLength + head / 2, 0]} scale={headScale}>
+        <coneGeometry args={[headRadius, headLength, HEAD_SEGMENTS]} />
         <meshBasicMaterial color={color} transparent={transparent} opacity={opacity} />
       </mesh>
     </group>
