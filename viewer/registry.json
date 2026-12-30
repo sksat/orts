@@ -108,6 +108,11 @@
           "target": "@components/orbit-viewer/components/InitialCameraFit.tsx"
         },
         {
+          "path": "src/components/ModelCredits.tsx",
+          "type": "registry:component",
+          "target": "@components/orbit-viewer/components/ModelCredits.tsx"
+        },
+        {
           "path": "src/components/OrbitSceneContents.tsx",
           "type": "registry:component",
           "target": "@components/orbit-viewer/components/OrbitSceneContents.tsx"
@@ -271,6 +276,11 @@
           "path": "src/modelClips.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/modelClips.ts"
+        },
+        {
+          "path": "src/modelCredits.tsx",
+          "type": "registry:component",
+          "target": "@components/orbit-viewer/modelCredits.tsx"
         },
         {
           "path": "src/orbit.ts",

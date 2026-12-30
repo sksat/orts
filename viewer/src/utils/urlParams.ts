@@ -3,7 +3,12 @@ import { type CentralBodyChoice, DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "..
 import type { CameraFrom } from "../cameraFrom.js";
 import type { ModelClipSchedule } from "../modelClips.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
-import { resolveModelSpec, type SatelliteModelSpec } from "../satelliteModels.js";
+import {
+  type BuiltInModelSpec,
+  isBuiltInModelName,
+  resolveModelChoice,
+  type SatelliteModelSpec,
+} from "../satelliteModels.js";
 
 /**
  * Read the `timeRange` query parameter from the current URL.
@@ -226,7 +231,7 @@ function positiveNumber(raw: string): number | null {
 export interface SatModelParam {
   /** The satellite it draws; null draws it for every satellite. */
   satId: string | null;
-  model: SatelliteModelSpec;
+  model: SatelliteModelSpec | BuiltInModelSpec;
   /** When the model's animation clips play. */
   clips: ModelClipSchedule[];
 }
@@ -237,16 +242,17 @@ export function satModelFor(param: SatModelParam | null, satId: string): SatMode
 }
 
 /**
- * Read the satellite model given in the URL, which draws a model that is not
- * built in (an asset kept outside this repository) for one satellite or all:
+ * Read the satellite model given in the URL, for one satellite or all:
  *
+ * - `satModel=<name>` — a built-in model, e.g. `iss`
  * - `satModel=<url>` — glTF / GLB to load; another origin works if it sends CORS
- *   headers
+ *   headers. A file with a built-in model's name is `./<name>`
  * - `satModelFor=<satId>` — the satellite it draws (default: every satellite)
- * - `satModelNativeSpan=<n>` — required: the model's largest extent in its own
+ * - `satModelNativeSpan=<n>` — required with a URL: the model's largest extent in its own
  *   units (e.g. millimetres), which every view sizes the model from
  * - `satModelSpanKm=<km>` — the real spacecraft's largest extent, for the true
- *   proportions of a satellite-centred view (default 10 m)
+ *   proportions of a satellite-centred view (default 10 m, or the built-in
+ *   model's own)
  * - `satModelScale=<s>` — scene units (central-body radii) per model unit for
  *   the enlarged display (default: drawn about 0.034 radii across)
  * - `satModelRotation=rx,ry,rz` — degrees, XYZ Euler order, from the model's
@@ -281,9 +287,15 @@ export function readSatModelParam(): SatModelParam | null {
   if (spanKm === "invalid") return reject("satModelSpanKm must be a positive number");
   const scale = optional("satModelScale");
   if (scale === "invalid") return reject("satModelScale must be a positive number");
+  const builtIn = isBuiltInModelName(url) ? url : null;
+  if (builtIn != null && nativeSpan != null) {
+    return reject(`satModelNativeSpan goes with a model URL, and "${builtIn}" is built in`);
+  }
   // Required rather than measured from the loaded model: the scene's
   // amplification and the attitude view's scale are needed before it loads.
-  if (nativeSpan == null) return reject("satModelNativeSpan is required to size the model");
+  if (builtIn == null && nativeSpan == null) {
+    return reject("satModelNativeSpan is required to size the model");
+  }
 
   let rotation: [number, number, number] = [0, 0, 0];
   const rawRotation = params.get("satModelRotation");
@@ -313,15 +325,14 @@ export function readSatModelParam(): SatModelParam | null {
     clips.push({ clip, startSec, durationSec });
   }
 
-  const model: SatelliteModelSpec = {
-    url,
-    nativeSpan,
+  const model: SatelliteModelSpec | BuiltInModelSpec = {
+    ...(builtIn != null ? { builtIn } : { url, nativeSpan: nativeSpan as number }),
     rotation,
     ...(spanKm != null ? { spanKm } : {}),
     ...(scale != null ? { scale } : {}),
   };
   try {
-    resolveModelSpec(model);
+    resolveModelChoice(model);
   } catch (error) {
     return reject((error as Error).message);
   }

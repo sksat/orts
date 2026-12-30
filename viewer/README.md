@@ -147,8 +147,33 @@ the model's axes onto the spacecraft body axes, and `scale` sets the enlarged si
 the orbit view draws it at. A size or rotation that is not usable throws.
 
 A file on another origin needs CORS headers. A satellite whose model cannot be
-loaded is drawn with its marker. Without `model`, a satellite named like the ISS
-gets the built-in model. `AttitudeViewer`'s `body` takes the same `model`.
+loaded is drawn with its marker. `AttitudeViewer`'s `body` takes the same `model`.
+
+`model` also takes the name of a built-in model, or `"marker"`:
+
+| `model` | Drawn with |
+|---------|------------|
+| `"iss"` | The built-in ISS model |
+| `{ builtIn: "iss", rotation: [0, Math.PI / 2, 0] }` | The same, turned onto your body axes |
+| `"marker"` | The marker, even where a built-in model has the satellite's name |
+| omitted | The built-in model whose name is the satellite's `id` or `name` (`ISS (ZARYA)` counts as `ISS`), else the marker |
+
+Built-in models are drawn in the axes of their files, which have not been matched to
+the spacecraft's body axes. They are not part of the package: the browser loads one
+from NASA's server when it is drawn.
+
+`OrbitViewer` and `AttitudeViewer` name the built-in models they draw and who made
+them in the lower right corner. `modelCredits={false}` hides that. `OrbitScene` and
+`AttitudeScene` cannot draw outside your canvas, so they give the list to
+`onModelCreditsChange` for you to show:
+
+```tsx
+const [credits, setCredits] = useState<readonly ModelCredit[]>([]);
+// inside your <Canvas>
+<OrbitScene {...scene} onModelCreditsChange={setCredits} />
+// outside it
+{credits.map((c) => <a key={c.url} href={c.url}>{c.name} ({c.credit})</a>)}
+```
 
 `modelClipProgress` draws moving parts, such as a deploying solar array paddle,
 from the animation clips in the glTF. It says how far through each clip the model

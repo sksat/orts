@@ -8,7 +8,7 @@ import {
 import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
 import { isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
-import type { SatelliteModelConfig } from "../satelliteModels.js";
+import type { ResolvedModelChoice } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { LvlhAxes } from "../sceneFrame.js";
 import { finiteOrNull } from "../utils/finite.js";
@@ -40,8 +40,8 @@ interface SatelliteProps {
   satId?: string;
   /** Satellite display name for model lookup fallback. */
   satName?: string | null;
-  /** The model the caller supplied, if any, in place of a built-in one. */
-  model?: SatelliteModelConfig | null;
+  /** What the caller chose to draw it with; without it, a built-in model may match. */
+  model?: ResolvedModelChoice | null;
   /** Where the model's animation clips are. */
   modelClipProgress?: ModelClipProgress;
   /** Origin position in ECI [km] for the current frame center, or null for central body. */

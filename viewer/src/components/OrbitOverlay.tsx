@@ -6,6 +6,7 @@ import type { MarkerShape } from "../satelliteShapes.js";
 import { DirectionVectorControls, NADIR_NEEDS_LENGTH } from "./DirectionVectorControls.js";
 import { FrameSelector, orientationLabel } from "./FrameSelector.js";
 import { MarkerShapeSelector } from "./MarkerShapeSelector.js";
+import { type ModelOverride, ModelSelector, type ModelSubject } from "./ModelSelector.js";
 import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
 
 export interface OrbitOverlayProps {
@@ -32,6 +33,10 @@ export interface OrbitOverlayProps {
   /** Per-satellite marker shape overrides. */
   markerShapeOverrides: Map<string, MarkerShape>;
   onMarkerShapeOverride: (satId: string, shape: MarkerShape | null) => void;
+  /** The spacecraft drawn, with what each gets when no model is picked for it. */
+  modelSubjects: readonly ModelSubject[];
+  modelOverrides: ReadonlyMap<string, ModelOverride>;
+  onModelOverride: (satId: string, model: ModelOverride | null) => void;
   /**
    * Reference-direction arrows. The same setting the attitude view uses, offered
    * here too so a change made in one view is visible in the other rather than
@@ -97,6 +102,9 @@ export function OrbitOverlay({
   onDefaultMarkerShapeChange,
   markerShapeOverrides,
   onMarkerShapeOverride,
+  modelSubjects,
+  modelOverrides,
+  onModelOverride,
   directionVectors,
   onDirectionVectorsChange,
   centredSatelliteId,
@@ -195,6 +203,11 @@ export function OrbitOverlay({
                 satellites={satellites}
                 overrides={markerShapeOverrides}
                 onOverrideChange={onMarkerShapeOverride}
+              />
+              <ModelSelector
+                satellites={modelSubjects}
+                overrides={modelOverrides}
+                onOverrideChange={onModelOverride}
               />
             </>
           ),

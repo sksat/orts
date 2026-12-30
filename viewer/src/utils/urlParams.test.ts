@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "../bodies.js";
-import { DEFAULT_MODEL_DISPLAY_SPAN, resolveModelSpec } from "../satelliteModels.js";
+import {
+  DEFAULT_MODEL_DISPLAY_SPAN,
+  resolveModelChoice,
+  type SatelliteModelConfig,
+  type SatelliteModelSpec,
+} from "../satelliteModels.js";
 import {
   readBodyParam,
   readCameraFromParam,
@@ -389,19 +394,22 @@ describe("readSatModelParam", () => {
     const param = readSatModelParam();
     expect(param).not.toBeNull();
     expect(param?.satId).toBeNull();
-    expect(param?.model.url).toBe(url);
-    expect(param?.model.nativeSpan).toBe(1200);
+    expect((param!.model as SatelliteModelSpec).url).toBe(url);
+    expect((param!.model as SatelliteModelSpec).nativeSpan).toBe(1200);
     expect(param?.model.spanKm).toBe(0.0012);
     expect(param?.model.rotation).toEqual([0, 0, 0]);
     // Drawn span = scale × native span.
-    expect(resolveModelSpec(param!.model).scale * 1200).toBeCloseTo(DEFAULT_MODEL_DISPLAY_SPAN, 12);
+    expect((resolveModelChoice(param!.model) as SatelliteModelConfig).scale * 1200).toBeCloseTo(
+      DEFAULT_MODEL_DISPLAY_SPAN,
+      12,
+    );
   });
 
   it("takes an explicit scale", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=500&satModelScale=0.00002"));
     const param = readSatModelParam();
     expect(param?.model.scale).toBe(0.00002);
-    expect(param?.model.nativeSpan).toBe(500);
+    expect((param!.model as SatelliteModelSpec).nativeSpan).toBe(500);
     expect(param?.model).not.toHaveProperty("spanKm");
   });
 
@@ -423,6 +431,27 @@ describe("readSatModelParam", () => {
     expect(satModelFor(null, "leo")).toBeNull();
   });
 
+  it("takes a built-in model by name, sized by the viewer", () => {
+    history.replaceState(null, "", "/?satModel=iss&satModelFor=leo&satModelRotation=0,90,0");
+    expect(readSatModelParam()).toEqual({
+      satId: "leo",
+      model: { builtIn: "iss", rotation: [0, Math.PI / 2, 0] },
+      clips: [],
+    });
+  });
+
+  it("reads anything but a built-in name as a URL", () => {
+    history.replaceState(null, "", "/?satModel=./iss&satModelNativeSpan=2");
+    expect(readSatModelParam()?.model).toMatchObject({ url: "./iss", nativeSpan: 2 });
+  });
+
+  it("refuses a native span for a built-in model, which has its own", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    history.replaceState(null, "", "/?satModel=iss&satModelNativeSpan=2");
+    expect(readSatModelParam()).toBeNull();
+    expect(warn).toHaveBeenCalled();
+  });
+
   it("reads the rotation in degrees", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=-90,0,180"));
     const rotation = readSatModelParam()?.model.rotation ?? [];
@@ -434,7 +463,7 @@ describe("readSatModelParam", () => {
 
   it("gives a model that can be drawn for every rotation it accepts", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=1e308,0,0"));
-    expect(() => resolveModelSpec(readSatModelParam()!.model)).not.toThrow();
+    expect(() => resolveModelChoice(readSatModelParam()!.model)).not.toThrow();
   });
 
   it("reads when the model's animation clips play", () => {

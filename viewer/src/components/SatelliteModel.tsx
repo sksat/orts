@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { IS_DEV } from "../env.js";
 import { createModelInstance, type ModelClipProgress } from "../modelClips.js";
+import { useDrawnModelCredit } from "../modelCredits.js";
 import type { SatelliteModelConfig } from "../satelliteModels.js";
 
 interface SatelliteModelProps {
@@ -45,6 +46,8 @@ export function SatelliteModel({
     [scene, animations],
   );
   useEffect(() => () => model.dispose(), [model]);
+  // Here rather than where the model is chosen: this mounts once the file is loaded.
+  useDrawnModelCredit(config.credit);
   const invalidate = useThree((state) => state.invalidate);
   // Before paint, so that a model never shows a frame of the pose in its file.
   useLayoutEffect(() => {

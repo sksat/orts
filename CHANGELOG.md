@@ -2295,6 +2295,13 @@ section is subdivided by package.
   about any of the four; the presets and TLEs stay Earth-only.
 - The orbit view offers its Body-Fixed frame for the Earth only, as the attitude
   view does. About another body it turned the scene at the Earth's rate.
+- What each satellite is drawn with can be chosen in the Display panel, under
+  3D models: the ISS model, its marker, or the automatic choice. `satModel=iss`
+  sets the ISS model from the URL. In the library, `model` takes `"iss"` or
+  `"marker"`.
+- The maker of a built-in 3D model is named on screen while the model is drawn.
+  `OrbitScene` and `AttitudeScene`, which draw only inside your canvas, report it
+  to `onModelCreditsChange`.
 - The URL can set how the orbit view starts, for a display nobody clicks:
   - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
     as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks
@@ -2380,6 +2387,9 @@ section is subdivided by package.
   satellite-centred view always collapsed to LVLH. ([#111](https://github.com/sksat/orts/pull/111), [#90](https://github.com/sksat/orts/issues/90))
 
 #### Changed
+- A satellite gets the ISS model on its own only when its whole name is `ISS`,
+  with or without something in parentheses as in `ISS (ZARYA)`. Before, every name
+  containing those letters did, `ISS DEB` and `MISSION` among them.
 - A file that has finished loading pauses at its end and is replayed: the
   playback bar shows Replay with no `Go to live`, playback that reaches the end
   pauses there, and the chart is drawn from DuckDB. ([#608](https://github.com/sksat/orts/pull/608))

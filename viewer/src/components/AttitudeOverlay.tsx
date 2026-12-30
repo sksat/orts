@@ -3,6 +3,7 @@ import type { AttitudeFrame } from "../lib/types.js";
 import type { OverlayPanelId } from "../panelState.js";
 import { DirectionVectorControls } from "./DirectionVectorControls.js";
 import selectorStyles from "./FrameSelector.module.css";
+import { type ModelOverride, ModelSelector, type ModelSubject } from "./ModelSelector.js";
 import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
 import styles from "./OverlayPanels.module.css";
 import { SceneLegend } from "./SceneLegend.js";
@@ -42,6 +43,10 @@ export interface AttitudeOverlayProps {
   runPanel: OverlayPanel | null;
   directionVectors: DirectionVectorOptions;
   onDirectionVectorsChange: (value: DirectionVectorOptions) => void;
+  /** The spacecraft drawn, with what each gets when no model is picked for it. */
+  modelSubjects: readonly ModelSubject[];
+  modelOverrides: ReadonlyMap<string, ModelOverride>;
+  onModelOverride: (satId: string, model: ModelOverride | null) => void;
   /**
    * Whether a spacecraft is being drawn at all. Without one the scene is empty,
    * so the legend would name lines that are not there.
@@ -80,6 +85,9 @@ export function AttitudeOverlay({
   runPanel,
   directionVectors,
   onDirectionVectorsChange,
+  modelSubjects,
+  modelOverrides,
+  onModelOverride,
   hasBody,
   bodyAxesDrawn = true,
 }: AttitudeOverlayProps) {
@@ -162,11 +170,18 @@ export function AttitudeOverlay({
           id: "display",
           name: "Display",
           content: (
-            <DirectionVectorControls
-              value={directionVectors}
-              onChange={onDirectionVectorsChange}
-              unavailable={{ sun: noBody ?? sunUnavailable, nadir: noBody ?? nadirUnavailable }}
-            />
+            <>
+              <DirectionVectorControls
+                value={directionVectors}
+                onChange={onDirectionVectorsChange}
+                unavailable={{ sun: noBody ?? sunUnavailable, nadir: noBody ?? nadirUnavailable }}
+              />
+              <ModelSelector
+                satellites={modelSubjects}
+                overrides={modelOverrides}
+                onOverrideChange={onModelOverride}
+              />
+            </>
           ),
         },
         ...(runPanel ? [runPanel] : []),

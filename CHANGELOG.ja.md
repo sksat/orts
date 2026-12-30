@@ -1750,6 +1750,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   高度と傾斜角で軌道を指定できる。preset と TLE は地球専用のまま
 - 軌道ビューの Body-Fixed は、姿勢ビューと同じく地球のときだけ選べるようにした。これまでは、
   ほかの天体でも地球の自転の速さで回していた
+- 衛星を何で描くかを、Display パネルの「3D models」で機体ごとに選べるようにした。ISS のモデル、
+  マーカー、自動のどれかを選ぶ。URL では `satModel=iss` で ISS のモデルを指定できる。
+  ライブラリでは、`model` に `"iss"` か `"marker"` を渡す
+- 組み込みの 3D モデルを描いている間、その作者を画面に表示するようにした。自分の Canvas の中だけに
+  描く `OrbitScene` と `AttitudeScene` は、作者の一覧を `onModelCreditsChange` に渡す
 - 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
   - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
     記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は
@@ -1823,6 +1828,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   収束していた。([#111](https://github.com/sksat/orts/pull/111), [#90](https://github.com/sksat/orts/issues/90))
 
 #### Changed
+- 衛星が自動で ISS のモデルになるのを、名前全体が `ISS` の場合に限った。`ISS (ZARYA)` のように
+  末尾に括弧が付いていてもよい。以前は、`ISS DEB` や `MISSION` のように、この 3 文字を含む名前が
+  すべて ISS のモデルになっていた
 - 読み込みを終えたファイルは、末尾で一時停止して replay する。再生バーは Replay の
   表示で `Go to live` は出ず、再生が末尾に届くとそこで一時停止し、チャートは DuckDB
   から描く。([#608](https://github.com/sksat/orts/pull/608))
