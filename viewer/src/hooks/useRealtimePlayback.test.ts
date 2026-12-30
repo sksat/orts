@@ -7,8 +7,11 @@ import {
   computePlaybackTimeline,
   computeTrailDrawStarts,
   newestTime,
+  oldestTime,
+  playStartTime,
   shouldSyncFrame,
   stepPlayback,
+  timeAtFraction,
 } from "./useRealtimePlayback.js";
 
 function makePoint(t: number, entityPath?: string): OrbitPoint {
@@ -319,6 +322,53 @@ describe("stepPlayback", () => {
     const live = { mode: "live", currentTime: 100, frozenEnd: null } as const;
     expect(stepPlayback(paused, 1, 10, 1000, false)).toEqual(paused);
     expect(stepPlayback(live, 1, 10, 1000, true)).toEqual(live);
+  });
+});
+
+describe("timeAtFraction", () => {
+  it("is the time that far along the span", () => {
+    expect(timeAtFraction(100, 300, 0)).toBe(100);
+    expect(timeAtFraction(100, 300, 0.25)).toBe(150);
+  });
+
+  // -20 + (0.2 - -20) rounds to 0.1999…, from where Play would not start over.
+  it("is the end itself at the slider's right end", () => {
+    const end = timeAtFraction(-20, 0.2, 1);
+    expect(end).toBe(0.2);
+    expect(playStartTime(end, -20, 0.2, false)).toBe(-20);
+  });
+});
+
+describe("playStartTime", () => {
+  // A loaded file rests at its end, so this is what Play meets right after a
+  // load: from the end, the next frame would pause it again.
+  it("starts a recording over from its end", () => {
+    expect(playStartTime(500, -20, 500, false)).toBe(-20);
+  });
+
+  it("plays on from where a recording is paused", () => {
+    expect(playStartTime(499, -20, 500, false)).toBe(499);
+  });
+
+  it("plays a stream on from its newest point", () => {
+    expect(playStartTime(500, -20, 500, true)).toBe(500);
+  });
+});
+
+describe("oldestTime", () => {
+  it("is the earliest first point across the buffers that hold any", () => {
+    const early = new TrailBuffer(10);
+    early.push(makePoint(-20));
+    early.push(makePoint(30));
+    const late = new TrailBuffer(10);
+    late.push(makePoint(10));
+    const buffers = new Map([
+      ["late", late],
+      ["early", early],
+      ["empty", new TrailBuffer(10)],
+    ]);
+    expect(oldestTime(buffers)).toBe(-20);
+    expect(oldestTime(new Map())).toBe(0);
   });
 });
 

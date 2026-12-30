@@ -1865,6 +1865,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- ファイルを開いた直後に Play を押すと、先頭から再生するようにした。読み込んだファイルは末尾で
+  一時停止しており、これまでは Play を押しても、すぐに末尾に達したと判定されて止まり、
+  何も起きなかった。([#686](https://github.com/sksat/orts/pull/686))
 - live のチャートを拡大したまま一時停止しても、拡大した範囲が保たれるようにした。これまでは、
   単一衛星のチャートが、一時停止すると選択中の時間範囲に戻っていた。拡大をやめるには、チャートを
   ダブルクリックするか、時間範囲のボタン (選択中のものでもよい) を押すか、一時停止から live に戻る。

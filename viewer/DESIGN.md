@@ -32,7 +32,7 @@ zoom 中は、範囲の全体が ChartBuffer にあれば ChartBuffer から、�
 
 zoom していないとき、live 中は ChartBuffer を読み、live でなければ DuckDB を読む。ただし、表示範囲で切った点の期間が DuckDB の結果より ChartBuffer の方が長いあいだは、ChartBuffer から描く。seek の前の範囲の結果が残っているときや、DuckDB への取り込みが途中のときがこれに当たる。間引いた結果の最後の点が現在時刻より大きく手前になるとき (長いファイルの全体を表示して先頭近くへ seek したとき) も、間引いていない点を持つ ChartBuffer から描く。点は手元にあるので、一時停止や読み込みの直後にチャートを空にしないためである。ChartBuffer は古い点を捨てるので、この間に描けるのは範囲の一部だけのことがある (`viewer/src/hooks/useSimulationData.ts`)。
 
-ファイルは、読み込みを終えると末尾で一時停止し、そこから live-follow には戻らない。変わらない記録を live と表示しないためで、再生が末尾に届いたときも一時停止する。このため読み込みを終えたファイルのチャートは、DuckDB から描く。読み込みの途中は live-follow で、届いた chunk を ChartBuffer と TrailBuffer で描く。
+ファイルは、読み込みを終えると末尾で一時停止し、そこから live-follow には戻らない。変わらない記録を live と表示しないためで、再生が末尾に届いたときも一時停止する。末尾で Play を押すと、先頭から再生する。このため読み込みを終えたファイルのチャートは、DuckDB から描く。読み込みの途中は live-follow で、届いた chunk を ChartBuffer と TrailBuffer で描く。
 
 ### ファイル source のメモリ
 

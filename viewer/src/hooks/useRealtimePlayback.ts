@@ -96,6 +96,15 @@ export function newestTime(trailBuffers: Map<string, TrailBuffer>): number {
   return tMax === Number.NEGATIVE_INFINITY ? 0 : tMax;
 }
 
+/** The oldest time any buffer holds, or 0 when none holds a point. */
+export function oldestTime(trailBuffers: Map<string, TrailBuffer>): number {
+  let tMin = Number.POSITIVE_INFINITY;
+  for (const buf of trailBuffers.values()) {
+    if (buf.length > 0) tMin = Math.min(tMin, buf.getAll()[0].t);
+  }
+  return tMin === Number.POSITIVE_INFINITY ? 0 : tMin;
+}
+
 /** The part of the playback state one animation frame can change. */
 export interface PlaybackStep {
   mode: RealtimeMode;
@@ -130,6 +139,29 @@ export function stepPlayback(
   const frozenEnd =
     state.frozenEnd !== null && currentTime > state.frozenEnd ? currentTime : state.frozenEnd;
   return { mode: "playing", currentTime, frozenEnd };
+}
+
+/**
+ * The time `fraction` of the way from `start` to `end`. At 1 it is `end` itself:
+ * the sum can round to just short of it, which would not count as the end.
+ */
+export function timeAtFraction(start: number, end: number, fraction: number): number {
+  return fraction >= 1 ? end : start + fraction * (end - start);
+}
+
+/**
+ * Where Play starts from: the time the view is paused at, or the oldest point
+ * when that is the end of a recording with nothing after it (a loaded file).
+ * Playing on from there would pause again on the next frame. A stream plays on
+ * from its newest point, which makes it live.
+ */
+export function playStartTime(
+  currentTime: number,
+  tMin: number,
+  tMax: number,
+  canFollowLive: boolean,
+): number {
+  return !canFollowLive && currentTime >= tMax ? tMin : currentTime;
 }
 
 /** What the buffers hold, as far as a frame's sync is concerned. */
@@ -396,12 +428,18 @@ export function useRealtimePlayback(
     if (mode === "live") {
       holdAtEnd();
     } else if (mode === "paused") {
+      currentTimeRef.current = playStartTime(
+        currentTimeRef.current,
+        oldestTime(trailBuffers),
+        newestTime(trailBuffers),
+        canFollowLiveRef.current,
+      );
       modeRef.current = "playing";
     } else {
       modeRef.current = "paused";
     }
     syncState();
-  }, [holdAtEnd, syncState]);
+  }, [trailBuffers, holdAtEnd, syncState]);
 
   const goLive = useCallback(() => {
     modeRef.current = "live";
@@ -430,7 +468,7 @@ export function useRealtimePlayback(
         currentTimeRef.current,
         frozenEndRef.current,
       );
-      currentTimeRef.current = start + fraction * (end - start);
+      currentTimeRef.current = timeAtFraction(start, end, fraction);
       // Freeze the span the seek was made on, which replaces a frozen end the
       // buffers have dropped since.
       frozenEndRef.current = end;
