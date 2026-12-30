@@ -151,8 +151,9 @@ impl OneShotRamp {
     fn is_at_rest(&self, t: f64) -> bool {
         self.time_since_trigger(t).is_some_and(|elapsed| {
             let travel = self.travel_s();
-            // A few roundings of the times that `elapsed` is the difference of.
-            let slack = 8.0 * f64::EPSILON * t.abs().max(travel);
+            // A few roundings of the times that `elapsed` is the difference of, but never
+            // a good part of the motion: at t = 1e9 s they come to more than a microsecond.
+            let slack = (8.0 * f64::EPSILON * t.abs().max(travel)).min(1e-3 * travel);
             elapsed + slack >= travel
         })
     }
@@ -317,6 +318,20 @@ mod tests {
             stuck.trigger(start);
             assert!(stuck.is_faulted_at(start + duration_s / 2.0));
         }
+    }
+
+    /// 1e-6 s is a few steps of the times that can be told apart at 1e9 s.
+    #[test]
+    fn a_motion_as_short_as_the_rounding_still_takes_its_time() {
+        let mut wing = OneShotRamp::new(OneShotRampSpec {
+            duration_s: 1e-6,
+            ..wing_spec()
+        })
+        .unwrap();
+        wing.trigger(1e9);
+        assert_deg(wing.position_at(1e9), 0.0);
+        assert!(!end_switch().is_closed(wing.position_at(1e9 + 5e-7)));
+        assert!(end_switch().is_closed(wing.position_at(1e9 + 1.1e-6)));
     }
 
     /// The rate alone would have it at 0.19999999999999996 rad just before 8 s.
