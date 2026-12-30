@@ -66,7 +66,8 @@ async function cameraView(page: Page): Promise<CameraView> {
 }
 
 /**
- * What the scene actually contains, counted from the live graph.
+ * What the scene actually draws, counted from the live graph. An object hidden for
+ * now, such as the line to an arrow's name that was moved, is left out.
  *
  * The quaternion registry hands back the spacecraft's `Object3D`, and walking
  * `.parent` from it reaches the scene root — `canvas.__r3f` is null, so this is
@@ -92,6 +93,7 @@ async function sceneInventory(page: Page) {
       type: string;
       parent: Node | null;
       children: Node[];
+      visible: boolean;
       material?: { depthTest?: boolean };
       renderOrder?: number;
     };
@@ -101,6 +103,7 @@ async function sceneInventory(page: Page) {
     const sprites: { depthTest: boolean; renderOrder: number }[] = [];
     const meshGeometries: string[] = [];
     const walk = (node: Node) => {
+      if (!node.visible) return;
       counts[node.type] = (counts[node.type] ?? 0) + 1;
       if (node.type === "Mesh") {
         const geo = (node as unknown as { geometry?: { type?: string } }).geometry;

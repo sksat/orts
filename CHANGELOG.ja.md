@@ -1877,6 +1877,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- 太陽や天底の矢印が衛星の向こう側か手前を向くと、矢印の名前が衛星の上に重なって描かれていたのを
+  直した。名前を衛星の横にずらし、矢印の先と細い線で結ぶ
 - simulation を止めた後に次の simulation を開始すると、前の軌跡とチャートに新しい点が
   混ざっていたのを直した。次の simulation の時刻は 0 から始まるので、同じ id の衛星では、軌跡が
   開始位置に飛んで戻り、チャートに 2 回分のデータが重なっていた。前の結果は次の simulation を

@@ -18,6 +18,8 @@ export interface DebugDirectionVector {
    * rather than the number that was passed in.
    */
   distance: number;
+  /** World position of the arrow's name [scene units]. */
+  label: [number, number, number] | null;
 }
 
 /** The scene objects an arrow's drawn direction is measured between. */
@@ -25,6 +27,7 @@ export interface DrawnArrow {
   kind: string;
   origin: THREE.Object3D | null;
   head: THREE.Object3D | null;
+  label: THREE.Object3D | null;
 }
 
 type ArrowsGetter = () => DrawnArrow[];
@@ -46,7 +49,12 @@ function measure(arrows: DrawnArrow[]): DebugDirectionVector[] {
     const len = d.length();
     if (!(len > 0)) continue;
     d.divideScalar(len);
-    out.push({ kind: arrow.kind, direction: [d.x, d.y, d.z], distance: len });
+    out.push({
+      kind: arrow.kind,
+      direction: [d.x, d.y, d.z],
+      distance: len,
+      label: arrow.label?.getWorldPosition(new Vector3()).toArray() ?? null,
+    });
   }
   return out;
 }

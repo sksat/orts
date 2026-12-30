@@ -39,6 +39,8 @@ interface DrawnVector {
   direction: [number, number, number];
   /** Distance from the arrow's origin to its head's centre, in scene units. */
   distance: number;
+  /** World position of the arrow's name. */
+  label: [number, number, number] | null;
 }
 
 let ortsProcess: ChildProcess | undefined;
@@ -140,8 +142,8 @@ test.afterAll(async () => {
 });
 
 /** Connect the viewer to the test server through the normal UI path. */
-async function connect(page: import("@playwright/test").Page) {
-  await page.goto("/?noAutoConnect=1");
+async function connect(page: import("@playwright/test").Page, query = "") {
+  await page.goto(`/?noAutoConnect=1${query}`);
   await page.locator('[data-testid="ws-url-input"]').fill(wsUrl);
   await page.locator('[data-testid="ws-connect-btn"]').click();
   await expect(page.locator('[data-testid="ws-status-text"]')).toContainText("Connected", {
@@ -169,13 +171,9 @@ async function drawnVectors(
       // which can be after the connection is up. Reading it once and giving up
       // would make this pass or fail on scene-mount timing.
       const read = () =>
-        (
-          w.__debug_get_direction_vectors as
-            | ((
-                id: string,
-              ) => { kind: string; direction: [number, number, number]; distance: number }[] | null)
-            | undefined
-        )?.(entityId as string) ?? null;
+        (w.__debug_get_direction_vectors as ((id: string) => DrawnVector[] | null) | undefined)?.(
+          entityId as string,
+        ) ?? null;
       const wantedKinds = wanted as readonly string[];
       // Waiting for an arrow to appear needs a window as long as the slowest
       // thing it waits on: the Sun's direction comes from the arika WASM, and
@@ -258,6 +256,40 @@ test("centred satellite gets Sun and nadir arrows, in the local-orbital basis", 
         `offset or the arrow proportions changed`,
     ).toBeCloseTo(EXPECTED_HEAD_DISTANCE, 6);
   }
+});
+
+test("the name of an arrow behind the satellite is drawn beside the satellite", async ({
+  page,
+}) => {
+  // Looking down at the Earth: the nadir arrow points away, behind the satellite.
+  await connect(page, `&center=satellite:${SAT_ENTITY_PATH}&frame=lvlh&cameraFrom=dir:0,0,1`);
+  await drawnVectors(page, SAT_ENTITY_PATH, { expectKinds: ["nadir"] });
+
+  // How far the line of sight to a point passes from the satellite, at the origin.
+  const measured = () =>
+    page.evaluate((id) => {
+      const w = window as unknown as {
+        __debug_get_camera_view?: () => { position: number[]; forward: number[] } | null;
+        __debug_get_direction_vectors?: (id: string) => DrawnVector[] | null;
+      };
+      const camera = w.__debug_get_camera_view?.();
+      const nadir = w.__debug_get_direction_vectors?.(id)?.find((v) => v.kind === "nadir");
+      if (camera == null || nadir?.label == null) return null;
+      const from = camera.position;
+      const sight = nadir.label.map((c, i) => c - from[i]);
+      const n = Math.hypot(...sight);
+      const along = sight.reduce((sum, c, i) => sum - (c / n) * from[i], 0);
+      return {
+        lookingAlongNadir: nadir.direction.reduce((sum, c, i) => sum + c * camera.forward[i], 0),
+        miss: Math.sqrt(Math.max(0, Math.hypot(...from) ** 2 - along ** 2)),
+      };
+    }, SAT_ENTITY_PATH);
+
+  await expect.poll(async () => (await measured())?.lookingAlongNadir).toBeGreaterThan(0.99);
+  // The cube marker's corners, sqrt(3)/2 of its span of 0.016 from its centre.
+  await expect
+    .poll(async () => (await measured())?.miss)
+    .toBeGreaterThan((Math.sqrt(3) / 2) * 0.016);
 });
 
 test("a central-body view draws no arrows", async ({ page }) => {
