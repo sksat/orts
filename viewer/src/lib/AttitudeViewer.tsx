@@ -96,28 +96,29 @@ export function AttitudeViewer({
   // helper always mounts.
   const framingIsOurs = position === DEFAULT_CAMERA_POSITION;
   return (
-    <div
-      className={className}
-      style={{ position: "relative", width: "100%", height: "100%", ...style }}
-    >
-      <Canvas
-        camera={{
-          ...canvas?.camera,
-          position,
-          up: usableDirection(canvas?.camera?.up as readonly number[] | undefined, SCENE_UP),
-          ...projection,
-        }}
-        gl={{ ...canvas?.gl }}
-      >
-        <CameraViewProbe />
-        <InitialCameraFit fov={projection.fov} reframe={framingIsOurs} />
-        {/* Only for a plane this component chose. A caller's `far` is theirs. */}
-        {projection.farIsDefault && <FarPlaneBeyondScene span={NOMINAL_SPACECRAFT_SPAN} />}
-        <AttitudeScene {...sceneProps} onModelCreditsChange={handleCredits} />
-      </Canvas>
-      {modelCredits && (
-        <ModelCredits credits={credits} style={{ position: "absolute", right: 8, bottom: 8 }} />
-      )}
+    <div className={className} style={{ width: "100%", height: "100%", ...style }}>
+      {/* What the credit is placed against. Not the element above, whose
+          positioning is the embedder's to set, through a class as well. */}
+      <div style={{ position: "relative", width: "100%", height: "100%" }}>
+        <Canvas
+          camera={{
+            ...canvas?.camera,
+            position,
+            up: usableDirection(canvas?.camera?.up as readonly number[] | undefined, SCENE_UP),
+            ...projection,
+          }}
+          gl={{ ...canvas?.gl }}
+        >
+          <CameraViewProbe />
+          <InitialCameraFit fov={projection.fov} reframe={framingIsOurs} />
+          {/* Only for a plane this component chose. A caller's `far` is theirs. */}
+          {projection.farIsDefault && <FarPlaneBeyondScene span={NOMINAL_SPACECRAFT_SPAN} />}
+          <AttitudeScene {...sceneProps} onModelCreditsChange={handleCredits} />
+        </Canvas>
+        {modelCredits && (
+          <ModelCredits credits={credits} style={{ position: "absolute", right: 8, bottom: 8 }} />
+        )}
+      </div>
     </div>
   );
 }

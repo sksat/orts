@@ -181,11 +181,18 @@ test("satModel takes a built-in model by name", async ({ page }) => {
   );
 });
 
-test("a built-in model that cannot be loaded is not credited", async ({ page }) => {
+test("a built-in model that cannot be loaded is not credited, and the panel says so", async ({
+  page,
+}) => {
   await page.route(ISS_MODEL, (route) => route.fulfill({ status: 404, body: "" }));
   await open(page);
   await expect.poll(() => visualOf(page, "sat"), { timeout: 20000 }).toBe("marker");
   await expect(page.getByTestId("model-credits")).toHaveCount(0);
+  await openModels(page);
+  await expect(page.getByTestId("model-failed-sat")).toBeVisible();
+  await expect(page.getByTestId("model-failed-other")).toHaveCount(0);
+  await page.getByTestId("model-select-sat").selectOption("marker");
+  await expect(page.getByTestId("model-failed-sat")).toHaveCount(0);
 });
 
 test("the embeddable viewers credit the model they draw", async ({ page }) => {

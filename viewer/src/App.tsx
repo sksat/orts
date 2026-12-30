@@ -58,7 +58,14 @@ import {
 } from "./panelState.js";
 import type { ClientMessage } from "./protocol/generated/ClientMessage.js";
 import { DEFAULT_FRAME, type FrameOrientation, type ReferenceFrame } from "./referenceFrame.js";
-import { automaticModelName, BUILT_IN_MODEL_LABELS, type ModelCredit } from "./satelliteModels.js";
+import {
+  automaticModelName,
+  BUILT_IN_MODEL_LABELS,
+  getSatelliteModelConfig,
+  type ModelCredit,
+  resolveModelChoice,
+  useSatelliteModelFailures,
+} from "./satelliteModels.js";
 import { type MarkerShape, readSatShapeParam, writeSatShapeParam } from "./satelliteShapes.js";
 import { computeLvlhAxes, DEFAULT_CAMERA_POSITION, SCENE_UP } from "./sceneFrame.js";
 import { useSourceRuntime } from "./sources/useSourceRuntime.js";
@@ -782,16 +789,22 @@ export function App() {
     [spacecraft],
   );
 
+  const modelFailures = useSatelliteModelFailures();
   /** The spacecraft drawn, and what each is drawn with when nothing is picked. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `modelFailures` is not read, but a failure changes what `getSatelliteModelConfig` answers.
   const modelSubjects = useMemo<ModelSubject[]>(
     () =>
-      spacecraft.map(({ id, name }) => {
+      spacecraft.map(({ id, name, model: chosen }) => {
         const model = satModelFor(satModel, id)?.model;
         const builtIn =
           model == null ? automaticModelName(id, name) : "builtIn" in model ? model.builtIn : null;
+        const wanted = chosen ?? automaticModelName(id, name) ?? "marker";
         return {
           id,
           name,
+          failed:
+            wanted !== "marker" &&
+            getSatelliteModelConfig(id, name, resolveModelChoice(wanted)) == null,
           automatic:
             builtIn != null
               ? BUILT_IN_MODEL_LABELS[builtIn]
@@ -800,7 +813,7 @@ export function App() {
                 : "marker",
         };
       }),
-    [spacecraft, satModel],
+    [spacecraft, satModel, modelFailures],
   );
 
   /**
