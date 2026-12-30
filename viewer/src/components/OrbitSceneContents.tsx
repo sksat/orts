@@ -257,7 +257,7 @@ function CameraDistanceTransition({
   profile: DisplayScaleProfile;
   overrideDistance?: number;
   aim?: CameraAim | null;
-  /** The controls to still, and point back at the scene centre, when an aim is applied. */
+  /** The controls to still, and point back at the scene centre. */
   controlsRef: React.RefObject<OrbitControlsHandle | null>;
   /** Leave the point the controls look at alone: the caller chose it. */
   keepTarget: boolean;
@@ -284,21 +284,16 @@ function CameraDistanceTransition({
       prevKeyRef.current = key;
       prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
-      if (aim) {
-        const controls = controlsRef.current;
-        if (controls) {
-          stopDamping(controls);
-          // A pan moved the point the controls look at, and the aim is measured
-          // from the centre.
-          if (!keepTarget) controls.target.set(0, 0, 0);
-        }
-        const [dx, dy, dz] = aim.direction;
-        camera.position.set(dx * d, dy * d, dz * d);
-        // Turn the camera to what the controls look at. They do it themselves every
-        // frame only while enabled.
-        controls?.update();
-      } else if (profile.defaultCameraDirection) {
-        const [dx, dy, dz] = profile.defaultCameraDirection;
+      const controls = controlsRef.current;
+      if (controls) {
+        stopDamping(controls);
+        // A pan moved the point the controls look at, by an offset in the frame
+        // that is being left; the camera is placed around the centre of this one.
+        if (!keepTarget) controls.target.set(0, 0, 0);
+      }
+      const direction = aim?.direction ?? profile.defaultCameraDirection;
+      if (direction) {
+        const [dx, dy, dz] = direction;
         camera.position.set(dx * d, dy * d, dz * d);
       } else {
         const dir = camera.position.clone().normalize();
@@ -306,6 +301,9 @@ function CameraDistanceTransition({
           camera.position.copy(dir.multiplyScalar(d));
         }
       }
+      // Turn the camera to what the controls look at. They do it themselves every
+      // frame only while enabled.
+      controls?.update();
     }
   }, -2);
 

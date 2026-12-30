@@ -137,20 +137,37 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
   await page.locator('input[type="file"]').setInputFiles(csv);
   await openPanel(page, "frame");
   await page.getByTestId("frame-selector-select").selectOption("satellite:default");
-  /** Distance of the camera from the scene's centre, in radii of the central body. */
-  const distance = () =>
+  /** Distance of the camera from the scene's centre in radii of the central body, and the
+   * angle between that centre and where the camera looks [deg]. */
+  const view = () =>
     page.evaluate(() => {
       const w = window as unknown as {
-        __debug_get_camera_view?: () => { position: number[] } | null;
+        __debug_get_camera_view?: () => { position: number[]; forward: number[] } | null;
       };
-      return Math.hypot(...(w.__debug_get_camera_view?.()?.position ?? [Number.NaN]));
+      const { position, forward } = w.__debug_get_camera_view?.() ?? {
+        position: [Number.NaN],
+        forward: [Number.NaN],
+      };
+      const distance = Math.hypot(...position);
+      const along = position.reduce((sum, x, i) => sum - x * forward[i], 0) / distance;
+      return { distance, off: (Math.acos(Math.min(along, 1)) * 180) / Math.PI };
     });
+  const distance = async () => (await view()).distance;
+  const off = async () => (await view()).off;
   await expect.poll(distance).toBeLessThan(1);
+  // Panned aside, so the camera does not look at the satellite any more.
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(width / 2 - 200, height / 2 + 100, { steps: 5 });
+  await page.mouse.up({ button: "right" });
+  await expect.poll(off).toBeGreaterThan(5);
 
   await page.locator('[data-testid="ws-connect-btn"]').click();
   await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
   await expect(page.locator(bodySelect)).toHaveValue("moon");
   await expect.poll(distance).toBeGreaterThan(1.5);
+  await expect.poll(off).toBeLessThan(0.1);
   await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
 
   // The next run has another satellite, so there is still nothing to close up on.
