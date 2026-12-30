@@ -114,7 +114,8 @@ export interface SatelliteBaseState {
    * deploying solar array paddle are drawn from this. The scene plays nothing on
    * its own clock, so give the value for the time shown, in a new object when it
    * changes. A clip left out leaves its parts where the glTF puts them, and one
-   * that moves what an earlier one here already moves is not shown.
+   * that moves what another given here moves is not shown if the glTF lists it
+   * later.
    */
   modelClipProgress?: ModelClipProgress | undefined;
   /**
