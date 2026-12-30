@@ -12,9 +12,9 @@ export const DEPLOYABLE_MODEL = path.join(
 );
 
 /**
- * The angle of every drawn paddle on its hinge, in degrees and ascending, read off
+ * The angle of every drawn paddle on its hinge, in degrees, read off
  * the world matrices the last frame was drawn with. The scene is found from the
- * arrows at `satId`.
+ * arrows at `satId`, and the paddles are listed from the nearest to it outwards.
  */
 export async function paddleAngles(page: Page, satId: string): Promise<number[]> {
   return await page.evaluate((id) => {
@@ -27,10 +27,12 @@ export async function paddleAngles(page: Page, satId: string): Promise<number[]>
     const w = window as unknown as {
       __debug_direction_vector_registry?: Map<string, () => { origin: Node | null }[]>;
     };
-    let root = w.__debug_direction_vector_registry?.get(id)?.()?.[0]?.origin;
-    if (root == null) return [];
+    const origin = w.__debug_direction_vector_registry?.get(id)?.()?.[0]?.origin;
+    if (origin == null) return [];
+    const at = (n: Node) => n.matrixWorld.elements.slice(12, 15);
+    let root = origin;
     while (root.parent != null) root = root.parent;
-    const angles: number[] = [];
+    const paddles: { angle: number; distance: number }[] = [];
     const walk = (node: Node) => {
       if (node.name === "paddle") {
         const column = (n: Node, i: number) => n.matrixWorld.elements.slice(4 * i, 4 * i + 3);
@@ -38,11 +40,14 @@ export async function paddleAngles(page: Page, satId: string): Promise<number[]>
         const x = column(node, 0);
         const body = node.parent as Node;
         const angle = Math.atan2(dot(x, column(body, 1)), dot(x, column(body, 0)));
-        angles.push((angle * 180) / Math.PI);
+        paddles.push({
+          angle: (angle * 180) / Math.PI,
+          distance: Math.hypot(...at(node).map((c, i) => c - at(origin)[i])),
+        });
       }
       node.children.forEach(walk);
     };
     walk(root);
-    return angles.sort((a, b) => a - b);
+    return paddles.sort((a, b) => a.distance - b.distance).map(({ angle }) => angle);
   }, satId);
 }

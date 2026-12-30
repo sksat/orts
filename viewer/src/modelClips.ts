@@ -24,17 +24,23 @@ export type ModelClipProgress = Readonly<Record<string, number>>;
 /**
  * How far through its scheduled clips a model is at `timeSec`. A function of the
  * time alone, so that seeking, pausing and replaying show the same model at the
- * same time.
+ * same time. Throws on a start that is not finite or a duration that is not
+ * positive, which say nothing about where the clip is.
  */
 export function clipProgressAt(
   schedule: readonly ModelClipSchedule[],
   timeSec: number,
 ): ModelClipProgress {
   return Object.fromEntries(
-    schedule.map(({ clip, startSec, durationSec }) => [
-      clip,
-      THREE.MathUtils.clamp((timeSec - startSec) / durationSec, 0, 1),
-    ]),
+    schedule.map(({ clip, startSec, durationSec }) => {
+      if (!Number.isFinite(startSec)) {
+        throw new Error(`clip "${clip}": startSec must be finite (got ${startSec})`);
+      }
+      if (!(Number.isFinite(durationSec) && durationSec > 0)) {
+        throw new Error(`clip "${clip}": durationSec must be positive (got ${durationSec})`);
+      }
+      return [clip, THREE.MathUtils.clamp((timeSec - startSec) / durationSec, 0, 1)];
+    }),
   );
 }
 

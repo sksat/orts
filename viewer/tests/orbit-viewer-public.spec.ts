@@ -995,7 +995,8 @@ test("satellites sharing a model each have their moving parts where they were gi
       window.__fixture_set_props?.({
         satellites: progress.map((Deploy, i) => ({
           id: `fixture-sat-${i}`,
-          position: [7000, 100 * i, 0] as [number, number, number],
+          // Farther apart than a model is drawn across, for the paddles' order.
+          position: [7000, 1000 * i, 0] as [number, number, number],
           velocity: [0, 7.5, 0] as [number, number, number],
           model: { url: "/deployable.gltf", nativeSpan: 1 },
           modelClipProgress: { Deploy },
@@ -1009,11 +1010,11 @@ test("satellites sharing a model each have their moving parts where they were gi
       })
       .toEqual(degrees);
 
-  await give([0, 0.5, 1]);
-  await expectAngles([0, 45, 90]);
+  await give([1, 0, 0.5]);
+  await expectAngles([90, 0, 45]);
   // Backwards, as a reader seeking to an earlier time would have it.
-  await give([0, 0, 0.5]);
-  await expectAngles([0, 0, 45]);
+  await give([0.5, 0, 0]);
+  await expectAngles([45, 0, 0]);
 });
 
 /** The unit direction from the scene centre to the camera, or null before there is one. */

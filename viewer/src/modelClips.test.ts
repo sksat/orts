@@ -15,6 +15,15 @@ describe("clipProgressAt", () => {
     expect(clipProgressAt([DEPLOY], t).Deploy).toBeCloseTo(expected, 12);
   });
 
+  it.each([
+    ["startSec", { startSec: Number.NaN }],
+    ["durationSec", { durationSec: 0 }],
+    ["durationSec", { durationSec: -40 }],
+    ["durationSec", { durationSec: Number.POSITIVE_INFINITY }],
+  ])("throws naming %s for %o", (name, field) => {
+    expect(() => clipProgressAt([{ ...DEPLOY, ...field }], 100)).toThrow(name);
+  });
+
   it("is at the end from the start of the run for a clip that ended before it", () => {
     const before = { clip: "Deploy", startSec: -40, durationSec: 40 };
     expect(clipProgressAt([before], 0).Deploy).toBe(1);
