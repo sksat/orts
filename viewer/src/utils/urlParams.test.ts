@@ -396,6 +396,7 @@ describe("readSatModelParam", () => {
       "&satModelScale=0.00002", // a scale alone leaves the attitude view nothing to size by
       "&satModelNativeSpan=0",
       "&satModelNativeSpan=abc",
+      "&satModelNativeSpan=1e-320", // nothing finite scales it to a drawn size
       "&satModelNativeSpan=",
       "&satModelNativeSpan=1&satModelScale=-1",
       "&satModelNativeSpan=1&satModelSpanKm=Infinity",

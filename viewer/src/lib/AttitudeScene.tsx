@@ -177,7 +177,8 @@ export function AttitudeScene({
   );
 
   const { model } = body;
-  const modelConfig = useMemo(() => (model != null ? resolveModelSpec(model) : null), [model]);
+  // Every render, like the other fields of `body`: a caller may reuse the object.
+  const modelConfig = model != null ? resolveModelSpec(model) : null;
 
   const displayQuat = useMemo(() => displayQuaternion(frame, attitude), [frame, attitude]);
 

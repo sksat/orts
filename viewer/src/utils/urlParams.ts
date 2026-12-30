@@ -1,7 +1,7 @@
 import type { TimeRange } from "@sksat/uneri";
 import type { CameraFrom } from "../cameraFrom.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
-import type { SatelliteModelSpec } from "../satelliteModels.js";
+import { resolveModelSpec, type SatelliteModelSpec } from "../satelliteModels.js";
 
 /**
  * Read the `timeRange` query parameter from the current URL.
@@ -259,15 +259,19 @@ export function readSatModelParam(): SatModelParam | null {
     rotation = [rad[0], rad[1], rad[2]];
   }
 
-  const satId = params.get("satModelFor");
-  return {
-    satId: satId == null || satId === "" ? null : satId,
-    model: {
-      url,
-      nativeSpan,
-      rotation,
-      ...(spanKm != null ? { spanKm } : {}),
-      ...(scale != null ? { scale } : {}),
-    },
+  const model: SatelliteModelSpec = {
+    url,
+    nativeSpan,
+    rotation,
+    ...(spanKm != null ? { spanKm } : {}),
+    ...(scale != null ? { scale } : {}),
   };
+  try {
+    resolveModelSpec(model);
+  } catch (error) {
+    return reject((error as Error).message);
+  }
+
+  const satId = params.get("satModelFor");
+  return { satId: satId == null || satId === "" ? null : satId, model };
 }
