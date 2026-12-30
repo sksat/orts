@@ -767,8 +767,7 @@ impl<'a, Y> RootSet<'a, Y> {
         let mut terminal = false;
         for rank in 0..total {
             let mut best: Option<(usize, i32)> = None;
-            for index in 0..self.slots.len() {
-                let slot = &self.slots[index];
+            for (index, slot) in self.slots.iter().enumerate() {
                 let Some(hit) = slot.hit else { continue };
                 if slot.rank.is_some() {
                     continue;

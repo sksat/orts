@@ -97,7 +97,7 @@ const VIEWER_WASM_CRATES: &[(&str, &str, bool, &[&str])] = &[
 ///    binary). Covered by [`notalawyer_build::build`], which gathers the
 ///    current crate's licenses via the `cargo-about` library and writes the
 ///    result to `$OUT_DIR/notalawyer` for consumption via
-///    `notalawyer::include_notice!()`.
+///    `include_str!`.
 /// 2. The `wasm-pack` outputs of workspace wasm crates (`arika`, `rrd-wasm`)
 ///    that are built with their `wasm` feature and bundled into the viewer,
 ///    whose compiled assets are embedded into cli via `rust-embed`. Those

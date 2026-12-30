@@ -2870,7 +2870,6 @@ dependencies = [
  "krates",
  "log",
  "nalgebra",
- "notalawyer",
  "notalawyer-build",
  "notalawyer-clap",
  "orts",

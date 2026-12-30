@@ -118,7 +118,7 @@ impl UploadBudget {
     #[cfg(feature = "plugin-wasm")]
     fn try_reserve(&self, n: usize) -> bool {
         self.held
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
                 held.checked_add(n).filter(|total| *total <= self.limit)
             })
             .is_ok()

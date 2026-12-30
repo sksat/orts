@@ -60,7 +60,6 @@ serde_ignored = "0.1.14"
 rust-embed = { workspace = true, optional = true }
 wasmtime = { workspace = true, optional = true }
 rayon = "1"
-notalawyer = "0.3"
 notalawyer-clap = "0.3"
 ts-rs.workspace = true
 

@@ -54,7 +54,7 @@ fn batch_eci_to_ecef(positions: &[f32], times: &[f32], epoch_jd: f64) -> Result<
 
     let mut out = Vec::with_capacity(expected);
 
-    for (chunk, &t) in positions.chunks_exact(3).zip(times) {
+    for (chunk, &t) in positions.as_chunks::<3>().0.iter().zip(times) {
         let epoch = Epoch::from_jd(epoch_jd).add_seconds(t as f64);
         let r = Rotation::<frame::SimpleEci, frame::SimpleEcef>::from_era(epoch.gmst());
 
@@ -150,7 +150,7 @@ fn batch_orbit_derived(states: &[f64], mu: f64, body_radius: f64) -> Result<Vec<
     }
 
     let mut out = Vec::with_capacity(states.len() / 6 * ORBIT_DERIVED_STRIDE);
-    for s in states.chunks_exact(6) {
+    for s in states.as_chunks::<6>().0 {
         let pos = Vector3::new(s[0], s[1], s[2]);
         let vel = Vector3::new(s[3], s[4], s[5]);
         out.extend_from_slice(&orbit_derived_one(&pos, &vel, mu, body_radius));
