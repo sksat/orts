@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   automaticModelName,
+  BUILT_IN_MODEL_LABELS,
+  type BuiltInModelName,
   computeTrueModelScale,
   DEFAULT_MODEL_DISPLAY_SPAN,
   getSatelliteModelConfig,
@@ -39,6 +41,21 @@ describe("automaticModelName", () => {
     }
   });
 
+  it("finds the other spacecraft by the names their element sets and missions use", () => {
+    for (const [name, model] of [
+      ["HST", "hubble"],
+      ["AQUA", "aqua"],
+      ["GPM-CORE", "gpm"],
+      ["ICESAT-2", "icesat-2"],
+      ["CXO", "chandra"],
+      ["James Webb Space Telescope (JWST)", "jwst"],
+      ["OSIRIS-APEX", "osiris-rex"],
+    ]) {
+      expect(automaticModelName("12345", name), name).toBe(model);
+    }
+    expect(automaticModelName("12345", "GPM-CORE DEB")).toBeNull();
+  });
+
   it("does not take a name that only contains one", () => {
     for (const name of ["MISSION", "ISS DEB", "ISS-1", "PROGRESS (ISS)", "(ISS)", "", null]) {
       expect(automaticModelName("12345", name), String(name)).toBeNull();
@@ -66,6 +83,18 @@ describe("resolveModelChoice", () => {
       resolveModelChoice({ builtIn: "iss", rotation, scale: 0.001, spanKm: 0.2 }),
     ).toMatchObject({ rotation, scale: 0.001, physicalSpanKm: 0.2, nativeSpanUnits: 111.99 });
     expect(() => resolveModelChoice({ builtIn: "iss", scale: 0 })).toThrow("scale");
+  });
+
+  it("gives every built-in model a size, a credit and the page that distributes it", () => {
+    for (const name of Object.keys(BUILT_IN_MODEL_LABELS) as BuiltInModelName[]) {
+      const model = resolveModelChoice(name) as SatelliteModelConfig;
+      // Largest extents between New Horizons' body and the ISS.
+      expect(model.physicalSpanKm, name).toBeGreaterThan(0.002);
+      expect(model.physicalSpanKm, name).toBeLessThan(0.12);
+      expect(model.modelUrl, name).toMatch(/^https:\/\/assets\.science\.nasa\.gov\/.*\.glb$/);
+      expect(model.credit?.credit, name).toMatch(/^NASA/);
+      expect(model.credit?.url, name).toMatch(/^https:\/\/science\.nasa\.gov\/.*\/$/);
+    }
   });
 
   it("throws on a name it has no model for", () => {

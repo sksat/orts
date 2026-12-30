@@ -2296,9 +2296,13 @@ section is subdivided by package.
 - The orbit view offers its Body-Fixed frame for the Earth only, as the attitude
   view does. About another body it turned the scene at the Earth's rate.
 - What each satellite is drawn with can be chosen in the Display panel, under
-  3D models: the ISS model, its marker, or the automatic choice. `satModel=iss`
-  sets the ISS model from the URL. In the library, `model` takes `"iss"` or
-  `"marker"`.
+  3D models: a built-in model, its marker, or the automatic choice.
+  `satModel=hubble` sets a built-in model from the URL. In the library, `model`
+  takes a built-in model's name or `"marker"`.
+- 13 more spacecraft have a built-in 3D model, loaded from NASA when drawn:
+  Hubble, Aqua, GPM, ICESat-2, Chandra, James Webb, Dawn, Juno, New Horizons,
+  OSIRIS-REx, Europa Clipper, MRO and MAVEN. A satellite named after one, as `HST`
+  is in its element set, gets the model on its own.
 - The maker of a built-in 3D model is named on screen while the model is drawn.
   `OrbitScene` and `AttitudeScene`, which draw only inside your canvas, report it
   to `onModelCreditsChange`.
