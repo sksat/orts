@@ -21,6 +21,7 @@ import type { WebGLRendererParameters } from "three";
 import type { BodyDefinitions } from "../bodies.js";
 import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { SatelliteModelSpec } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
@@ -107,6 +108,15 @@ export interface SatelliteBaseState {
    * marker — as does one whose model cannot be loaded.
    */
   model?: SatelliteModelSpec | undefined;
+  /**
+   * How far the model is through the animation clips in its glTF, by clip name:
+   * `{ Deploy: 0.5 }` draws it halfway through `Deploy`. Moving parts such as a
+   * deploying solar array paddle are drawn from this. The scene plays nothing on
+   * its own clock, so give the value for the time shown, in a new object when it
+   * changes. A clip left out leaves its parts where the glTF puts them, and one
+   * that moves what an earlier one here already moves is not shown.
+   */
+  modelClipProgress?: ModelClipProgress | undefined;
   /**
    * Marker shape for this satellite. Overrides the scene-level
    * {@link OrbitSceneDataProps.defaultMarkerShape}; `null`/omitted falls through
@@ -396,6 +406,8 @@ export interface AttitudeBodyState {
   name?: string;
   /** 3D model to draw it with, as {@link SatelliteBaseState.model}. */
   model?: SatelliteModelSpec | undefined;
+  /** Where that model's moving parts are, as {@link SatelliteBaseState.modelClipProgress}. */
+  modelClipProgress?: ModelClipProgress | undefined;
   /** Marker colour as a hex number (e.g. `0x00ff88`). */
   color?: number;
   /** Marker shape override for a spacecraft with no 3D model. */

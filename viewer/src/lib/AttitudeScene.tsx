@@ -188,6 +188,7 @@ export function AttitudeScene({
       satId={body.id}
       satName={body.name ?? null}
       model={modelConfig}
+      modelClipProgress={body.modelClipProgress}
       color={body.color}
       markerShape={body.markerShape}
       defaultMarkerShape={defaultMarkerShape}

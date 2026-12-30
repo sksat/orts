@@ -5,6 +5,7 @@ import {
   type Quat,
   resolveDisplayFrame,
 } from "../displayFrame.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
 import { isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
 import type { SatelliteModelConfig } from "../satelliteModels.js";
@@ -41,6 +42,8 @@ interface SatelliteProps {
   satName?: string | null;
   /** The model the caller supplied, if any, in place of a built-in one. */
   model?: SatelliteModelConfig | null;
+  /** Where the model's animation clips are. */
+  modelClipProgress?: ModelClipProgress;
   /** Origin position in ECI [km] for the current frame center, or null for central body. */
   originPosition?: [number, number, number] | null;
   /** LVLH axes for satellite body-frame transform. */
@@ -81,6 +84,7 @@ export function Satellite({
   satId,
   satName,
   model,
+  modelClipProgress,
   originPosition = null,
   lvlhAxes = null,
   markerShape,
@@ -127,6 +131,7 @@ export function Satellite({
       satId={satId}
       satName={satName}
       model={model}
+      modelClipProgress={modelClipProgress}
       color={color}
       markerShape={markerShape}
     />

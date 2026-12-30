@@ -15,6 +15,7 @@ import {
 import { celestialBodyId, entityKind, isSatellite } from "../entityKind.js";
 import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
 import {
   DEFAULT_FRAME,
@@ -427,6 +428,8 @@ export interface OrbitSceneContentsProps {
   satelliteNames?: Map<string, string | null>;
   /** Models the caller supplied, by satellite id. */
   satelliteModels?: Map<string, SatelliteModelConfig>;
+  /** Where each satellite's model is in its animation clips. */
+  satelliteClipProgress?: Map<string, ModelClipProgress>;
   /** Per-satellite marker/trail colour override (0xRRGGBB); falls back to the palette. */
   satelliteColors?: Map<string, number | undefined>;
   /** Per-satellite marker shape override; falls back to {@link defaultMarkerShape} then auto. */
@@ -496,6 +499,7 @@ export function OrbitSceneContents({
   referenceFrame = DEFAULT_FRAME,
   satelliteNames,
   satelliteModels,
+  satelliteClipProgress,
   satelliteColors,
   satelliteShapes,
   satelliteSimShapes,
@@ -919,6 +923,7 @@ export function OrbitSceneContents({
                 satId={centeredSatId}
                 satName={satName}
                 model={satelliteModels?.get(centeredSatId)}
+                modelClipProgress={satelliteClipProgress?.get(centeredSatId)}
                 originPosition={originPosition}
                 lvlhAxes={lvlhAxes}
                 markerShape={shape}
@@ -1025,6 +1030,7 @@ export function OrbitSceneContents({
                   satId={satId}
                   satName={satelliteNames?.get(satId)}
                   model={satelliteModels?.get(satId)}
+                  modelClipProgress={satelliteClipProgress?.get(satId)}
                   originPosition={lvlhActive ? originPosition : null}
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                   markerShape={resolveMarkerShape({

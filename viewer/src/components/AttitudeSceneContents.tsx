@@ -1,6 +1,7 @@
 import { OrbitControls, type OrbitControlsProps } from "@react-three/drei";
 import type { DirectionVector } from "../directionVectors.js";
 import type { Quat, Vec3 } from "../displayFrame.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import {
   getSatelliteModelConfig,
   type SatelliteModelConfig,
@@ -54,6 +55,8 @@ export interface AttitudeSceneContentsProps {
   satName?: string | null;
   /** The model the caller supplied, if any. */
   model?: SatelliteModelConfig | null;
+  /** Where the model's animation clips are. */
+  modelClipProgress?: ModelClipProgress;
   color?: number;
   /** Per-spacecraft marker shape override. */
   markerShape?: MarkerShape | null;
@@ -87,6 +90,7 @@ export function AttitudeSceneContents({
   satId,
   satName,
   model,
+  modelClipProgress,
   color,
   markerShape,
   defaultMarkerShape,
@@ -143,6 +147,7 @@ export function AttitudeSceneContents({
         satId={satId}
         satName={satName}
         model={model}
+        modelClipProgress={modelClipProgress}
         color={color}
         markerShape={shape}
         markerSize={span / 2}

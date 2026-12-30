@@ -1740,6 +1740,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 #### Added
 - `SatelliteState` と `AttitudeBodyState` に `model` を渡すと、その機体を手持ちの glTF / GLB モデルで
   描けるようにした。これまでは、アプリの URL parameter `satModel` でしか指定できなかった
+- 太陽電池パドルの展開のような 3D モデルの可動部の動きを、glTF に入っている animation clip で
+  描けるようにした。アプリでは、URL の `satModelClip=Deploy,600,30` で、clip `Deploy` が t = 600 s から
+  30 s かけて進む。シークすると、その時刻の姿になる。ライブラリでは、`modelClipProgress` で
+  機体ごとに各 clip の進み具合を渡す
 - 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
   - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
     記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は

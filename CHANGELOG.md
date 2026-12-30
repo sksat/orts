@@ -2283,6 +2283,11 @@ section is subdivided by package.
 - `SatelliteState` and `AttitudeBodyState` take a `model`, which draws that
   spacecraft with your own glTF / GLB file. Until now only the app could, through
   its `satModel` URL parameter.
+- Moving parts of a spacecraft's 3D model, such as a deploying solar array
+  paddle, are drawn from the animation clips in its glTF file. In the app,
+  `satModelClip=Deploy,600,30` in the URL plays the clip `Deploy` over the 30 s
+  from t = 600 s, and seeking shows the model as it is at that time. In the
+  library, `modelClipProgress` says how far through each clip a spacecraft is.
 - The URL can set how the orbit view starts, for a display nobody clicks:
   - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
     as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks

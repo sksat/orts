@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { DEFAULT_MODEL_DISPLAY_SPAN } from "../src/satelliteModels.js";
+import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 
 /** Epoch used wherever the Sun has to be computable (UTC JD). */
 const EPOCH = 2460000.5;
@@ -980,6 +981,39 @@ test("a skinned model is drawn at each satellite that uses it", async ({ page })
     });
   });
   await expect.poll(held).toBe(1);
+});
+
+test("satellites sharing a model each have their moving parts where they were given", async ({
+  page,
+}) => {
+  await page.route("**/deployable.gltf", (route) =>
+    route.fulfill({ path: DEPLOYABLE_MODEL, contentType: "model/gltf+json" }),
+  );
+  await open(page, `sats=0:${SAT_A}&centre=0&arrows=nadir`);
+  const give = (deploy: number[]) =>
+    page.evaluate((progress) => {
+      window.__fixture_set_props?.({
+        satellites: progress.map((Deploy, i) => ({
+          id: `fixture-sat-${i}`,
+          position: [7000, 100 * i, 0] as [number, number, number],
+          velocity: [0, 7.5, 0] as [number, number, number],
+          model: { url: "/deployable.gltf", nativeSpan: 1 },
+          modelClipProgress: { Deploy },
+        })),
+      });
+    }, deploy);
+  const expectAngles = (degrees: number[]) =>
+    expect
+      .poll(async () => (await paddleAngles(page, "fixture-sat-0")).map(Math.round), {
+        timeout: 20000,
+      })
+      .toEqual(degrees);
+
+  await give([0, 0.5, 1]);
+  await expectAngles([0, 45, 90]);
+  // Backwards, as a reader seeking to an earlier time would have it.
+  await give([0, 0, 0.5]);
+  await expectAngles([0, 0, 45]);
 });
 
 /** The unit direction from the scene centre to the camera, or null before there is one. */

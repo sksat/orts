@@ -150,6 +150,26 @@ A file on another origin needs CORS headers. A satellite whose model cannot be
 loaded is drawn with its marker. Without `model`, a satellite named like the ISS
 gets the built-in model. `AttitudeViewer`'s `body` takes the same `model`.
 
+`modelClipProgress` draws moving parts, such as a deploying solar array paddle,
+from the animation clips in the glTF. It says how far through each clip the model
+is, from 0 (its first frame) to 1 (its last):
+
+```tsx
+satellites={[{ id: "sat-1", position, model, modelClipProgress: { Deploy: 0.5 } }]}
+```
+
+The scene plays nothing on its own clock, so the value goes with the time you are
+showing. `clipProgressAt` computes it for clips that play at a set time:
+
+```ts
+const schedule = [{ clip: "Deploy", startSec: 600, durationSec: 30 }];
+const modelClipProgress = clipProgressAt(schedule, time);
+```
+
+Clips that move different parts can be given together. When two move the same
+part, the later one in the glTF is not shown, with a warning; so is one the file does not
+have. Take `nativeSpan` and `spanKm` in the same pose, deployed or stowed.
+
 ### Trails
 
 Pass `trail` (an array of points) per satellite. Trails are uploaded
@@ -239,7 +259,7 @@ Each view has two entry points: a batteries-included component with its own
 Their prop types are public too (`OrbitViewerProps`, `OrbitSceneProps`,
 `AttitudeViewerProps`, `AttitudeSceneProps`, `SatelliteState`,
 `AttitudeBodyState`, `ViewerReferenceFrame`, `AttitudeFrame`,
-`SatelliteModelSpec`, `DirectionVectorOptions`, `Vec3`, …), along with the body definitions
+`SatelliteModelSpec`, `ModelClipProgress`, `DirectionVectorOptions`, `Vec3`, …), along with the body definitions
 (`DEFAULT_BODIES`, `BodyDefinition`), `MarkerShape`, `SCENE_UP`, and `initArika`.
 
 The Three.js / react-three-fiber building blocks (`CelestialBody`, `Satellite`,

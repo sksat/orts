@@ -45,6 +45,7 @@ import {
   OrbitScene,
   type SatelliteState,
 } from "./lib/index.js";
+import { clipProgressAt } from "./modelClips.js";
 import {
   NARROW_MAX_WIDTH,
   type OverlayPanelId,
@@ -552,6 +553,7 @@ export function App() {
       if (!pos) continue;
       const visibleCount = snapshot.isLive ? undefined : snapshot.trailVisibleCounts.get(id);
       const drawStart = timeRange != null ? snapshot.trailDrawStarts.get(id) : undefined;
+      const given = satModelFor(satModel, id);
       const trailDisplay =
         visibleCount != null || drawStart != null ? { visibleCount, drawStart } : undefined;
       list.push({
@@ -573,7 +575,10 @@ export function App() {
             ? [pos.qw, pos.qx, pos.qy, pos.qz]
             : undefined,
         name: satelliteNames?.get(id) ?? undefined,
-        model: satModelFor(satModel, id),
+        model: given?.model,
+        // At the satellite's own time, so that one frozen at its last sample stops
+        // moving with it.
+        modelClipProgress: given ? clipProgressAt(given.clips, pos.t) : undefined,
         markerShape: markerShapeOverrides.get(id) ?? satelliteSimShapes?.get(id),
         trailBuffer: buf,
         trailDisplay,
@@ -705,6 +710,7 @@ export function App() {
       time: sat.time,
       name: sat.name,
       model: sat.model,
+      modelClipProgress: sat.modelClipProgress,
       color: sat.color,
       markerShape: sat.markerShape,
     };

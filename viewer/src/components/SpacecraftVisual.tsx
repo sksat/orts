@@ -1,6 +1,7 @@
 import { Component, type ReactNode, Suspense, useEffect } from "react";
 import { recordSpacecraftVisual } from "../debug/spacecraftVisual.js";
 import type { Quat } from "../displayFrame.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import {
   getSatelliteModelConfig,
   reportSatelliteModelFailure,
@@ -72,6 +73,8 @@ interface SpacecraftVisualProps {
   satName?: string | null;
   /** The model the caller supplied, if any, in place of a built-in one. */
   model?: SatelliteModelConfig | null;
+  /** Where the model's animation clips are. */
+  modelClipProgress?: ModelClipProgress;
   /** Marker colour (default: 0xff4444). */
   color?: number;
   /**
@@ -127,6 +130,7 @@ export function SpacecraftVisual({
   satId,
   satName,
   model,
+  modelClipProgress,
   color = 0xff4444,
   markerShape,
   markerSize,
@@ -171,6 +175,7 @@ export function SpacecraftVisual({
               config={modelConfig}
               scale={modelScale}
               quaternion={quaternion}
+              clipProgress={modelClipProgress}
             />
           </Suspense>
         </ModelLoadBoundary>

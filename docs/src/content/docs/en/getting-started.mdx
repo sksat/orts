@@ -78,6 +78,7 @@ nobody clicks:
 | `satModelSpanKm` | The real spacecraft's largest extent in km, for true proportions in a satellite-centred view (default `0.01`). |
 | `satModelScale` | Scene units (central-body radii) per model unit for the enlarged display (default: drawn about 0.034 radii across). |
 | `satModelRotation` | `rx,ry,rz` in degrees (XYZ Euler order), from the model's axes to the spacecraft body axes (default `0,0,0`). |
+| `satModelClip` | `<clip>,<startSec>,<durationSec>`: plays an animation clip in the glTF, such as a solar array deployment, from `startSec` after the simulation epoch and over `durationSec`. The model is at the clip's first frame before that and at its last after it, at any time you seek to. A negative start plays it before the run begins. Repeat the parameter for more clips; each must move different parts. The clip changes the picture only, not the simulated drag, solar radiation pressure or inertia. |
 
 A satellite id is its entity path as the Center selector lists it: `orts serve`
 names a satellite `/world/sat/<id>`, so

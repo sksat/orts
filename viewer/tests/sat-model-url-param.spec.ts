@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 import { openPanel } from "./panels.js";
 
 /** One triangle, served in place of the remote model (see orbit-viewer-public.spec.ts). */
@@ -139,4 +140,48 @@ test("satModel without a native span is ignored, leaving the marker", async ({ p
 
   await expect.poll(() => visualOf(page)).toBe("marker");
   expect(fetched).toBe(0);
+});
+
+test("satModelClip plays a clip of the model over the times shown", async ({ page }) => {
+  await page.route(MODEL_URL, (route) =>
+    route.fulfill({
+      path: DEPLOYABLE_MODEL,
+      contentType: "model/gltf+json",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
+  await page.goto(query("&satModelNativeSpan=1&satModelClip=Deploy,1000,1500"));
+  await loadCsv(page);
+
+  /** The time shown, and the paddle's angle less what the clip has it at then. */
+  const shown = () =>
+    page
+      .evaluate(
+        () =>
+          (
+            window as unknown as {
+              __debug_orbit_viewer?: { satellite: (id: string) => { t: number } | null };
+            }
+          ).__debug_orbit_viewer?.satellite("default")?.t ?? Number.NaN,
+      )
+      .then(async (t) => {
+        const [angle = Number.NaN] = await paddleAngles(page, "default");
+        const expected = 90 * Math.min(1, Math.max(0, (t - 1000) / 1500));
+        return { t, angle, error: Math.abs(angle - expected) };
+      });
+
+  // The file spans 3570 s: before the clip, inside it, after it, and back inside.
+  const slider = page.getByTestId("time-slider");
+  for (const [position, from, to] of [
+    [100, 0, 0],
+    [450, 30, 40],
+    [900, 90, 90],
+    [600, 60, 75],
+  ]) {
+    await slider.fill(String(position));
+    await expect.poll(async () => (await shown()).error, { timeout: 20000 }).toBeLessThan(0.01);
+    const { angle } = await shown();
+    expect(angle).toBeGreaterThan(from - 0.01);
+    expect(angle).toBeLessThan(to + 0.01);
+  }
 });
