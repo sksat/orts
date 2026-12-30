@@ -66,8 +66,8 @@ const STRAIGHT = [UP, -UP, 0, Math.PI];
  * same depth, so its size on the screen does not change.
  *
  * Where that side has no room on the screen, or another name is there, the nearest
- * one that is free is taken, and then a corner of the view. A spacecraft that leaves
- * room on none keeps the name at the tip.
+ * one that is free is taken, and then a corner of the view. With none free the name
+ * stays at the tip: over the spacecraft it can be read, over another name it cannot.
  */
 export function placeArrowLabels(
   labels: readonly ArrowLabel[],
@@ -98,10 +98,9 @@ export function placeArrowLabels(
       })
       .concat(cornersOf(rect, view).filter((corner) => isClear(corner, body, cx, cy, view)))
       .filter((candidate) => isInView(candidate, view));
-    const to = inView.find((candidate) => !taken.some((r) => overlap(r, candidate))) ?? inView[0];
-    if (to == null) continue;
-    taken.push(to);
-    placed[i] = moved(labels[i], to, view);
+    const to = inView.find((candidate) => !taken.some((r) => overlap(r, candidate)));
+    taken.push(to ?? rect);
+    if (to != null) placed[i] = moved(labels[i], to, view);
   }
   return placed;
 }

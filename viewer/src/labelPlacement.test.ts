@@ -157,6 +157,15 @@ describe("placeArrowLabels", () => {
     }
   });
 
+  it("keeps a name at the tip when other names have all the places", () => {
+    // Free are the middle and the two corners below the body.
+    const low: ViewExtent = { ...PERSPECTIVE, left: -0.05, right: 0.05, top: 0.1 };
+    const labels = Array.from({ length: 4 }, () => arrow(AHEAD, 0, 0));
+    const placed = placeArrowLabels(labels, { center: AHEAD, radius: RADIUS }, low);
+    expect(placed.map(({ at }) => coversBody(at, AHEAD, low))).toEqual([false, false, false, true]);
+    expect(placed[3]).toEqual({ at: labels[3].name, leaderEnd: null });
+  });
+
   it("keeps the name at the tip when the body leaves room on no side", () => {
     const label = arrow(AHEAD, 0.1, 0);
     const filled = centredView(0.08, 0.08);
