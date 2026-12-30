@@ -1,10 +1,12 @@
 import type { CSSProperties } from "react";
 import type { ModelCredit } from "../satelliteModels.js";
 
+// `shadcn add` takes a string literal for class names, dropping repeated words and
+// the spaces around it, so no value or text here is one that would change.
 const TEXT: CSSProperties = {
   padding: "2px 6px",
   borderRadius: 3,
-  background: "rgba(0, 0, 0, 0.55)",
+  background: "#0000008c",
   color: "#c8c8c8",
   font: "11px/1.4 system-ui, sans-serif",
   pointerEvents: "auto",
@@ -24,14 +26,13 @@ export function ModelCredits({
   if (credits.length === 0) return null;
   return (
     <div data-testid="model-credits" style={{ ...TEXT, ...style }}>
-      {credits.length === 1 ? "3D model: " : "3D models: "}
+      {`3D model${credits.length === 1 ? "" : "s"}: `}
       {credits.map(({ name, credit, url }, i) => (
         <span key={url}>
-          {i > 0 && ", "}
           <a href={url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
             {name}
-          </a>{" "}
-          ({credit})
+          </a>
+          {` (${credit})${i < credits.length - 1 ? "," : ""} `}
         </span>
       ))}
     </div>
