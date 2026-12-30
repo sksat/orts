@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { type DrawnArrow, registerDirectionVectors } from "../debug/directionVectors.js";
 import { DIRECTION_VECTOR_LABELS, type DirectionVector } from "../directionVectors.js";
 import type { Vec3 } from "../displayFrame.js";
-import { type ArrowLabel, placeArrowLabels, type ViewExtent } from "../labelPlacement.js";
+import { type ArrowLabel, placeArrowLabels, viewExtentOf } from "../labelPlacement.js";
 import {
   type ArrowGeometry,
   arrowGeometryForSpan,
@@ -115,21 +115,6 @@ const LEADER_AXIS = new THREE.Vector3(0, 1, 0);
 /** A leader's thickness, as a ratio of its arrow's. */
 const LEADER_RADIUS_RATIO = 0.3;
 
-/** What a camera shows, from the projection it is drawn with. */
-function viewExtent(camera: THREE.Camera): ViewExtent {
-  const p = camera.projectionMatrix.elements;
-  const orthographic = (camera as THREE.OrthographicCamera).isOrthographicCamera === true;
-  // Where the edges are when they are not the same distance from the axis.
-  const [shiftX, shiftY] = orthographic ? [-p[12], -p[13]] : [p[8], p[9]];
-  return {
-    orthographic,
-    left: (shiftX - 1) / p[0],
-    right: (shiftX + 1) / p[0],
-    bottom: (shiftY - 1) / p[5],
-    top: (shiftY + 1) / p[5],
-  };
-}
-
 /**
  * Each arrow's name, at its tip.
  *
@@ -200,7 +185,7 @@ function ArrowLabels({
         }),
       ),
       { center: inCamera([0, 0, 0]), radius: geometry.startOffset * scale },
-      viewExtent(camera),
+      viewExtentOf(camera),
     );
     for (const [i, { at, leaderEnd }] of placed.entries()) {
       sprites.get(labels[i].kind)?.position.fromArray(at).applyMatrix4(toGroup);

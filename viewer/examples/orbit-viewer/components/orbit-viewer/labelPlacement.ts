@@ -1,3 +1,4 @@
+import type * as THREE from "three";
 import type { Vec3 } from "./displayFrame.js";
 
 /**
@@ -103,6 +104,21 @@ export function placeArrowLabels(
     placed[i] = moved(labels[i], to, view);
   }
   return placed;
+}
+
+/** What a camera shows, from the projection it is drawn with. */
+export function viewExtentOf(camera: THREE.Camera): ViewExtent {
+  const p = camera.projectionMatrix.elements;
+  const orthographic = (camera as THREE.OrthographicCamera).isOrthographicCamera === true;
+  // Where the edges are when they are not the same distance from the axis.
+  const [shiftX, shiftY] = orthographic ? [-p[12], -p[13]] : [p[8], p[9]];
+  return {
+    orthographic,
+    left: (shiftX - 1) / p[0],
+    right: (shiftX + 1) / p[0],
+    bottom: (shiftY - 1) / p[5],
+    top: (shiftY + 1) / p[5],
+  };
 }
 
 function unit(angle: number): [number, number] {

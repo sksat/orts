@@ -1,6 +1,12 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "./displayFrame.js";
-import { type ArrowLabel, placeArrowLabels, type ViewExtent } from "./labelPlacement.js";
+import {
+  type ArrowLabel,
+  placeArrowLabels,
+  type ViewExtent,
+  viewExtentOf,
+} from "./labelPlacement.js";
 
 const RADIUS = 1;
 const WIDTH = 0.5;
@@ -170,5 +176,29 @@ describe("placeArrowLabels", () => {
     expect(placeOne(inside, PERSPECTIVE, around).at).toBe(inside.name);
     const behind = { ...arrow(AHEAD, 0, 0), name: [0, 0, 2] as Vec3 };
     expect(placeOne(behind, PERSPECTIVE).at).toBe(behind.name);
+  });
+});
+
+describe("viewExtentOf", () => {
+  const expectEdges = (camera: THREE.Camera, edges: number[]) => {
+    const { left, right, bottom, top } = viewExtentOf(camera);
+    for (const [i, edge] of [left, right, bottom, top].entries()) {
+      expect(edge).toBeCloseTo(edges[i], 9);
+    }
+  };
+
+  it("reads an orthographic camera whose edges are not centred", () => {
+    const camera = new THREE.OrthographicCamera(0, 10, 1, -3);
+    expect(viewExtentOf(camera).orthographic).toBe(true);
+    expectEdges(camera, [0, 10, -3, 1]);
+  });
+
+  it("reads a perspective camera one unit ahead, whole or in part", () => {
+    const camera = new THREE.PerspectiveCamera(90, 2);
+    expect(viewExtentOf(camera).orthographic).toBe(false);
+    expectEdges(camera, [-2, 2, -1, 1]);
+    // The upper right quarter of the picture.
+    camera.setViewOffset(200, 100, 100, 0, 100, 50);
+    expectEdges(camera, [0, 2, 0, 1]);
   });
 });
