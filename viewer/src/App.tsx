@@ -841,8 +841,6 @@ export function App() {
    */
   // biome-ignore lint/correctness/useExhaustiveDependencies: trailBuffersMap is a stable ref-held Map mutated in place; chartBufferVersion says when.
   const forceScale = useMemo<LargestForces>(() => {
-    // Of every spacecraft: one not in view drops samples nobody would have read.
-    for (const buffer of trailBuffersMap.values()) largestForces(buffer);
     const buffer = attitudeSubjectId == null ? null : trailBuffersMap.get(attitudeSubjectId);
     const scale: LargestForces = {};
     for (const [kind, newtons] of Object.entries(buffer ? largestForces(buffer) : {})) {

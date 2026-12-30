@@ -3,10 +3,12 @@ import type { OrbitPoint } from "./orbit.js";
 import {
   distinctPlates,
   forcesFromLoads,
+  forgetLargestForces,
   formatForce,
   fullScaleForce,
   largestForces,
   lerpForces,
+  noteForces,
   type SurfaceForce,
   type SurfacePanel,
   surfaceSpan,
@@ -80,16 +82,13 @@ describe("fullScaleForce", () => {
 });
 
 describe("largestForces", () => {
-  it("follows a stream, and keeps the largest after its sample is dropped", () => {
+  it("is of every sample it was given, whichever came last", () => {
     const buffer = new TrailBuffer(2);
-    buffer.push(at(0, drag(9)));
-    buffer.push(at(1, drag(1)));
+    expect(largestForces(buffer)).toEqual({});
+    noteForces(buffer, at(0, drag(9)));
+    noteForces(buffer, at(1, drag(1)));
     expect(largestForces(buffer)).toEqual({ drag: 9 });
-    buffer.push(at(2, drag(2)));
-    buffer.push(at(3, drag(3)));
-    expect(buffer.getAll().map((p) => p.t)).toEqual([2, 3]);
-    expect(largestForces(buffer)).toEqual({ drag: 9 });
-    buffer.push(at(4, drag(12)));
+    noteForces(buffer, at(2, drag(12)));
     expect(largestForces(buffer)).toEqual({ drag: 12 });
   });
 
@@ -100,17 +99,16 @@ describe("largestForces", () => {
       point: [0, 0, 0] as [number, number, number],
       force: [0, y, 0] as [number, number, number],
     });
-    buffer.push(at(0, drag(1, [push(0, 5), push(1, -5)])));
+    noteForces(buffer, at(0, drag(1, [push(0, 5), push(1, -5)])));
     expect(largestForces(buffer)).toEqual({ drag: 5 });
   });
 
-  it("starts again once the buffer is cleared", () => {
+  it("starts again for another run", () => {
     const buffer = new TrailBuffer(10);
-    buffer.push(at(0, drag(9)));
-    largestForces(buffer);
-    buffer.clear();
+    noteForces(buffer, at(0, drag(9)));
+    forgetLargestForces(buffer);
     expect(largestForces(buffer)).toEqual({});
-    buffer.push(at(0, drag(1)));
+    noteForces(buffer, at(0, drag(1)));
     expect(largestForces(buffer)).toEqual({ drag: 1 });
   });
 });

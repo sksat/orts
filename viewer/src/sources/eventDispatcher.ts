@@ -11,7 +11,7 @@
 import { TORQUE_CHART_METRICS } from "../chartMetrics.js";
 import { isSatellite } from "../entityKind.js";
 import { type OrbitPoint, torqueComponent } from "../orbit.js";
-import { forgetLargestForces } from "../surfaceForces.js";
+import { forgetLargestForces, noteForces } from "../surfaceForces.js";
 import type { TrailBuffer } from "../utils/TrailBuffer.js";
 import type {
   SatelliteInfo,
@@ -178,6 +178,18 @@ function pushChartRow(buffers: RuntimeBuffers, point: OrbitPoint): void {
   }
 }
 
+/** Add a sample to an entity's trail, and its forces to the scale they are drawn to. */
+function pushTrailPoint(
+  buffers: RuntimeBuffers,
+  id: string,
+  point: OrbitPoint,
+  retention?: TrailRetention,
+): void {
+  const trail = getOrCreateTrailBuffer(buffers.trailBuffers, id, retention);
+  noteForces(trail, point);
+  trail.push(point);
+}
+
 // Event classification
 
 /**
@@ -250,7 +262,7 @@ export function createEventDispatcher(
       case "state": {
         const id = event.point.entityPath ?? "default";
         getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.push(event.point);
-        getOrCreateTrailBuffer(buffers.trailBuffers, id).push(event.point);
+        pushTrailPoint(buffers, id, event.point);
         pushChartRow(buffers, event.point);
         buffers.streamingCount++;
         break;
@@ -272,7 +284,7 @@ export function createEventDispatcher(
             byId.set(id, arr);
           }
           arr.push(point);
-          getOrCreateTrailBuffer(buffers.trailBuffers, id).push(point);
+          pushTrailPoint(buffers, id, point);
           pushChartRow(buffers, point);
         }
         for (const [id, pts] of byId) {
@@ -290,7 +302,7 @@ export function createEventDispatcher(
         }
         for (const point of event.points) {
           const id = point.entityPath ?? "default";
-          getOrCreateTrailBuffer(buffers.trailBuffers, id, "whole").push(point);
+          pushTrailPoint(buffers, id, point, "whole");
           getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.push(point);
           pushChartRow(buffers, point);
         }
@@ -352,6 +364,7 @@ export function createEventDispatcher(
           const rangeId = event.points[0].entityPath ?? "default";
           const trailBuf = getOrCreateTrailBuffer(buffers.trailBuffers, rangeId);
           trailBuf.clear();
+          for (const point of event.points) noteForces(trailBuf, point);
           trailBuf.pushMany(event.points);
           getOrCreateIngestBuffer(buffers.ingestBuffers, rangeId)?.markRebuild(event.points);
           if (isSatellite(rangeId)) buffers.chartBuffer.clear();

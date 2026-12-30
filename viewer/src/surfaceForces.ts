@@ -6,6 +6,7 @@
  * for where, newtons for how hard.
  */
 
+import type { OrbitPoint } from "./orbit.js";
 import type { ModelLoad } from "./protocol/generated/ModelLoad.js";
 import type { PanelGeometry } from "./protocol/generated/PanelGeometry.js";
 import type { TrailBufferLike } from "./utils/TrailBuffer.js";
@@ -177,42 +178,40 @@ export function fullScaleForce(largest: number): number | null {
 /** Largest force of each kind, in newtons. */
 export type LargestForces = Partial<Record<ForceKind, number | undefined>>;
 
-interface Scan {
-  generation: number;
-  scanned: number;
-  largest: LargestForces;
-}
-const scans = new WeakMap<TrailBufferLike, Scan>();
+const largest = new WeakMap<TrailBufferLike, LargestForces>();
 
 /**
- * The largest force of each kind among the samples a trail buffer has held.
+ * Take a sample's forces into account, as it goes into its trail buffer.
  *
- * Reads only what was added since it was last asked, and keeps what it found when
- * the buffer drops old samples: an arrow's length then means the same wherever the
- * reader seeks to.
+ * On arrival rather than when drawing: a buffer drops its oldest samples, and in a
+ * background tab many arrive between two renders.
+ */
+export function noteForces(buffer: TrailBufferLike, point: OrbitPoint): void {
+  if (!point.forces) return;
+  let noted = largest.get(buffer);
+  if (!noted) {
+    noted = {};
+    largest.set(buffer, noted);
+  }
+  for (const force of point.forces) {
+    const n = largestArrow(force);
+    if (Number.isFinite(n) && n > (noted[force.kind] ?? 0)) noted[force.kind] = n;
+  }
+}
+
+/**
+ * The largest force of each kind among the samples a trail buffer was given.
+ *
+ * Those it has dropped since count too: an arrow's length then means the same
+ * wherever the reader seeks to.
  */
 export function largestForces(buffer: TrailBufferLike): LargestForces {
-  const points = buffer.getAll();
-  let scan = scans.get(buffer);
-  if (scan == null || points.length === 0) {
-    scan = { generation: buffer.generation, scanned: 0, largest: {} };
-    scans.set(buffer, scan);
-  } else if (scan.generation !== buffer.generation) {
-    scan.generation = buffer.generation;
-    scan.scanned = 0;
-  }
-  for (; scan.scanned < points.length; scan.scanned++) {
-    for (const force of points[scan.scanned].forces ?? []) {
-      const n = largestArrow(force);
-      if (n > (scan.largest[force.kind] ?? 0) && Number.isFinite(n)) scan.largest[force.kind] = n;
-    }
-  }
-  return scan.largest;
+  return largest.get(buffer) ?? {};
 }
 
 /** Start over with this buffer: what it is about to hold is of another run. */
 export function forgetLargestForces(buffer: TrailBufferLike): void {
-  scans.delete(buffer);
+  largest.delete(buffer);
 }
 
 const PREFIXES: readonly [number, string][] = [

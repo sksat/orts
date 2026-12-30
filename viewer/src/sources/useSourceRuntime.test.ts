@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { OrbitPoint } from "../orbit.js";
+import { largestForces } from "../surfaceForces.js";
 import { TrailBuffer } from "../utils/TrailBuffer.js";
 import {
   type ChartBufferLike,
@@ -198,6 +199,43 @@ describe("createEventDispatcher", () => {
     const buf = buffers.ingestBuffers.get("sat1") as unknown as IngestBufferStub;
     const rebuilt = buf.consumeRebuild();
     expect(rebuilt?.map((p) => p.t)).toEqual([0, 10, 20]);
+  });
+
+  // A background tab renders nothing while samples arrive, and the trail drops
+  // its oldest.
+  it("scales the forces to every sample received, not to those the trail kept", () => {
+    setTrailBufferFactory(() => new TrailBuffer(2));
+    const buffers = createTestBuffers();
+    const dispatch = createEventDispatcher(buffers, createTestState(), "ws-0");
+    const pushed = (t: number, newtons: number): OrbitPoint => ({
+      ...makePoint(t, "sat1"),
+      forces: [{ kind: "drag", force: [newtons, 0, 0], panels: [] }],
+    });
+    const largest = () => {
+      const trail = buffers.trailBuffers.get("sat1");
+      return trail && largestForces(trail).drag;
+    };
+
+    [9, 1, 2, 3, 4].forEach((newtons, i) => {
+      dispatch("ws-0", { kind: "state", point: pushed(i, newtons) });
+    });
+    expect(buffers.trailBuffers.get("sat1")?.getAll()[0].t).toBeGreaterThan(0);
+    expect(largest()).toBe(9);
+
+    // The full-resolution samples of a range hold a peak the overview skipped.
+    dispatch("ws-0", {
+      kind: "range-response",
+      tMin: 0,
+      tMax: 1,
+      points: [pushed(0, 9), pushed(0.5, 11), pushed(1, 1)],
+    });
+    expect(largest()).toBe(11);
+
+    dispatch("ws-0", { kind: "history", points: [pushed(0, 2)] });
+    expect(largest()).toBe(2);
+
+    dispatch("ws-0", { kind: "history-chunk", points: [pushed(0, 5)], done: true });
+    expect(largest()).toBe(5);
   });
 
   // The live chart is one series, so the Moon recorded beside the satellite
