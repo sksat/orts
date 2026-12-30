@@ -45,6 +45,19 @@ pub struct RrdModelForce {
     pub model: String,
     /// In the body frame [N].
     pub force: [f64; 3],
+    /// The force on each panel that has one, where the recording has them.
+    pub panels: Vec<RrdPanelForce>,
+}
+
+/// The force on one panel, as `orts run` records it with `record_panel_forces`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RrdPanelForce {
+    /// Index into the satellite's panels in [`RrdMetadata::panels`].
+    pub panel: usize,
+    /// In the body frame [N].
+    pub force: [f64; 3],
+    /// Where it acts, from the centre of mass, in the body frame [m].
+    pub point: [f64; 3],
 }
 
 /// A single row of orbital state data.
@@ -227,6 +240,10 @@ fn chunk_keys(chunk: &re_chunk::Chunk, axis: &mut Option<String>) -> Option<Chun
 
 /// One decoded scalar field: its value at each time index of the recording.
 type Column = BTreeMap<RowKey, f64>;
+
+/// The panels one model pushes, each with the columns of its force and of the point
+/// it acts at.
+type PanelColumns<'a> = Vec<(usize, [Option<&'a Column>; 6])>;
 
 /// One moment of a recording: a [`RowKey`] with its repeat number cleared, so
 /// that every value logged at that moment ranges within it.
@@ -491,10 +508,43 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
             .filter_map(|field| field.strip_suffix(".force_body_x_N"))
             // Of this entity itself, not of one below it.
             .filter(|model| !model.contains('/'))
+            // Not the force on one of its panels.
+            .filter(|model| {
+                !model
+                    .rsplit_once(".panel.")
+                    .is_some_and(|(_, panel)| panel.parse::<usize>().is_ok())
+            })
             .map(|model| {
                 let cols =
                     ["x", "y", "z"].map(|axis| column(&format!("{model}.force_body_{axis}_N")));
                 (model.to_string(), cols)
+            })
+            .collect();
+        // `<model>.panel.<i>.*` of each of them, in the panels' order.
+        let panel_cols: Vec<PanelColumns<'_>> = force_cols
+            .iter()
+            .map(|(model, _)| {
+                let of_model = format!("{prefix}{model}.panel.");
+                let mut panels: Vec<_> = scalars
+                    .range(of_model.clone()..)
+                    .map_while(|(path, _)| path.strip_prefix(&of_model))
+                    .filter_map(|field| field.strip_suffix(".force_body_x_N"))
+                    .filter_map(|panel| {
+                        let index: usize = panel.parse().ok()?;
+                        let cols = [
+                            "force_body_x_N",
+                            "force_body_y_N",
+                            "force_body_z_N",
+                            "point_body_x_m",
+                            "point_body_y_m",
+                            "point_body_z_m",
+                        ]
+                        .map(|field| column(&format!("{model}.panel.{panel}.{field}")));
+                        Some((index, cols))
+                    })
+                    .collect();
+                panels.sort_by_key(|(panel, _)| *panel);
+                panels
             })
             .collect();
 
@@ -544,6 +594,7 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
         // k values at one timestamp, and re-counting for each of them would
         // make reconstruction quadratic in k.
         let mut ambiguous: BTreeSet<Moment> = BTreeSet::new();
+        let mut unmatched_panels: BTreeSet<(Moment, usize)> = BTreeSet::new();
         let mut checked: BTreeSet<Moment> = BTreeSet::new();
         for &key in x_col.keys() {
             let Some(moment) = key.moment() else {
@@ -565,6 +616,18 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
                 .collect();
             if counts.iter().any(|&n| n != counts[0]) {
                 ambiguous.insert(moment);
+            }
+            // A panel under no force has no value, so of two samples at one moment
+            // it may have one. Only how the force is spread is in doubt then.
+            let samples = repeats_at(x_col, moment);
+            for (model, panels) in panel_cols.iter().enumerate() {
+                let mut columns = panels.iter().flat_map(|(_, cols)| cols).flatten();
+                if columns.any(|col| {
+                    let n = repeats_at(col, moment);
+                    n != 0 && n != samples
+                }) {
+                    unmatched_panels.insert((moment, model));
+                }
             }
         }
 
@@ -604,10 +667,27 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
 
             let forces = force_cols
                 .iter()
-                .filter_map(|(model, [x, y, z])| {
+                .zip(&panel_cols)
+                .enumerate()
+                .filter_map(|(i, ((model, [x, y, z]), panels))| {
+                    let is_matched = key
+                        .moment()
+                        .is_none_or(|moment| !unmatched_panels.contains(&(moment, i)));
+                    let panels = panels
+                        .iter()
+                        .filter(|_| is_matched)
+                        .filter_map(|(panel, [fx, fy, fz, px, py, pz])| {
+                            Some(RrdPanelForce {
+                                panel: *panel,
+                                force: triple((*fx, *fy, *fz))?,
+                                point: triple((*px, *py, *pz))?,
+                            })
+                        })
+                        .collect();
                     Some(RrdModelForce {
                         model: model.clone(),
                         force: triple((*x, *y, *z))?,
+                        panels,
                     })
                 })
                 .collect();
@@ -1021,6 +1101,57 @@ mod tests {
         assert_eq!(data.rows[1].torque_panel_srp, None);
     }
 
+    /// A panel's force that one of two samples at a moment lacks belongs to neither
+    /// for certain; the samples themselves are not in doubt.
+    #[test]
+    fn a_panel_force_on_one_of_two_samples_costs_only_the_panels() {
+        const PANEL: [&str; 6] = [
+            "panel_drag.panel.0.force_body_x_N",
+            "panel_drag.panel.0.force_body_y_N",
+            "panel_drag.panel.0.force_body_z_N",
+            "panel_drag.panel.0.point_body_x_m",
+            "panel_drag.panel.0.point_body_y_m",
+            "panel_drag.panel.0.point_body_z_m",
+        ];
+        let parsed = decode_written(|rec| {
+            for (t, on_panel) in [(0.0, [false, true]), (10.0, [true, true])] {
+                rec.set_duration_secs("sim_time", t);
+                for is_pushed in on_panel {
+                    let mut fields = state(100.0);
+                    fields.extend([
+                        ("panel_drag.force_body_x_N", 1.0),
+                        ("panel_drag.force_body_y_N", 1.0),
+                        ("panel_drag.force_body_z_N", 1.0),
+                    ]);
+                    if is_pushed {
+                        fields.extend(PANEL.map(|field| (field, 1.0)));
+                    }
+                    log_scalars(rec, &fields);
+                }
+            }
+        });
+        let panels: Vec<_> = parsed
+            .rows
+            .iter()
+            .map(|row| (row.t, row.forces[0].panels.len()))
+            .collect();
+        assert_eq!(panels, [(0.0, 0), (0.0, 0), (10.0, 1), (10.0, 1)]);
+    }
+
+    /// Only `.panel.<index>` marks the force on a panel, wherever else a model's
+    /// name has the word.
+    #[test]
+    fn a_model_may_have_panel_in_its_name() {
+        let mut fields = state(100.0);
+        fields.extend([
+            ("vendor.panel.drag.force_body_x_N", 1.0),
+            ("vendor.panel.drag.force_body_y_N", 2.0),
+            ("vendor.panel.drag.force_body_z_N", 3.0),
+        ]);
+        let data = decode_samples(&[(0.0, fields)]);
+        assert_eq!(data.rows[0].forces[0].model, "vendor.panel.drag");
+    }
+
     /// The forces on an entity below another are not the forces on that one.
     #[test]
     fn a_force_belongs_to_the_entity_it_is_recorded_on() {
@@ -1061,19 +1192,45 @@ mod tests {
             ("a_x2Db.2.force_body_y_N", 5.0),
             ("a_x2Db.2.force_body_z_N", 6.0),
         ]);
+        for (panel, first) in [("10", 20.0), ("2", 10.0)] {
+            for (i, field) in [
+                "force_body_x_N",
+                "force_body_y_N",
+                "force_body_z_N",
+                "point_body_x_m",
+                "point_body_y_m",
+                "point_body_z_m",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let column = format!("panel_drag.panel.{panel}.{field}");
+                both.push((column.leak(), first + i as f64));
+            }
+        }
         let mut partial = state(200.0);
         partial.push(("panel_drag.force_body_x_N", 1.0));
         let data = decode_samples(&[(0.0, both), (10.0, partial), (20.0, state(300.0))]);
-        let force = |model: &str, force| RrdModelForce {
+        let force = |model: &str, force, panels| RrdModelForce {
             model: model.to_string(),
             force,
+            panels,
+        };
+        let panel = |panel, first| RrdPanelForce {
+            panel,
+            force: [first, first + 1.0, first + 2.0],
+            point: [first + 3.0, first + 4.0, first + 5.0],
         };
         assert_eq!(data.rows.len(), 3);
         assert_eq!(
             data.rows[0].forces,
             [
-                force("a_x2Db.2", [4.0, 5.0, 6.0]),
-                force("panel_drag", [1.0, 2.0, 3.0])
+                force("a_x2Db.2", [4.0, 5.0, 6.0], vec![]),
+                force(
+                    "panel_drag",
+                    [1.0, 2.0, 3.0],
+                    vec![panel(2, 10.0), panel(10, 20.0)]
+                )
             ]
         );
         assert_eq!(data.rows[1].forces, []);

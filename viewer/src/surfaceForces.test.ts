@@ -9,9 +9,11 @@ import {
   largestForces,
   lerpForces,
   noteForces,
+  panelForcesAreMissing,
   partArrows,
   type SurfaceForce,
   type SurfacePanel,
+  sumByKind,
   surfaceSpan,
 } from "./surfaceForces.js";
 import { TrailBuffer } from "./utils/TrailBuffer.js";
@@ -50,6 +52,18 @@ describe("forcesFromLoads", () => {
   });
 });
 
+describe("panelForcesAreMissing", () => {
+  const onPanel = [{ panel: 0, point: [0, 0, 1], force: [-1, 0, 0] }] as SurfaceForce["panels"];
+
+  it("is a force that acts on panels nobody names", () => {
+    expect(panelForcesAreMissing(true, [drag(1, onPanel), drag(1)])).toBe(true);
+    expect(panelForcesAreMissing(true, [drag(1, onPanel)])).toBe(false);
+    // Without a force, as the Sun's in eclipse, there is nothing to divide.
+    expect(panelForcesAreMissing(true, [drag(0)])).toBe(false);
+    expect(panelForcesAreMissing(false, [drag(1)])).toBe(false);
+  });
+});
+
 describe("two models of one kind", () => {
   type Vec3 = [number, number, number];
   const FIRST = { model: "panel_drag", point: [0, 1, 0] as Vec3 };
@@ -65,6 +79,13 @@ describe("two models of one kind", () => {
   });
   const forces = (first: number, second: number) =>
     forcesFromLoads([push(FIRST, first), push(SECOND, second)]);
+
+  it("say how the force is spread only when both do", () => {
+    const panels = [{ panel: 0, point: [0, 0, 1], force: [-1, 0, 0] }] as SurfaceForce["panels"];
+    expect(sumByKind([drag(1, panels), drag(1)])[0].panels).toEqual([]);
+    // One without a force has nothing to spread.
+    expect(sumByKind([drag(1, panels), drag(0)])[0].panels).toEqual(panels);
+  });
 
   it("push together, each where it acts", () => {
     expect(forces(1, 2)).toEqual([
@@ -104,6 +125,16 @@ describe("lerpForces", () => {
         { panel: 0, point: [0, 1, 0], force: [-3, 0, 0] },
         { panel: 2, point: [0, 5, 0], force: [-2, 0, 0] },
       ]),
+    ]);
+  });
+
+  it("does not spread a force that one sample does not spread", () => {
+    const spread = [drag(4, [{ panel: 0, point: [0, 1, 0], force: [-4, 0, 0] }])];
+    expect(lerpForces(spread, [drag(8)], 0.25)).toEqual([drag(5)]);
+    expect(lerpForces([drag(8)], spread, 0.25)).toEqual([drag(7)]);
+    // Without any force there is nothing to spread, and the panel's fades out.
+    expect(lerpForces(spread, [drag(0)], 0.25)).toEqual([
+      drag(3, [{ panel: 0, point: [0, 1, 0], force: [-3, 0, 0] }]),
     ]);
   });
 

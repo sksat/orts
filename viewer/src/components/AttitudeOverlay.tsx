@@ -1,11 +1,12 @@
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { AttitudeFrame } from "../lib/types.js";
 import type { OverlayPanelId } from "../panelState.js";
-import type {
-  ForceKind,
-  LargestForces,
-  SurfaceForce,
-  SurfaceForceOptions,
+import {
+  type ForceKind,
+  type LargestForces,
+  panelForcesAreMissing,
+  type SurfaceForce,
+  type SurfaceForceOptions,
 } from "../surfaceForces.js";
 import { DirectionVectorControls } from "./DirectionVectorControls.js";
 import { ForceControls } from "./ForceControls.js";
@@ -231,7 +232,11 @@ export function AttitudeOverlay({
     >
       {hasBody && <SceneLegend showBodyAxes={bodyAxesDrawn} />}
       {drawnForces != null && drawnForces.length > 0 && (
-        <ForceReadout forces={drawnForces} fullScale={forceScale} />
+        <ForceReadout
+          forces={drawnForces}
+          fullScale={forceScale}
+          panelForcesMissing={panelForcesAreMissing(hasPanels, drawnForces)}
+        />
       )}
       <div className={styles.notice} data-testid="attitude-info">
         Attitude view — no central body or trails

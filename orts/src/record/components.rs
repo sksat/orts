@@ -290,6 +290,50 @@ impl Component for ModelForceBody3D {
     }
 }
 
+/// The force one model puts on one panel, and the point it acts at, in the body
+/// frame [N, m].
+///
+/// Under the names [`panel_force_columns`] builds; the values come from
+/// `LoadBreakdown::surface_loads`. A panel without a force is not recorded there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PanelForceBody3D {
+    pub force: Vector3<f64>,
+    /// From the centre of mass.
+    pub point: Vector3<f64>,
+}
+
+impl Component for PanelForceBody3D {
+    fn component_name() -> ComponentName {
+        "orts.PanelForceBody3D".into()
+    }
+    fn num_scalars() -> usize {
+        6
+    }
+    fn to_scalars(&self) -> Vec<f64> {
+        let (f, p) = (self.force, self.point);
+        vec![f.x, f.y, f.z, p.x, p.y, p.z]
+    }
+    fn from_scalars(data: &[f64]) -> Option<Self> {
+        let &[fx, fy, fz, px, py, pz] = data else {
+            return None;
+        };
+        Some(Self {
+            force: Vector3::new(fx, fy, fz),
+            point: Vector3::new(px, py, pz),
+        })
+    }
+    fn field_names() -> Vec<&'static str> {
+        vec![
+            "force_body_x_N",
+            "force_body_y_N",
+            "force_body_z_N",
+            "point_body_x_m",
+            "point_body_y_m",
+            "point_body_z_m",
+        ]
+    }
+}
+
 /// Encode a model name into the part of a column name that carries it, using
 /// only `[A-Za-z0-9_]`.
 ///
@@ -393,29 +437,68 @@ pub fn force_columns<'a>(
     model_columns::<ModelForceBody3D>(models)
 }
 
+/// The component name and column names to log the force on each panel under, for
+/// models given with the panels they push: `panel_drag.panel.0.force_body_x_N` and
+/// so on. In the order given, all panels of one model together.
+///
+/// What comes before `.panel.` is what [`force_columns`] gives the model, so
+/// `models` has to list all of them, those that push no panel too.
+pub fn panel_force_columns<'a, P: IntoIterator<Item = usize>>(
+    models: impl IntoIterator<Item = (&'a str, P)>,
+) -> Vec<(ComponentName, Vec<String>)> {
+    let (names, panels): (Vec<&str>, Vec<P>) = models.into_iter().unzip();
+    model_keys(names)
+        .zip(panels)
+        .flat_map(|(key, panels)| {
+            panels
+                .into_iter()
+                .map(move |panel| columns_of::<PanelForceBody3D>(&format!("{key}.panel.{panel}")))
+        })
+        .collect()
+}
+
 fn model_columns<'a, C: Component>(
     models: impl IntoIterator<Item = &'a str>,
 ) -> Vec<(ComponentName, Vec<String>)> {
-    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    models
-        .into_iter()
-        .map(|model| {
-            let base = encoded(model);
-            let count = seen.entry(base.clone()).or_insert(0);
-            *count += 1;
-            let key = if *count == 1 {
-                base
-            } else {
-                format!("{base}.{count}")
-            };
-            let name: ComponentName = format!("{}:{key}", C::component_name()).into();
-            let fields = C::field_names()
-                .into_iter()
-                .map(|field| format!("{key}.{field}"))
-                .collect();
-            (name, fields)
-        })
+    model_keys(models)
+        .map(|key| columns_of::<C>(&key))
         .collect()
+}
+
+/// What the columns of each model start with.
+fn model_keys<'a>(models: impl IntoIterator<Item = &'a str>) -> impl Iterator<Item = String> {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    models.into_iter().map(move |model| {
+        let base = encoded(model);
+        let count = seen.entry(base.clone()).or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            base
+        } else {
+            format!("{base}.{count}")
+        }
+    })
+}
+
+fn columns_of<C: Component>(key: &str) -> (ComponentName, Vec<String>) {
+    let name = format!("{}:{key}", C::component_name()).into();
+    let fields = C::field_names()
+        .into_iter()
+        .map(|field| format!("{key}.{field}"))
+        .collect();
+    (name, fields)
+}
+
+/// The panel whose force the column called `<key>.panel.<i>.force_body_x_N` holds,
+/// for the model whose columns start with `key`. `None` for any other column.
+pub(crate) fn panel_of_force_column(key: &str, column: &str) -> Option<usize> {
+    let panel = column
+        .strip_prefix(key)?
+        .strip_prefix(".panel.")?
+        .strip_suffix(".force_body_x_N")?;
+    let index: usize = panel.parse().ok()?;
+    // Written one way: `+1` and `01` parse too.
+    (index.to_string() == panel).then_some(index)
 }
 
 /// The model whose force the column called `<key>.force_body_x_N` holds, with the

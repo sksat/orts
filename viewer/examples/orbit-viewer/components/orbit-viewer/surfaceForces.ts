@@ -39,7 +39,10 @@ export interface SurfaceForce {
   kind: ForceKind;
   /** The whole of it [N]. */
   force: Vec3;
-  /** The panels it acts on. Empty where the simulation has no panels. */
+  /**
+   * The panels it acts on. Empty where the simulation has no panels, and where the
+   * source does not say how the force is spread ({@link panelForcesAreMissing}).
+   */
   panels: readonly PanelForce[];
 }
 
@@ -79,8 +82,22 @@ export function panelsAreDrawn(
 }
 
 /**
+ * Whether a force acts on the panels of a spacecraft without its source saying how
+ * much of it on which: a recording has that only when the run was told to keep it.
+ */
+export function panelForcesAreMissing(
+  hasPanels: boolean,
+  forces: readonly SurfaceForce[],
+): boolean {
+  return (
+    hasPanels && forces.some(({ force, panels }) => panels.length === 0 && magnitude(force) > 0)
+  );
+}
+
+/**
  * One force of each kind from those the models of a spacecraft report: two models
- * can compute the same kind, and both push.
+ * can compute the same kind, and both push. How it is spread over the panels is only
+ * known when it is for each of them.
  */
 export function sumByKind(forces: readonly SurfaceForce[]): SurfaceForce[] {
   return FORCE_KINDS.flatMap((kind) => {
@@ -90,7 +107,7 @@ export function sumByKind(forces: readonly SurfaceForce[]): SurfaceForce[] {
       {
         kind,
         force: same.reduce<Vec3>((sum, { force }) => add(sum, force), NO_FORCE),
-        panels: same.flatMap(({ panels }) => panels),
+        panels: panelForcesAreMissing(true, same) ? [] : same.flatMap(({ panels }) => panels),
       },
     ];
   });
@@ -169,6 +186,9 @@ export function lerpForces(
   return a.map((from) => {
     const to = b.find((f) => f.kind === from.kind);
     if (to == null) return from;
+    const force = mix(turnA(from.force), turnB(to.force), frac);
+    // How it is spread is not known between two samples when one of them does not say.
+    if (panelForcesAreMissing(true, [from, to])) return { kind: from.kind, force, panels: [] };
     const kept = from.panels.map((p) => {
       const q = counterpart(p, to.panels);
       return {
@@ -180,11 +200,7 @@ export function lerpForces(
     const added = to.panels
       .filter((q) => !counterpart(q, from.panels))
       .map((q) => ({ ...q, force: mix(NO_FORCE, turnB(q.force), frac) }));
-    return {
-      kind: from.kind,
-      force: mix(turnA(from.force), turnB(to.force), frac),
-      panels: [...kept, ...added],
-    };
+    return { kind: from.kind, force, panels: [...kept, ...added] };
   });
 }
 

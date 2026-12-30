@@ -124,6 +124,12 @@ pub struct SimConfig {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub satellites: Vec<SatelliteConfig>,
+    /// `orts run` の出力に、パネル (`[[satellites.panels]]`) ごとの力とその作用点も
+    /// 記録する。1 モデル 1 パネルにつき 6 列増えるので、既定では記録しない。
+    /// `orts serve` はこの設定によらず、パネルごとの力を viewer に送る。
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub record_panel_forces: bool,
     /// 時刻指定コマンドシーケンス（FSW への C&T アップリンク）。
     /// 各エントリは指定 sim 時刻に対象衛星のコントローラへ配送される。
     /// TOML では array-of-tables の慣習に従い `[[command]]`（単数）で宣言する。
@@ -2683,6 +2689,13 @@ impl SimConfig {
                     .map_err(|e| format!("satellites[{i}]: {e}"))?;
             }
         }
+        if self.record_panel_forces && self.satellites.iter().all(|sat| sat.panels.is_none()) {
+            return Err(
+                "record_panel_forces has nothing to record: no satellite has panels \
+                 ([[satellites.panels]])"
+                    .into(),
+            );
+        }
         // Which mode the fleet runs in is settled by the config, so a fleet no
         // mode can serve is settled here too. `SatelliteSpec` carries these two
         // as clones of the fields counted below, so the count the engine makes
@@ -2911,6 +2924,7 @@ mod tests {
             eop: None,
             duration: None,
             satellites: vec![],
+            record_panel_forces: false,
             commands: vec![],
             ground_stations: vec![],
         };
@@ -2935,6 +2949,7 @@ mod tests {
             eop: None,
             duration: None,
             satellites: vec![],
+            record_panel_forces: false,
             commands: vec![],
             ground_stations: vec![],
         };
@@ -3168,6 +3183,7 @@ satellites:
                 thruster: None,
                 streams: Vec::new(),
             }],
+            record_panel_forces: false,
             commands: vec![],
             ground_stations: vec![],
         };
@@ -4552,6 +4568,26 @@ specular = 0.2
 diffuse = 0.1
 cp_offset = [0.0, 1.5, 0.0]
 "#;
+
+    #[test]
+    fn recording_the_force_on_each_panel_needs_panels() {
+        let config = |panels: &str| -> SimConfig {
+            toml::from_str(&format!(
+                r#"
+record_panel_forces = true
+[[satellites]]
+orbit = {{ type = "circular", altitude = 400 }}
+attitude = {{ inertia_diag = [1, 1, 1], mass = 5 }}
+{panels}
+"#
+            ))
+            .expect("parses")
+        };
+        let err = config("").validate().unwrap_err();
+        assert!(err.contains("no satellite has panels"), "{err}");
+        let plate = "[[satellites.panels]]\nnormal = [0, 0, 1]\narea = 1.0\ncd = 2.2";
+        config(plate).validate().expect("has panels");
+    }
 
     #[test]
     fn panels_reach_the_spec_as_a_shape() {

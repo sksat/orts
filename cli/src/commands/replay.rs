@@ -16,7 +16,7 @@ use orts::record::rerun_export::{RrdRow, load_rrd_data};
 use crate::commands::serve::protocol::{ClientMessage, WsMessage};
 use crate::satellite::SatelliteInfo;
 use crate::sim::core::{
-    HistoryState, ModelLoad, ModelLoads, downsample_states, make_history_state,
+    HistoryState, ModelLoad, ModelLoads, PanelLoad, downsample_states, make_history_state,
 };
 
 /// Pre-loaded replay data shared across connections.
@@ -167,7 +167,19 @@ fn history_state(row: &RrdRow, mu: f64, body_radius: f64) -> HistoryState {
             per_model: row
                 .model_loads
                 .iter()
-                .map(|load| ModelLoad::new(load.model.clone(), load.force, load.torque, vec![]))
+                .map(|load| {
+                    let panels = load.panels.iter().map(|p| PanelLoad {
+                        panel: p.panel,
+                        point_body_m: p.point,
+                        force_body_n: p.force,
+                    });
+                    ModelLoad::new(
+                        load.model.clone(),
+                        load.force,
+                        load.torque,
+                        panels.collect(),
+                    )
+                })
                 .collect(),
         },
         attitude,

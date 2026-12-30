@@ -4,15 +4,16 @@ import { recordedForces, recordedPanels } from "./recordedForces.js";
 import { rowToPoint } from "./rrdParseLogic.js";
 
 const force = (n: number): [number, number, number] => [n, 0, 0];
+const load = (model: string, n: number) => ({ model, force: force(n), panels: [] });
 
 describe("recordedForces", () => {
   it("adds up the models that compute one force, two of a name included", () => {
     expect(
       recordedForces([
-        { model: "zonal_gravity", force: force(9) },
-        { model: "panel_srp", force: force(1) },
-        { model: "panel_drag", force: force(2) },
-        { model: "panel_drag.2", force: force(3) },
+        load("zonal_gravity", 9),
+        load("panel_srp", 1),
+        load("panel_drag", 2),
+        load("panel_drag.2", 3),
       ]),
     ).toEqual([
       { kind: "drag", force: force(5), panels: [] },
@@ -21,7 +22,7 @@ describe("recordedForces", () => {
   });
 
   it("tells a satellite without them from a recording that does not say", () => {
-    expect(recordedForces([{ model: "zonal_gravity", force: force(9) }])).toEqual([]);
+    expect(recordedForces([load("zonal_gravity", 9)])).toEqual([]);
     expect(recordedForces([])).toBeUndefined();
   });
 });
@@ -41,10 +42,34 @@ describe("the force columns", () => {
     expect(at("1,2,,")).not.toHaveProperty("forces");
   });
 
+  it("say the force on each panel that has one, under any index", () => {
+    const vector = (key: string, unit: string) =>
+      ["x", "y", "z"].map((axis) => `${key}_body_${axis}_${unit}`);
+    const model = "panel_drag.2";
+    const names = [
+      ...vector(`${model}.force`, "N"),
+      ...[1, 10].flatMap((i) => [
+        ...vector(`${model}.panel.${i}.force`, "N"),
+        ...vector(`${model}.panel.${i}.point`, "m"),
+      ]),
+    ];
+    const header = parseHeaderLine(`# entity,t[s],x[km],y[km],z[km],${names.join(",")}`);
+    if (!header) throw new Error("the header must parse");
+    const at = (cells: string) => parseDataLineWithColumns(`a,10,7000,0,0,${cells}`, header);
+    const [near, far] = [
+      { panel: 1, model, force: [1, 0, 0], point: [0, 1, 0] },
+      { panel: 10, model, force: [2, 0, 0], point: [0, 0, 3] },
+    ];
+    expect(at("3,0,0,1,0,0,0,1,0,2,0,0,0,0,3")?.forces?.[0].panels).toEqual([near, far]);
+    expect(at("2,0,0,,,,,,,2,0,0,0,0,3")?.forces?.[0].panels).toEqual([far]);
+    expect(at("0,0,0,,,,,,,,,,,,")?.forces?.[0].panels).toEqual([]);
+  });
+
   it("are read from a decoded .rrd row", () => {
     const row = { t: 0, x: 7000, y: 0, z: 0, vx: 0, vy: 7.5, vz: 0, entity_path: "a" };
     expect(
-      rowToPoint({ ...row, forces: [{ model: "panel_drag", force: [-1e-4, 2e-5, 0] }] }).forces,
+      rowToPoint({ ...row, forces: [{ model: "panel_drag", force: [-1e-4, 2e-5, 0], panels: [] }] })
+        .forces,
     ).toEqual([drag]);
     expect(rowToPoint({ ...row, forces: [] })).not.toHaveProperty("forces");
     expect(rowToPoint(row)).not.toHaveProperty("forces");
