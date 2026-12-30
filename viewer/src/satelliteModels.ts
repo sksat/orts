@@ -58,7 +58,6 @@ interface BuiltInModel {
 }
 
 const VTAD = "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09";
-const MARS = "https://assets.science.nasa.gov/content/dam/science/psd/mars/resources/gltf_files";
 const CDS = "https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model";
 const PAGES = "https://science.nasa.gov";
 
@@ -173,20 +172,20 @@ const BUILT_IN_MODELS = {
   },
   mro: {
     label: "MRO",
-    url: `${MARS}/24884_MRO.glb`,
+    url: `${CDS}/mars-reconnaissance-orbiter-(mro)-(c)/Mars%20Reconnaissance%20Orbiter%20(MRO)%20(C).glb`,
     nativeSpan: 13.18,
     spanKm: 0.0136, // across the solar arrays
-    credit: "NASA/JPL-Caltech",
-    page: `${PAGES}/resource/mars-reconnaissance-orbiter-3d-model/`,
+    credit: "NASA/Brian E. Kumanchik, NASA/Christian A. Lopez",
+    page: `${PAGES}/3d-resources/mars-reconnaissance-orbiter-mro-c/`,
     names: ["MRO", "MARS RECONNAISSANCE ORBITER"],
   },
   maven: {
     label: "MAVEN",
-    url: `${MARS}/24882_Maven.glb`,
+    url: `${CDS}/mars-atmosphere-and-volatile-evolution-(maven)-(b)/Mars%20Atmosphere%20and%20Volatile%20EvolutioN%20(MAVEN)%20(B).glb`,
     nativeSpan: 13.126,
     spanKm: 0.0131, // the model, in metres: its antennas reach past the 11.4 m of the arrays
-    credit: "NASA/JPL-Caltech",
-    page: `${PAGES}/resource/maven-orbiter-3d-model/`,
+    credit: "NASA/Brian E. Kumanchik",
+    page: `${PAGES}/3d-resources/mars-atmosphere-and-volatile-evolution-maven-b/`,
     names: ["MAVEN"],
   },
 } as const satisfies Record<string, BuiltInModel>;
