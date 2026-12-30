@@ -98,7 +98,7 @@ export function AttitudeSceneContents({
   const span = NOMINAL_SPACECRAFT_SPAN;
   // Renders again when a model fails: the arrows are then sized for the marker.
   useSatelliteModelFailures();
-  const modelConfig = satId ? getSatelliteModelConfig(satId, satName, model) : null;
+  const modelConfig = satId != null ? getSatelliteModelConfig(satId, satName, model) : null;
   // TODO: a model registered without `nativeSpanUnits` cannot be normalised, so
   // it falls back to the registry's own scale — which is relative to a central
   // body radius this scene does not have, and will draw far too small. Every

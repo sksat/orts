@@ -255,7 +255,7 @@ export function readSatModelParam(): SatModelParam | null {
     if (parts.length !== 3 || !parts.every(Number.isFinite)) {
       return reject("satModelRotation must be three numbers in degrees, rx,ry,rz");
     }
-    const rad = parts.map((d) => (d * Math.PI) / 180);
+    const rad = parts.map((d) => d * (Math.PI / 180));
     rotation = [rad[0], rad[1], rad[2]];
   }
 

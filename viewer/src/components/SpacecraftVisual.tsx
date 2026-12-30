@@ -138,7 +138,7 @@ export function SpacecraftVisual({
   // Renders again when a model fails, so the marker takes its place.
   useSatelliteModelFailures();
   const modelConfig =
-    !attitudeRefused && satId ? getSatelliteModelConfig(satId, satName, model) : null;
+    !attitudeRefused && satId != null ? getSatelliteModelConfig(satId, satName, model) : null;
   // (dev/E2E only) Which of the two visuals this component selected.
   useEffect(() => {
     if (!satId) return;

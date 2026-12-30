@@ -378,9 +378,15 @@ describe("readSatModelParam", () => {
   it("reads the rotation in degrees", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=-90,0,180"));
     const rotation = readSatModelParam()?.model.rotation ?? [];
+    expect(rotation).toHaveLength(3);
     expect(rotation[0]).toBeCloseTo(-Math.PI / 2, 12);
     expect(rotation[1]).toBe(0);
     expect(rotation[2]).toBeCloseTo(Math.PI, 12);
+  });
+
+  it("gives a model that can be drawn for every rotation it accepts", () => {
+    history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=1e308,0,0"));
+    expect(() => resolveModelSpec(readSatModelParam()!.model)).not.toThrow();
   });
 
   it("refuses values it cannot use, rather than guessing a size or orientation", () => {

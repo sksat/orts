@@ -85,7 +85,8 @@ export function resolveModelSpec(spec: SatelliteModelSpec): SatelliteModelConfig
       throw new Error(`model "${url}": ${name} must be a positive number (got ${value})`);
     }
   }
-  if (rotation.length !== 3 || !rotation.every(Number.isFinite)) {
+  // By index, since `every` skips the holes of a sparse array.
+  if (rotation.length !== 3 || ![0, 1, 2].every((i) => Number.isFinite(rotation[i]))) {
     throw new Error(`model "${url}": rotation must be three finite angles (got ${rotation})`);
   }
   return {
