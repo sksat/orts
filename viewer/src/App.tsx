@@ -15,6 +15,8 @@ import { NADIR_NEEDS_LENGTH } from "./components/DirectionVectorControls.js";
 import { FarPlaneBeyondScene } from "./components/FarPlaneBeyondScene.js";
 import { GraphPanel } from "./components/GraphPanel.js";
 import { InitialCameraFit } from "./components/InitialCameraFit.js";
+import { ModelCredits } from "./components/ModelCredits.js";
+import type { ModelOverride, ModelSubject } from "./components/ModelSelector.js";
 import { OrbitOverlay } from "./components/OrbitOverlay.js";
 import type { OverlayPanel } from "./components/OverlayPanels.js";
 import panelStyles from "./components/OverlayPanels.module.css";
@@ -56,6 +58,7 @@ import {
 } from "./panelState.js";
 import type { ClientMessage } from "./protocol/generated/ClientMessage.js";
 import { DEFAULT_FRAME, type FrameOrientation, type ReferenceFrame } from "./referenceFrame.js";
+import { automaticModelName, BUILT_IN_MODEL_LABELS, type ModelCredit } from "./satelliteModels.js";
 import { type MarkerShape, readSatShapeParam, writeSatShapeParam } from "./satelliteShapes.js";
 import { computeLvlhAxes, DEFAULT_CAMERA_POSITION, SCENE_UP } from "./sceneFrame.js";
 import { useSourceRuntime } from "./sources/useSourceRuntime.js";
@@ -219,6 +222,35 @@ export function App() {
       return next;
     });
   }, []);
+
+  // The 3D model picked for a satellite, over the URL's and the one its name selects.
+  const [modelOverrides, setModelOverrides] = useState<ReadonlyMap<string, ModelOverride>>(
+    () => new Map(),
+  );
+  const handleModelOverride = useCallback((satId: string, model: ModelOverride | null) => {
+    setModelOverrides((prev) => {
+      const next = new Map(prev);
+      if (model == null) next.delete(satId);
+      else next.set(satId, model);
+      return next;
+    });
+  }, []);
+
+  // By view: the canvas of the view just left is still torn down, and may still
+  // report, after the other has mounted.
+  const [modelCredits, setModelCredits] = useState<Record<ViewMode, readonly ModelCredit[]>>({
+    orbit: [],
+    attitude: [],
+  });
+
+  const handleOrbitCredits = useCallback(
+    (orbit: readonly ModelCredit[]) => setModelCredits((prev) => ({ ...prev, orbit })),
+    [],
+  );
+  const handleAttitudeCredits = useCallback(
+    (attitude: readonly ModelCredit[]) => setModelCredits((prev) => ({ ...prev, attitude })),
+    [],
+  );
 
   const [simConfigOpen, setSimConfigOpen] = useState(false);
 
@@ -607,7 +639,8 @@ export function App() {
       if (!pos) continue;
       const visibleCount = snapshot.isLive ? undefined : snapshot.trailVisibleCounts.get(id);
       const drawStart = timeRange != null ? snapshot.trailDrawStarts.get(id) : undefined;
-      const given = satModelFor(satModel, id);
+      const picked = modelOverrides.get(id);
+      const given = picked == null ? satModelFor(satModel, id) : null;
       const trailDisplay =
         visibleCount != null || drawStart != null ? { visibleCount, drawStart } : undefined;
       list.push({
@@ -629,7 +662,7 @@ export function App() {
             ? [pos.qw, pos.qx, pos.qy, pos.qz]
             : undefined,
         name: satelliteNames?.get(id) ?? undefined,
-        model: given?.model,
+        model: picked ?? given?.model,
         // At the satellite's own time, so that one frozen at its last sample stops
         // moving with it.
         modelClipProgress: given ? clipProgressAt(given.clips, pos.t) : undefined,
@@ -646,6 +679,7 @@ export function App() {
     markerShapeOverrides,
     satelliteSimShapes,
     satModel,
+    modelOverrides,
     timeRange,
   ]);
 
@@ -746,6 +780,27 @@ export function App() {
   const attitudeSubjects = useMemo(
     () => spacecraft.map((s) => ({ id: s.id, name: s.name })),
     [spacecraft],
+  );
+
+  /** The spacecraft drawn, and what each is drawn with when nothing is picked. */
+  const modelSubjects = useMemo<ModelSubject[]>(
+    () =>
+      spacecraft.map(({ id, name }) => {
+        const model = satModelFor(satModel, id)?.model;
+        const builtIn =
+          model == null ? automaticModelName(id, name) : "builtIn" in model ? model.builtIn : null;
+        return {
+          id,
+          name,
+          automatic:
+            builtIn != null
+              ? BUILT_IN_MODEL_LABELS[builtIn]
+              : model != null
+                ? "from URL"
+                : "marker",
+        };
+      }),
+    [spacecraft, satModel],
   );
 
   /**
@@ -1107,6 +1162,7 @@ export function App() {
               textureVersion={textureRevision}
               textureBaseUrl={textureBaseUrl}
               cameraFrom={cameraFrom ?? undefined}
+              onModelCreditsChange={handleOrbitCredits}
             />
           ) : (
             attitudeBody != null && (
@@ -1118,6 +1174,7 @@ export function App() {
                 time={snapshot.currentTime}
                 defaultMarkerShape={defaultMarkerShape}
                 directionVectors={directionVectors}
+                onModelCreditsChange={handleAttitudeCredits}
               />
             )
           )}
@@ -1182,6 +1239,9 @@ export function App() {
               onDefaultMarkerShapeChange={setDefaultMarkerShape}
               markerShapeOverrides={markerShapeOverrides}
               onMarkerShapeOverride={handleMarkerShapeOverride}
+              modelSubjects={modelSubjects}
+              modelOverrides={modelOverrides}
+              onModelOverride={handleModelOverride}
               directionVectors={directionVectors}
               onDirectionVectorsChange={setDirectionVectors}
               centredSatelliteId={centredSatelliteId}
@@ -1214,6 +1274,9 @@ export function App() {
               }
               directionVectors={directionVectors}
               onDirectionVectorsChange={setDirectionVectors}
+              modelSubjects={modelSubjects.filter((s) => s.id === attitudeSubjectId)}
+              modelOverrides={modelOverrides}
+              onModelOverride={handleModelOverride}
               hasBody={attitudeBody != null}
               bodyAxesDrawn={attitudeBodyAxesDrawn}
               openPanel={panels.overlay}
@@ -1243,6 +1306,12 @@ export function App() {
           )}
         </div>
         <div className={hudStyles.bottom}>
+          {(view === "orbit" || attitudeBody != null) && (
+            <ModelCredits
+              credits={modelCredits[view]}
+              style={{ width: "fit-content", margin: "0 0 6px auto" }}
+            />
+          )}
           {showPlaybackBar && (
             <PlaybackBar
               isPlaying={realtimePlayback.snapshot.isPlaying}

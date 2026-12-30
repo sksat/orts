@@ -18,24 +18,65 @@ export interface SatelliteModelConfig {
    * Used to compute true-scale: trueScale = (physicalSpanKm / bodyRadius) / nativeSpanUnits.
    */
   nativeSpanUnits?: number;
+  /** Where the model comes from, to show while it is drawn. */
+  credit?: ModelCredit;
 }
 
-const MODEL_REGISTRY: Record<string, SatelliteModelConfig> = {
-  iss: {
-    modelUrl:
-      "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09/i/ISS_stationary.glb",
-    scale: 0.0003,
-    rotation: [0, 0, 0],
-    physicalSpanKm: 0.109, // ~109 m
-    nativeSpanUnits: 111.99,
-  },
-};
+/** Who made a model that is being drawn. */
+export interface ModelCredit {
+  /** The model's name, e.g. `"ISS"`. */
+  name: string;
+  /** Whom to credit, e.g. `"NASA VTAD"`. */
+  credit: string;
+  /** The page that distributes the model. */
+  url: string;
+}
 
 /**
- * The ISS entry's drawn size, in central-body radii (about 0.034). A model given
- * without its own scale is drawn this large, so it reads like the built-in one.
+ * How large an enlarged spacecraft is drawn, in central-body radii, when its model
+ * comes without its own scale.
  */
-export const DEFAULT_MODEL_DISPLAY_SPAN = 0.0003 * 111.99;
+export const DEFAULT_MODEL_DISPLAY_SPAN = 0.0336;
+
+interface BuiltInModel {
+  /** Shown in the model selector and in the credit. */
+  label: string;
+  url: string;
+  /** Largest extent of the glTF scene's bounding box, in its own units. */
+  nativeSpan: number;
+  /** The real spacecraft's extent along the same axis, in km. */
+  spanKm: number;
+  credit: string;
+  /** The page that distributes the model. */
+  page: string;
+  /** Satellite names that select this model on their own, in upper case (see {@link automaticModelName}). */
+  names: readonly string[];
+}
+
+const BUILT_IN_MODELS = {
+  iss: {
+    label: "ISS",
+    url: "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09/i/ISS_stationary.glb",
+    nativeSpan: 111.99,
+    spanKm: 0.109,
+    credit: "NASA VTAD",
+    page: "https://science.nasa.gov/resource/international-space-station-3d-model/",
+    names: ["ISS"],
+  },
+} as const satisfies Record<string, BuiltInModel>;
+
+/** A model the viewer knows where to load, by name. */
+export type BuiltInModelName = keyof typeof BUILT_IN_MODELS;
+
+/** The built-in models' names, and what to call each in a list. */
+export const BUILT_IN_MODEL_LABELS = Object.fromEntries(
+  Object.entries(BUILT_IN_MODELS).map(([name, { label }]) => [name, label]),
+) as Record<BuiltInModelName, string>;
+
+export function isBuiltInModelName(name: string): name is BuiltInModelName {
+  // Own keys only: `in` would also find `constructor`.
+  return Object.keys(BUILT_IN_MODELS).includes(name);
+}
 
 /**
  * A 3D model to draw a spacecraft with. The spacecraft's attitude turns it; with
@@ -69,6 +110,57 @@ export interface SatelliteModelSpec {
    * axes to the spacecraft body axes. Default: the axes coincide.
    */
   rotation?: [number, number, number] | undefined;
+}
+
+/**
+ * A built-in model with some of its values replaced. The built-in models' axes
+ * have not been matched to the spacecraft's body axes; `rotation` does that.
+ */
+export interface BuiltInModelSpec {
+  builtIn: BuiltInModelName;
+  /** As {@link SatelliteModelSpec.spanKm}. Default: the real spacecraft's. */
+  spanKm?: number | undefined;
+  /** As {@link SatelliteModelSpec.scale}. */
+  scale?: number | undefined;
+  /** As {@link SatelliteModelSpec.rotation}. */
+  rotation?: [number, number, number] | undefined;
+}
+
+/**
+ * What to draw a spacecraft with: your own glTF, a built-in model by name, or
+ * `"marker"` for the marker even where a built-in model fits the name.
+ */
+export type SatelliteModelChoice =
+  | SatelliteModelSpec
+  | BuiltInModelSpec
+  | BuiltInModelName
+  | "marker";
+
+/** A {@link SatelliteModelChoice} the renderer can draw. */
+export type ResolvedModelChoice = SatelliteModelConfig | "marker";
+
+/** Throws on a name that is not built in, and on what {@link resolveModelSpec} throws on. */
+export function resolveModelChoice(choice: SatelliteModelChoice): ResolvedModelChoice {
+  if (choice === "marker") return choice;
+  if (typeof choice === "object" && "url" in choice) return resolveModelSpec(choice);
+  const { builtIn, spanKm, scale, rotation } =
+    typeof choice === "string" ? ({ builtIn: choice } as BuiltInModelSpec) : choice;
+  if (!isBuiltInModelName(builtIn)) {
+    throw new Error(
+      `no built-in model "${builtIn}" (there are: ${Object.keys(BUILT_IN_MODELS).join(", ")})`,
+    );
+  }
+  const model = BUILT_IN_MODELS[builtIn];
+  return {
+    ...resolveModelSpec({
+      url: model.url,
+      nativeSpan: model.nativeSpan,
+      spanKm: spanKm ?? model.spanKm,
+      scale,
+      rotation,
+    }),
+    credit: { name: model.label, credit: model.credit, url: model.page },
+  };
 }
 
 /**
@@ -147,31 +239,56 @@ export function useSatelliteModelFailures(): number {
   );
 }
 
-/** Name patterns that map to a registry key. */
-const NAME_PATTERNS: ReadonlyArray<{ pattern: RegExp; key: string }> = [
-  { pattern: /ISS/i, key: "iss" },
-];
-
 /**
- * Which model a satellite is drawn with: the one its caller supplied, else a
- * built-in one for its id or name. Null for none, which is also the answer for a
- * model that failed to load.
+ * Which model a satellite is drawn with: the one its caller chose, else a
+ * built-in one for its id or name. Null for the marker, which is also the answer
+ * for a model that failed to load.
  */
 export function getSatelliteModelConfig(
   satId: string,
   satName?: string | null,
-  supplied?: SatelliteModelConfig | null,
+  chosen?: ResolvedModelChoice | null,
 ): SatelliteModelConfig | null {
-  const config = supplied ?? lookUpBuiltInModel(satId, satName);
+  if (chosen === "marker") return null;
+  const config = chosen ?? automaticModelConfig(satId, satName);
   return config != null && !failedModelUrls.has(config.modelUrl) ? config : null;
 }
 
-function lookUpBuiltInModel(satId: string, satName?: string | null): SatelliteModelConfig | null {
-  if (MODEL_REGISTRY[satId]) return MODEL_REGISTRY[satId];
-  if (satName) {
-    for (const { pattern, key } of NAME_PATTERNS) {
-      if (pattern.test(satName)) return MODEL_REGISTRY[key] ?? null;
-    }
+/** Resolved once, so that a satellite keeps the same object from render to render. */
+const builtInConfigs = new Map<string, SatelliteModelConfig>();
+
+function automaticModelConfig(
+  satId: string,
+  satName: string | null | undefined,
+): SatelliteModelConfig | null {
+  const name = automaticModelName(satId, satName);
+  if (name == null) return null;
+  let config = builtInConfigs.get(name);
+  if (config == null) {
+    config = resolveModelChoice(name) as SatelliteModelConfig;
+    builtInConfigs.set(name, config);
+  }
+  return config;
+}
+
+/**
+ * The built-in model for a satellite whose id is the model's name, or whose own
+ * name is one the model is registered under. The whole name has to match, less a
+ * final parenthesis as in `ISS (ZARYA)`: a part of it would also find
+ * `ISS DEB` and `MISSION`.
+ */
+export function automaticModelName(
+  satId: string,
+  satName?: string | null,
+): BuiltInModelName | null {
+  if (isBuiltInModelName(satId)) return satId;
+  const name = satName
+    ?.replace(/\s*\([^()]*\)\s*$/, "")
+    .trim()
+    .toUpperCase();
+  if (!name) return null;
+  for (const [key, { names }] of Object.entries(BUILT_IN_MODELS)) {
+    if ((names as readonly string[]).includes(name)) return key as BuiltInModelName;
   }
   return null;
 }

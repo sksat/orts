@@ -1,5 +1,8 @@
 import { Canvas } from "@react-three/fiber";
+import { useCallback, useState } from "react";
 import { CameraViewProbe } from "../components/CameraViewProbe.js";
+import { ModelCredits } from "../components/ModelCredits.js";
+import type { ModelCredit } from "../satelliteModels.js";
 import { DEFAULT_CAMERA_POSITION, SCENE_UP } from "../sceneFrame.js";
 import { OrbitScene } from "./OrbitScene.js";
 import type { OrbitViewerProps } from "./types.js";
@@ -26,9 +29,27 @@ import type { OrbitViewerProps } from "./types.js";
  * />
  * ```
  */
-export function OrbitViewer({ className, style, canvas, ...sceneProps }: OrbitViewerProps) {
+export function OrbitViewer({
+  className,
+  style,
+  canvas,
+  modelCredits = true,
+  onModelCreditsChange,
+  ...sceneProps
+}: OrbitViewerProps) {
+  const [credits, setCredits] = useState<readonly ModelCredit[]>([]);
+  const handleCredits = useCallback(
+    (next: readonly ModelCredit[]) => {
+      setCredits(next);
+      onModelCreditsChange?.(next);
+    },
+    [onModelCreditsChange],
+  );
   return (
-    <div className={className} style={{ width: "100%", height: "100%", ...style }}>
+    <div
+      className={className}
+      style={{ position: "relative", width: "100%", height: "100%", ...style }}
+    >
       {/* Set the camera up via the prop rather than mutating the global
           THREE.Object3D.DEFAULT_UP: a library shouldn't change a global that
           affects the embedder's own Three.js objects. The camera rig keeps
@@ -45,8 +66,11 @@ export function OrbitViewer({ className, style, canvas, ...sceneProps }: OrbitVi
         gl={{ logarithmicDepthBuffer: true, ...canvas?.gl }}
       >
         <CameraViewProbe />
-        <OrbitScene {...sceneProps} />
+        <OrbitScene {...sceneProps} onModelCreditsChange={handleCredits} />
       </Canvas>
+      {modelCredits && (
+        <ModelCredits credits={credits} style={{ position: "absolute", right: 8, bottom: 8 }} />
+      )}
     </div>
   );
 }

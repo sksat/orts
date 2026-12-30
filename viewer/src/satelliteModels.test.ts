@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  automaticModelName,
   computeTrueModelScale,
   DEFAULT_MODEL_DISPLAY_SPAN,
   getSatelliteModelConfig,
   reportSatelliteModelFailure,
+  resolveModelChoice,
   resolveModelSpec,
   type SatelliteModelConfig,
 } from "./satelliteModels.js";
@@ -26,6 +28,48 @@ describe("getSatelliteModelConfig", () => {
   it("returns null for unknown satellite", () => {
     expect(getSatelliteModelConfig("unknown")).toBeNull();
     expect(getSatelliteModelConfig("12345", "NOAA 19")).toBeNull();
+  });
+});
+
+describe("automaticModelName", () => {
+  it("matches the id, or the whole name less a final parenthesis", () => {
+    expect(automaticModelName("iss")).toBe("iss");
+    for (const name of ["ISS", "iss", "ISS (ZARYA)", "ISS (NAUKA) ", " Iss"]) {
+      expect(automaticModelName("25544", name), name).toBe("iss");
+    }
+  });
+
+  it("does not take a name that only contains one", () => {
+    for (const name of ["MISSION", "ISS DEB", "ISS-1", "PROGRESS (ISS)", "(ISS)", "", null]) {
+      expect(automaticModelName("12345", name), String(name)).toBeNull();
+    }
+    expect(automaticModelName("constructor")).toBeNull();
+  });
+});
+
+describe("resolveModelChoice", () => {
+  it("draws the marker when asked to, even where a built-in model matches", () => {
+    expect(resolveModelChoice("marker")).toBe("marker");
+    expect(getSatelliteModelConfig("iss", "ISS (ZARYA)", "marker")).toBeNull();
+  });
+
+  it("finds a built-in model by name, with its credit", () => {
+    const byName = resolveModelChoice("iss");
+    expect(byName).toEqual(getSatelliteModelConfig("iss"));
+    expect(byName).toMatchObject({ credit: { name: "ISS", credit: "NASA VTAD" } });
+    expect(resolveModelChoice({ builtIn: "iss" })).toEqual(byName);
+  });
+
+  it("replaces a built-in model's rotation, scale and real span, and checks them", () => {
+    const rotation: [number, number, number] = [0, Math.PI / 2, 0];
+    expect(
+      resolveModelChoice({ builtIn: "iss", rotation, scale: 0.001, spanKm: 0.2 }),
+    ).toMatchObject({ rotation, scale: 0.001, physicalSpanKm: 0.2, nativeSpanUnits: 111.99 });
+    expect(() => resolveModelChoice({ builtIn: "iss", scale: 0 })).toThrow("scale");
+  });
+
+  it("throws on a name it has no model for", () => {
+    expect(() => resolveModelChoice("nope" as "iss")).toThrow('no built-in model "nope"');
   });
 });
 

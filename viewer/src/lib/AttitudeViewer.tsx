@@ -1,8 +1,11 @@
 import { Canvas } from "@react-three/fiber";
+import { useCallback, useState } from "react";
 import { usableDirection, usablePosition, usableProjection } from "../cameraProps.js";
 import { CameraViewProbe } from "../components/CameraViewProbe.js";
 import { FarPlaneBeyondScene } from "../components/FarPlaneBeyondScene.js";
 import { InitialCameraFit } from "../components/InitialCameraFit.js";
+import { ModelCredits } from "../components/ModelCredits.js";
+import type { ModelCredit } from "../satelliteModels.js";
 import { SCENE_UP } from "../sceneFrame.js";
 import {
   cameraDistanceForSpan,
@@ -57,7 +60,22 @@ const DEFAULT_CAMERA_POSITION: [number, number, number] = (() => {
  * />
  * ```
  */
-export function AttitudeViewer({ className, style, canvas, ...sceneProps }: AttitudeViewerProps) {
+export function AttitudeViewer({
+  className,
+  style,
+  canvas,
+  modelCredits = true,
+  onModelCreditsChange,
+  ...sceneProps
+}: AttitudeViewerProps) {
+  const [credits, setCredits] = useState<readonly ModelCredit[]>([]);
+  const handleCredits = useCallback(
+    (next: readonly ModelCredit[]) => {
+      setCredits(next);
+      onModelCreditsChange?.(next);
+    },
+    [onModelCreditsChange],
+  );
   // The default near plane is the scale the fit assumes; a caller's is checked
   // against what this view draws around the origin.
   const projection = usableProjection(
@@ -78,7 +96,10 @@ export function AttitudeViewer({ className, style, canvas, ...sceneProps }: Atti
   // helper always mounts.
   const framingIsOurs = position === DEFAULT_CAMERA_POSITION;
   return (
-    <div className={className} style={{ width: "100%", height: "100%", ...style }}>
+    <div
+      className={className}
+      style={{ position: "relative", width: "100%", height: "100%", ...style }}
+    >
       <Canvas
         camera={{
           ...canvas?.camera,
@@ -92,8 +113,11 @@ export function AttitudeViewer({ className, style, canvas, ...sceneProps }: Atti
         <InitialCameraFit fov={projection.fov} reframe={framingIsOurs} />
         {/* Only for a plane this component chose. A caller's `far` is theirs. */}
         {projection.farIsDefault && <FarPlaneBeyondScene span={NOMINAL_SPACECRAFT_SPAN} />}
-        <AttitudeScene {...sceneProps} />
+        <AttitudeScene {...sceneProps} onModelCreditsChange={handleCredits} />
       </Canvas>
+      {modelCredits && (
+        <ModelCredits credits={credits} style={{ position: "absolute", right: 8, bottom: 8 }} />
+      )}
     </div>
   );
 }
