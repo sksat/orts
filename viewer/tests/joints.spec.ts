@@ -80,7 +80,7 @@ async function open(page: Page, query: string, boom = "boom"): Promise<void> {
     );
     ws.send(JSON.stringify({ type: "history", states: states.slice(0, -1) }));
     ws.send(JSON.stringify({ type: "state", ...states[states.length - 1] }));
-    ws.on("message", (data) => {
+    ws.onMessage((data) => {
       const msg = JSON.parse(data.toString());
       if (msg.type !== "query_range") return;
       ws.send(
