@@ -99,7 +99,11 @@ export function EarthBody({
     setReady(false);
     Promise.all([loadTexture(dayTexturePath), loadTexture(nightTexturePath)]).then(
       ([dayMap, nightMap]) => {
-        if (cancelled || !dayMap || !nightMap) return;
+        if (cancelled || !dayMap || !nightMap) {
+          dayMap?.dispose();
+          nightMap?.dispose();
+          return;
+        }
         materialRef.current = new THREE.ShaderMaterial({
           uniforms: {
             dayMap: { value: dayMap },
@@ -116,6 +120,12 @@ export function EarthBody({
     );
     return () => {
       cancelled = true;
+      // Neither the mesh nor React frees a material given by reference.
+      const material = materialRef.current;
+      materialRef.current = null;
+      material?.uniforms.dayMap.value.dispose();
+      material?.uniforms.nightMap.value.dispose();
+      material?.dispose();
     };
   }, [dayTexturePath, nightTexturePath]);
 

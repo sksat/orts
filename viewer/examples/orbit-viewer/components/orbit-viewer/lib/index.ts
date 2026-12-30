@@ -4,11 +4,17 @@ export {
   type BodyTexture,
   DEFAULT_BODIES,
 } from "../bodies.js";
+// Where the orbit camera starts (OrbitScene.cameraFrom).
+export type { CameraFrom } from "../cameraFrom.js";
 // Which reference-direction arrows a scene draws (AttitudeScene.directionVectors).
 export type { DirectionVectorOptions } from "../directionVectors.js";
+// 3D model for a satellite (SatelliteState.model / AttitudeBodyState.model) and
+// where its moving parts are (modelClipProgress).
+export { clipProgressAt, type ModelClipProgress, type ModelClipSchedule } from "../modelClips.js";
 // Streaming trail buffer (SatelliteState.trailBuffer): the built-in buffer, its
 // read contract, the point type it holds, and adapters to fill one from TrailPoints.
 export type { OrbitPoint } from "../orbit.js";
+export type { SatelliteModelSpec } from "../satelliteModels.js";
 // Marker shape for a satellite (SatelliteState.markerShape / defaultMarkerShape).
 export type { MarkerShape } from "../satelliteShapes.js";
 // Camera up convention: initialise a bring-your-own `<Canvas>` camera with it

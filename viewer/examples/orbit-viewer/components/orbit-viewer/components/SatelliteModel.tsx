@@ -1,7 +1,9 @@
 import { useGLTF } from "@react-three/drei";
-import { useEffect, useMemo, useRef } from "react";
+import { useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { IS_DEV } from "../env.js";
+import { createModelInstance, type ModelClipProgress } from "../modelClips.js";
 import type { SatelliteModelConfig } from "../satelliteModels.js";
 
 interface SatelliteModelProps {
@@ -16,6 +18,18 @@ interface SatelliteModelProps {
    * scene units are not central-body radii (the attitude view) sets its own.
    */
   scale?: number;
+  /** Where the model's animation clips are; none leaves it as the glTF has it. */
+  clipProgress?: ModelClipProgress;
+}
+
+const NO_CLIPS: ModelClipProgress = {};
+
+/** What was warned about already: each remount and each satellite would repeat it. */
+const warned = new Set<string>();
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(message);
 }
 
 export function SatelliteModel({
@@ -23,9 +37,21 @@ export function SatelliteModel({
   config,
   quaternion,
   scale = config.scale,
+  clipProgress = NO_CLIPS,
 }: SatelliteModelProps) {
-  const { scene } = useGLTF(config.modelUrl);
-  const cloned = useMemo(() => scene.clone(true), [scene]);
+  const { scene, animations } = useGLTF(config.modelUrl);
+  const model = useMemo(
+    () => createModelInstance(scene, animations, warnOnce),
+    [scene, animations],
+  );
+  useEffect(() => () => model.dispose(), [model]);
+  const invalidate = useThree((state) => state.invalidate);
+  // Before paint, so that a model never shows a frame of the pose in its file.
+  useLayoutEffect(() => {
+    model.setClipProgress(clipProgress);
+    // A canvas with `frameloop="demand"` draws only when it is told of a change.
+    invalidate();
+  }, [model, clipProgress, invalidate]);
   const groupRef = useRef<THREE.Group>(null);
 
   // Dev-time measurement: log the model's native bounding box span
@@ -65,7 +91,7 @@ export function SatelliteModel({
     // during the commit that drops the quaternion, so the effect would find no
     // group and the model would keep the rotation the last good sample gave it.
     <group position={position} ref={groupRef}>
-      <primitive object={cloned} scale={scale} rotation={config.rotation} />
+      <primitive object={model.object} scale={scale} rotation={config.rotation} />
     </group>
   );
 }

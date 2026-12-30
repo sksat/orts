@@ -96,6 +96,18 @@ export function resolveBodyDefinitions(custom?: BodyDefinitions): BodyDefinition
   return custom ? { ...DEFAULT_BODIES, ...custom } : DEFAULT_BODIES;
 }
 
+/** A central body as the scene takes it. */
+export interface CentralBodyChoice {
+  id: string;
+  radiusKm: number;
+}
+
+/** The body the viewer opens on unless told otherwise. */
+export const DEFAULT_CENTRAL_BODY: CentralBodyChoice = {
+  id: "earth",
+  radiusKm: DEFAULT_BODIES.earth.radiusKm,
+};
+
 /** Look up a body's render definition, falling back to a flat grey sphere. */
 export function getBodyRenderInfo(bodyId: string, bodies: BodyDefinitions): BodyDefinition {
   return bodies[bodyId] ?? UNKNOWN_BODY;
@@ -104,22 +116,4 @@ export function getBodyRenderInfo(bodyId: string, bodies: BodyDefinitions): Body
 /** Get a body's radius in km, or null if it's not one of the scene's bodies. */
 export function getBodyRadius(bodyId: string, bodies: BodyDefinitions): number | null {
   return bodies[bodyId]?.radiusKm ?? null;
-}
-
-/**
- * Extract a body id from an orts server entity path, or null if it's a
- * satellite / not one of the scene's bodies.
- *
- * Convention (orts-server specific — kept internal, not part of the public API):
- * - `/world/sat/*` → satellite (null)
- * - `/world/<bodyId>` where `<bodyId>` is in `bodies` → that body
- */
-export function entityPathToBodyId(entityPath: string, bodies: BodyDefinitions): string | null {
-  if (entityPath.startsWith("/world/sat/")) return null;
-  const segments = entityPath.split("/").filter(Boolean);
-  if (segments.length >= 2 && segments[0] === "world") {
-    const candidate = segments[segments.length - 1];
-    if (candidate in bodies) return candidate;
-  }
-  return null;
 }

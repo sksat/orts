@@ -1,7 +1,12 @@
 import { OrbitControls, type OrbitControlsProps } from "@react-three/drei";
 import type { DirectionVector } from "../directionVectors.js";
 import type { Quat, Vec3 } from "../displayFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import type { ModelClipProgress } from "../modelClips.js";
+import {
+  getSatelliteModelConfig,
+  type SatelliteModelConfig,
+  useSatelliteModelFailures,
+} from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import {
   axisLengthForSpan,
@@ -48,6 +53,10 @@ export interface AttitudeSceneContentsProps {
   quaternion?: Quat;
   satId?: string;
   satName?: string | null;
+  /** The model the caller supplied, if any. */
+  model?: SatelliteModelConfig | null;
+  /** Where the model's animation clips are. */
+  modelClipProgress?: ModelClipProgress;
   color?: number;
   /** Per-spacecraft marker shape override. */
   markerShape?: MarkerShape | null;
@@ -80,6 +89,8 @@ export function AttitudeSceneContents({
   quaternion,
   satId,
   satName,
+  model,
+  modelClipProgress,
   color,
   markerShape,
   defaultMarkerShape,
@@ -89,7 +100,9 @@ export function AttitudeSceneContents({
   axes = true,
 }: AttitudeSceneContentsProps) {
   const span = NOMINAL_SPACECRAFT_SPAN;
-  const modelConfig = satId ? getSatelliteModelConfig(satId, satName) : null;
+  // Renders again when a model fails: the arrows are then sized for the marker.
+  useSatelliteModelFailures();
+  const modelConfig = satId != null ? getSatelliteModelConfig(satId, satName, model) : null;
   // TODO: a model registered without `nativeSpanUnits` cannot be normalised, so
   // it falls back to the registry's own scale — which is relative to a central
   // body radius this scene does not have, and will draw far too small. Every
@@ -133,6 +146,8 @@ export function AttitudeSceneContents({
         quaternion={quaternion}
         satId={satId}
         satName={satName}
+        model={model}
+        modelClipProgress={modelClipProgress}
         color={color}
         markerShape={shape}
         markerSize={span / 2}

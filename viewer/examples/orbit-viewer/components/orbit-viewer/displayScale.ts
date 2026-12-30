@@ -11,7 +11,7 @@ export interface DisplayScaleProfile {
 
   /** Camera near plane in scene units. */
   cameraNear: number;
-  /** Camera far plane in scene units. */
+  /** Camera far plane in scene units, at least; see {@link cameraFarPlane}. */
   cameraFar: number;
 
   /** OrbitControls minimum distance in scene units. */
@@ -105,4 +105,15 @@ export function computeSceneAmplification(
   // Sphere fallback: ratio of exaggerated sphere to true physical radius
   const trueRadius = DEFAULT_SATELLITE_SIZE_KM / centralBodyRadius;
   return BODY_CENTERED_PROFILE.sphereFallbackRadius / trueRadius;
+}
+
+/**
+ * The camera's far plane for a scene whose environment is drawn `amplification`
+ * times larger, in scene units: the profile's own, or as many central-body radii
+ * as the body-centred view reaches when that is farther. The amplification is in
+ * inverse proportion to the spacecraft's size, so any fixed plane leaves the
+ * central body behind it for a small enough spacecraft.
+ */
+export function cameraFarPlane(profile: DisplayScaleProfile, amplification: number): number {
+  return Math.max(profile.cameraFar, BODY_CENTERED_PROFILE.cameraFar * amplification);
 }
