@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Pacing } from "../protocol/generated/Pacing.js";
 import type { SimConfig } from "../protocol/generated/SimConfig.js";
 import { SimConfigForm } from "./SimConfigForm.js";
@@ -17,17 +18,31 @@ export function SimConfigModal({
   serverDefaultPacing,
   onClose,
 }: SimConfigModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  // `showModal` is what makes it modal: focus stays inside and Escape closes it.
+  useEffect(() => {
+    if (isOpen) dialogRef.current?.showModal();
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
+  // Closed by the element, which returns focus to the button that opened it and
+  // then reports the close; unmounting it alone would drop the focus.
+  const close = () => dialogRef.current?.close();
+
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismiss is mouse-only by design
-    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop overlay
-    <div className={styles.backdrop} onClick={onClose}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: stopPropagation for modal content */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: handled by backdrop */}
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <SimConfigForm onStart={onStart} serverDefaultPacing={serverDefaultPacing} />
-      </div>
-    </div>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes the dialog from the keyboard
+    <dialog
+      ref={dialogRef}
+      className={styles.modal}
+      aria-label="Configure simulation"
+      onClose={onClose}
+      // The backdrop belongs to the dialog element, and the form fills the rest.
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <SimConfigForm onStart={onStart} onCancel={close} serverDefaultPacing={serverDefaultPacing} />
+    </dialog>
   );
 }

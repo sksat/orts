@@ -1,0 +1,94 @@
+/* What does not fit scrolls as one column instead of running over what is below.
+   The padding leaves room for the focus outline of a button at the edge. */
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--orts-space-md);
+  align-self: stretch;
+  /* The row of buttons, however much the file's message below takes. */
+  min-height: 44px;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--orts-space-sm);
+  max-width: 100%;
+}
+
+.opener {
+  display: flex;
+  align-items: center;
+  gap: var(--orts-space-md);
+  max-width: 100%;
+  background: var(--orts-bg-panel);
+}
+
+.summary {
+  display: flex;
+  min-width: 0;
+}
+
+.axes {
+  flex: none;
+  white-space: pre;
+}
+
+.centre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-right: 1.5px solid var(--orts-text-secondary);
+  border-bottom: 1.5px solid var(--orts-text-secondary);
+  transform: rotate(45deg);
+}
+
+.opener[aria-expanded="true"] .caret {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+
+.panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  /* One row of controls, when what is below it needs the rest. */
+  min-height: 56px;
+  padding: var(--orts-space-lg);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-panel-radius);
+  pointer-events: auto;
+}
+
+.notice {
+  flex: none;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 8em;
+  padding: var(--orts-space-sm) var(--orts-space-lg);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-control-radius);
+  color: var(--orts-text-secondary);
+  pointer-events: auto;
+}
+
+.panel[hidden] {
+  display: none;
+}

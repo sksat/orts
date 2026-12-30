@@ -2366,8 +2366,20 @@ section is subdivided by package.
 
 #### Changed
 - A file that has finished loading pauses at its end and is replayed: the
-  playback bar shows Replay with no Live button, playback that reaches the end
+  playback bar shows Replay with no `Go to live`, playback that reaches the end
   pauses there, and the chart is drawn from DuckDB. ([#608](https://github.com/sksat/orts/pull/608))
+- The orbit and attitude views fill the window, with the panels over them. The
+  frame, the display settings and the run's conditions open from the buttons at
+  the left, and the charts from `Charts` at the right. Opening or closing one
+  leaves the scene at the same size, where folding the charts used to resize it.
+  In a window up to 900 px wide one of them is open at a time and the charts start
+  closed; at 390 px, a phone's width, the charts used to leave the scene 29 px.
+  ([#661](https://github.com/sksat/orts/pull/661))
+- The buttons name what they act on. `Pause simulation` and `Stop simulation`
+  act on the server's run, and `Pause playback` on what the viewer shows; the
+  first and the last were both `Pause`. `Load File` is now `Open file`, and
+  `Cancel` or Escape leaves the simulation form.
+  ([#661](https://github.com/sksat/orts/pull/661))
 - **Breaking:** `SatelliteState` says which of three things a satellite states
   about its orientation. `attitude` had no way to express "an orientation was
   claimed and cannot be used", so a caller holding that fact had to pass values

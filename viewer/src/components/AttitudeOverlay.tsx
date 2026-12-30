@@ -1,8 +1,10 @@
-import styles from "../App.module.css";
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { AttitudeFrame } from "../lib/types.js";
+import type { OverlayPanelId } from "../panelState.js";
 import { DirectionVectorControls } from "./DirectionVectorControls.js";
 import selectorStyles from "./FrameSelector.module.css";
+import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
+import styles from "./OverlayPanels.module.css";
 import { SceneLegend } from "./SceneLegend.js";
 import { type SegmentedOption, SegmentedToggle } from "./SegmentedToggle.js";
 
@@ -34,6 +36,10 @@ export interface AttitudeOverlayProps {
   bodyFixedUnavailable?: string;
   sunUnavailable?: string;
   nadirUnavailable?: string;
+  openPanel: OverlayPanelId | null;
+  onTogglePanel: (id: OverlayPanelId) => void;
+  /** The run's conditions, once a source has said what they are. */
+  runPanel: OverlayPanel | null;
   directionVectors: DirectionVectorOptions;
   onDirectionVectorsChange: (value: DirectionVectorOptions) => void;
   /**
@@ -53,7 +59,7 @@ export interface AttitudeOverlayProps {
  * The attitude view's overlay controls: which spacecraft, which display
  * orientation, which reference-direction arrows, and what the colours mean.
  *
- * A fragment, like the orbit view's overlay: the app owns the overlay area.
+ * Panels, like the orbit view's: the app owns which of them is open.
  *
  * Every option whose input the current data lacks is disabled with the reason
  * rather than left selectable — the scene falls back safely, but a control that
@@ -69,6 +75,9 @@ export function AttitudeOverlay({
   bodyFixedUnavailable,
   sunUnavailable,
   nadirUnavailable,
+  openPanel,
+  onTogglePanel,
+  runPanel,
   directionVectors,
   onDirectionVectorsChange,
   hasBody,
@@ -106,46 +115,67 @@ export function AttitudeOverlay({
       ? "Waiting for spacecraft data"
       : "This spacecraft has no attitude";
 
+  const subject = satellites.find((sat) => sat.id === selectedSatelliteId);
+  const orientationText = orientationOptions.find((o) => o.value === orientation)?.label ?? "";
+
   return (
-    <>
-      <div className={selectorStyles.frameSelector}>
-        <div className={selectorStyles.row}>
-          <label className={selectorStyles.label} htmlFor="attitude-spacecraft">
-            Spacecraft
-          </label>
-          <select
-            id="attitude-spacecraft"
-            className={selectorStyles.select}
-            data-testid="attitude-spacecraft-select"
-            value={selectedSatelliteId ?? ""}
-            onChange={(e) => onSelectedSatelliteChange(e.target.value)}
-          >
-            {satellites.map((sat) => (
-              <option key={sat.id} value={sat.id}>
-                {sat.name ?? sat.id}
-              </option>
-            ))}
-          </select>
-        </div>
-        <SegmentedToggle
-          value={orientation}
-          options={orientationOptions}
-          onChange={onOrientationChange}
-          style={{ marginTop: "4px" }}
-        />
-      </div>
-
-      <DirectionVectorControls
-        value={directionVectors}
-        onChange={onDirectionVectorsChange}
-        unavailable={{ sun: noBody ?? sunUnavailable, nadir: noBody ?? nadirUnavailable }}
-      />
-
+    <OverlayPanels
+      open={openPanel}
+      onToggle={onTogglePanel}
+      panels={[
+        {
+          id: "frame",
+          name: "Frame",
+          summary: {
+            centre: subject && (subject.name ?? subject.id),
+            axes: orientationText,
+          },
+          content: (
+            <div className={selectorStyles.frameSelector}>
+              <div className={selectorStyles.row}>
+                <label className={selectorStyles.label} htmlFor="attitude-spacecraft">
+                  Spacecraft
+                </label>
+                <select
+                  id="attitude-spacecraft"
+                  className={selectorStyles.select}
+                  data-testid="attitude-spacecraft-select"
+                  value={selectedSatelliteId ?? ""}
+                  onChange={(e) => onSelectedSatelliteChange(e.target.value)}
+                >
+                  {satellites.map((sat) => (
+                    <option key={sat.id} value={sat.id}>
+                      {sat.name ?? sat.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <SegmentedToggle
+                value={orientation}
+                options={orientationOptions}
+                onChange={onOrientationChange}
+              />
+            </div>
+          ),
+        },
+        {
+          id: "display",
+          name: "Display",
+          content: (
+            <DirectionVectorControls
+              value={directionVectors}
+              onChange={onDirectionVectorsChange}
+              unavailable={{ sun: noBody ?? sunUnavailable, nadir: noBody ?? nadirUnavailable }}
+            />
+          ),
+        },
+        ...(runPanel ? [runPanel] : []),
+      ]}
+    >
       {hasBody && <SceneLegend showBodyAxes={bodyAxesDrawn} />}
-
-      <div className={styles.orbitInfo} data-testid="attitude-info">
+      <div className={styles.notice} data-testid="attitude-info">
         Attitude view — no central body or trails
       </div>
-    </>
+    </OverlayPanels>
   );
 }

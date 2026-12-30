@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** Equatorial circular orbit with position and velocity; the CSV satellite id is `default`. */
 function generateOrbitCSV(numPoints: number, dt: number): string {
@@ -79,6 +80,7 @@ test("changing the centre writes it to the URL", async ({ page }) => {
   await page.goto("/?noAutoConnect=1");
   await loadCsv(page);
 
+  await openPanel(page, "frame");
   await page.locator(centerSelect).selectOption("satellite:default");
   await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBe("satellite:default");
 
@@ -91,6 +93,7 @@ test("a centre picked before the satellite arrives replaces the URL's request", 
 }) => {
   await page.goto("/?noAutoConnect=1&center=satellite:default");
   // The reader acts first: picking an orientation is a frame choice of its own.
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
   await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBeNull();
 
@@ -122,6 +125,7 @@ test("?frame=eci opens the satellite centre in inertial axes and is written back
     .toBe(false);
 
   // The orbit frame is the default, and is written as no parameter.
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-orientation-lvlh"]').click();
   await expect.poll(() => new URL(page.url()).searchParams.get("frame")).toBeNull();
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
@@ -228,6 +232,7 @@ test("a celestial body picked as the centre is centred again after a reload", as
 
   await page.goto("/?noAutoConnect=1");
   await open();
+  await openPanel(page, "frame");
   await page.locator(centerSelect).selectOption({ label: "Moon" });
   await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBe(`satellite:${moon}`);
 
@@ -282,6 +287,7 @@ test("a camera placed again looks at the centre, wherever the reader had panned"
   };
   await expect.poll(towardCentre).toBeLessThan(0.999);
 
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
   await expect
     .poll(async () => cosine((await cameraView(page))?.position, want))
@@ -338,6 +344,7 @@ test("leaving the orbit frame of a body places the camera again", async ({ page 
   await expect.poll(along([radial, inTrack, crossTrack])).toBeGreaterThan(0.999);
 
   // In inertial axes the direction is along those.
+  await openPanel(page, "frame");
   await page.locator('[data-testid="frame-orientation-inertial"]').click();
   await expect.poll(along(want)).toBeGreaterThan(0.999);
 });
@@ -375,6 +382,7 @@ test("the camera stays where it was placed when the centre moves to another body
     .poll(() => along([radial, inTrack, crossTrack]), { timeout: 15000 })
     .toBeGreaterThan(0.999);
 
+  await openPanel(page, "frame");
   await page.locator(centerSelect).selectOption(`satellite:${mars}`);
   await expect
     .poll(() =>

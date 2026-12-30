@@ -1,15 +1,8 @@
 .playbackBar {
-  grid-row: 3;
-  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: var(--orts-space-xs);
-  padding: 10px var(--orts-space-xl) 12px;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: var(--orts-blur);
-  border-top: 1px solid var(--orts-border-primary);
-  color: var(--orts-text-primary);
-  font-size: var(--orts-font-size-md);
+  gap: var(--orts-space-md);
+  padding: var(--orts-space-lg) var(--orts-space-xl);
 }
 
 .sliderRow {
@@ -23,9 +16,8 @@
   height: 6px;
   -webkit-appearance: none;
   appearance: none;
-  background: var(--orts-color-blue-30);
+  background: var(--orts-border-subtle);
   border-radius: 3px;
-  outline: none;
   cursor: pointer;
 }
 
@@ -34,7 +26,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #4488cc;
+  background: var(--orts-accent);
   cursor: pointer;
 }
 
@@ -42,39 +34,29 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #4488cc;
+  background: var(--orts-accent);
   border: none;
   cursor: pointer;
 }
 
 .controlsRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--orts-space-lg);
 }
 
 .playPauseBtn {
-  padding: var(--orts-space-xs) 14px;
-  background: var(--orts-button-primary-bg);
-  color: #fff;
-  border: 1px solid var(--orts-color-blue-60);
-  border-radius: var(--orts-panel-radius);
-  cursor: pointer;
-  font-size: var(--orts-font-size-md);
-  min-width: 60px;
-}
-
-.playPauseBtn:hover {
-  background: var(--orts-button-primary-hover);
+  min-width: 116px;
 }
 
 .speedSelect {
-  padding: var(--orts-space-xs) var(--orts-space-md);
+  padding: 5px var(--orts-space-md);
   background: var(--orts-bg-input);
   color: var(--orts-text-primary);
   border: 1px solid var(--orts-border-subtle);
-  border-radius: var(--orts-panel-radius);
-  font-size: var(--orts-font-size-md);
+  border-radius: var(--orts-control-radius);
+  font: inherit;
   cursor: pointer;
 }
 
@@ -92,65 +74,22 @@
 }
 
 .timeDisplay {
-  color: var(--orts-text-data);
-  font-family: var(--orts-font-mono);
-  font-size: var(--orts-font-size-md);
-  min-width: 180px;
+  color: var(--orts-text-primary);
 }
 
 .modeIndicator {
-  padding: 2px 10px;
-  background: rgba(0, 180, 100, 0.25);
-  border: 1px solid rgba(0, 180, 100, 0.5);
-  border-radius: 3px;
-  color: #0b4;
-  font-size: var(--orts-font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: var(--orts-text-secondary);
 }
 
 .live {
-  background: var(--orts-status-live-bg);
-  border-color: rgba(0, 220, 110, 0.7);
-  color: var(--orts-status-live-fg);
-  box-shadow: 0 0 6px rgba(0, 200, 100, 0.3);
-}
-
-.offline {
-  background: rgba(60, 60, 80, 0.85);
-  border-color: rgba(100, 100, 140, 0.5);
-  color: var(--orts-text-secondary);
+  color: var(--orts-status-connected);
 }
 
 .liveBtn {
   margin-left: auto;
-  padding: var(--orts-space-xs) 14px;
-  background: rgba(60, 60, 80, 0.85);
-  color: var(--orts-text-secondary);
-  border: 1px solid rgba(100, 100, 140, 0.5);
-  border-radius: var(--orts-panel-radius);
-  cursor: pointer;
-  font-size: var(--orts-font-size-sm);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.liveBtn:hover:not(:disabled) {
-  background: rgba(0, 140, 80, 0.6);
-  color: #fff;
-  border-color: rgba(0, 180, 100, 0.6);
-}
-
-.active {
-  background: rgba(0, 160, 80, 0.85);
-  color: #fff;
-  border-color: rgba(0, 200, 100, 0.7);
-  box-shadow: 0 0 8px rgba(0, 200, 100, 0.4);
-  cursor: default;
 }
 
 .liveBtn:disabled {
+  opacity: 0.55;
   cursor: default;
-  opacity: 0.7;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { Pacing } from "../protocol/generated/Pacing.js";
+import controlStyles from "../styles/controls.module.css";
 import { jd_to_utc_string } from "../wasm/arikaInit.js";
 import styles from "./PlaybackBar.module.css";
 import { playbackModeLabel } from "./playbackModeLabel.js";
@@ -95,7 +96,6 @@ export function PlaybackBar({
 
   const isRealtimeMode = onGoLive != null;
   const isLive = followsNewest && !isOffline;
-  const indicatorTone = isLive ? styles.live : followsNewest ? styles.offline : "";
   const modeLabel = playbackModeLabel(
     isRealtimeMode,
     followsNewest,
@@ -108,12 +108,13 @@ export function PlaybackBar({
   const replaySpeedInactive = isRealtimeMode && followsNewest === true;
 
   return (
-    <div className={styles.playbackBar}>
+    <div className={`${controlStyles.surface} ${styles.playbackBar}`}>
       <div className={styles.sliderRow}>
         <input
           type="range"
           className={styles.timeSlider}
           data-testid="time-slider"
+          aria-label="Time"
           min={0}
           max={1000}
           step={1}
@@ -125,12 +126,12 @@ export function PlaybackBar({
       </div>
       <div className={styles.controlsRow}>
         <button
-          className={styles.playPauseBtn}
+          className={`${controlStyles.button} ${styles.playPauseBtn}`}
           data-testid="play-pause-btn"
           onClick={handlePlayPause}
           title="Pauses or plays this view only; the server keeps simulating"
         >
-          {isPlaying || followsNewest ? "Pause" : "Play"}
+          {isPlaying || followsNewest ? "Pause playback" : "Play"}
         </button>
         <label
           className={styles.speedLabel}
@@ -161,14 +162,17 @@ export function PlaybackBar({
         </span>
         {isRealtimeMode && (
           <button
-            className={`${styles.liveBtn} ${isLive ? styles.active : ""}`}
+            className={`${controlStyles.button} ${styles.liveBtn}`}
             onClick={onGoLive}
             disabled={followsNewest}
           >
-            {isOffline ? "Latest" : "Live"}
+            {isOffline ? "Go to latest" : "Go to live"}
           </button>
         )}
-        <span className={`${styles.modeIndicator} ${indicatorTone}`} data-testid="playback-mode">
+        <span
+          className={`${styles.modeIndicator} ${isLive ? styles.live : ""}`}
+          data-testid="playback-mode"
+        >
           {modeLabel}
         </span>
       </div>

@@ -6,7 +6,6 @@ import { initArika } from "./wasm/arikaInit.js";
 const arikaReady = initArika();
 
 import type { TimeRange } from "@sksat/uneri";
-import appStyles from "./App.module.css";
 import { unitAttitude } from "./attitude.js";
 import { autoConnectDelay, isReconnecting } from "./autoConnect.js";
 import { resolveBodyDefinitions } from "./bodies.js";
@@ -17,8 +16,11 @@ import { FarPlaneBeyondScene } from "./components/FarPlaneBeyondScene.js";
 import { GraphPanel } from "./components/GraphPanel.js";
 import { InitialCameraFit } from "./components/InitialCameraFit.js";
 import { OrbitOverlay } from "./components/OrbitOverlay.js";
+import type { OverlayPanel } from "./components/OverlayPanels.js";
+import panelStyles from "./components/OverlayPanels.module.css";
 import { PlaybackBar } from "./components/PlaybackBar.js";
 import { SimConfigModal } from "./components/SimConfigModal.js";
+import { SimInfoBar } from "./components/SimInfoBar.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { type ViewMode, ViewSelector } from "./components/ViewSelector.js";
 import {
@@ -31,6 +33,7 @@ import { celestialBodyId, isSatellite } from "./entityKind.js";
 import { centrePositionIsUsable, resolveSceneFrame } from "./frameResolve.js";
 import { toViewerReferenceFrame } from "./frameToViewer.js";
 import { CSV_SOURCE_ID, RRD_SOURCE_ID, useFileSource } from "./hooks/useFileSource.js";
+import { useMediaQuery } from "./hooks/useMediaQuery.js";
 import { useRealtimePlayback } from "./hooks/useRealtimePlayback.js";
 import { useSimInfoDerived } from "./hooks/useSimInfoDerived.js";
 import { useSimulationData } from "./hooks/useSimulationData.js";
@@ -42,6 +45,14 @@ import {
   OrbitScene,
   type SatelliteState,
 } from "./lib/index.js";
+import {
+  NARROW_MAX_WIDTH,
+  type OverlayPanelId,
+  type PanelState,
+  toggleCharts,
+  toggleOverlay,
+  visiblePanels,
+} from "./panelState.js";
 import type { ClientMessage } from "./protocol/generated/ClientMessage.js";
 import { DEFAULT_FRAME, type FrameOrientation, type ReferenceFrame } from "./referenceFrame.js";
 import { type MarkerShape, readSatShapeParam, writeSatShapeParam } from "./satelliteShapes.js";
@@ -49,6 +60,7 @@ import { computeLvlhAxes, DEFAULT_CAMERA_POSITION, SCENE_UP } from "./sceneFrame
 import { useSourceRuntime } from "./sources/useSourceRuntime.js";
 import { useWebSocketSource, WS_SOURCE_ID } from "./sources/useWebSocketSource.js";
 import { NOMINAL_SPACECRAFT_SPAN } from "./spacecraftScale.js";
+import hudStyles from "./styles/Hud.module.css";
 import { resolveTextureBaseUrl } from "./textureBaseUrl.js";
 import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
@@ -99,6 +111,14 @@ const ATTITUDE_CAMERA_POSITION: [number, number, number] = [4.3, 0, 2.15];
 
 /** The bodies the scene draws: the app adds none of its own. */
 const APP_BODIES = resolveBodyDefinitions();
+
+/** The name of a centred satellite or recorded body, or its id when it has none. */
+function centreDisplayName(
+  id: string,
+  ...lists: ({ id: string; name?: string | null }[] | undefined)[]
+): string {
+  return lists.flatMap((list) => list ?? []).find((entry) => entry.id === id)?.name ?? id;
+}
 
 /**
  * Why a local-orbital frame cannot be drawn, which both views state the same way:
@@ -201,7 +221,7 @@ export function App() {
   } = runtime;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
-  // never followed live (DESIGN.md, the file source policy).
+  // never followed live (viewer/DESIGN.md, the file source policy).
   const fileLoaded = sourceKind === "file" && connectionState === "complete";
 
   // File source
@@ -884,108 +904,102 @@ export function App() {
     [simData.clearZoom],
   );
 
+  const narrow = useMediaQuery(`(max-width: ${NARROW_MAX_WIDTH}px)`);
+  const [panelState, setPanelState] = useState<PanelState>(() => ({
+    overlay: null,
+    charts: !narrow,
+  }));
+  const hasRun = simInfo != null;
+  const panels = visiblePanels(panelState, { narrow, hasRun });
+  const handleTogglePanel = useCallback(
+    (id: OverlayPanelId) => setPanelState((prev) => toggleOverlay(prev, id, { narrow, hasRun })),
+    [narrow, hasRun],
+  );
+  const handleToggleCharts = useCallback(
+    () => setPanelState((prev) => toggleCharts(prev, { narrow, hasRun })),
+    [narrow, hasRun],
+  );
+
+  // A window short enough to scroll its panels can hold the file's result out of
+  // sight, so each new one is brought into view.
+  const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new message
+  useEffect(() => {
+    fileNoticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [fileSource.orbitInfo]);
+  // After the effect above: when a load brings both and only one fits, the warning
+  // is the one to show.
+  const fileSizeWarningRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new warning
+  useEffect(() => {
+    fileSizeWarningRef.current?.scrollIntoView({ block: "nearest" });
+  }, [fileSource.sizeWarning]);
+
   if (!wasmReady) return null;
 
-  // The charts are orbital, so the attitude view hides them — and the layout
-  // collapses to a single column with them.
+  const centreName =
+    referenceFrame.center.type === "satellite"
+      ? centreDisplayName(referenceFrame.center.id, simInfo?.satellites, centreBodies)
+      : (APP_BODIES[centralBody]?.name ?? centralBody);
+
+  const runPanel: OverlayPanel | null = simInfo && {
+    id: "run",
+    name: "Run",
+    textOnly: true,
+    content: (
+      <SimInfoBar
+        simInfo={simInfo}
+        totalPoints={totalPoints}
+        epochJd={epoch ?? undefined}
+        activePerturbations={activePerturbations}
+      />
+    ),
+  };
+
+  // Outside the panels' scrolling column: a file that fails to load says so here,
+  // in sight and clear of the controls whichever panel is open.
+  const fileNotice = fileSource.orbitInfo && (
+    <div
+      ref={fileNoticeRef}
+      className={panelStyles.notice}
+      role="status"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a long message scrolls, and a keyboard needs a tab stop to do it
+      tabIndex={0}
+      title={fileSource.fileName}
+      data-testid="orbit-info-file"
+    >
+      {fileSource.orbitInfo}
+    </div>
+  );
+
+  const fileSizeWarning = fileSource.sizeWarning && (
+    <div
+      ref={fileSizeWarningRef}
+      className={panelStyles.notice}
+      role="status"
+      data-testid="file-size-warning"
+    >
+      {fileSource.sizeWarning}
+    </div>
+  );
+
+  // The charts are orbital, so the attitude view hides them.
   const showGraph = simData.dbReady && view === "orbit";
 
   return (
     <div
-      className={`app-root ${showGraph ? "" : "no-graph"}`}
+      className="app-root"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {isDragOver && (
         <div className="drop-overlay">
-          <div className="drop-overlay-text">Drop CSV file to load</div>
+          <div className="drop-overlay-text">Drop a CSV or .rrd file to open it</div>
         </div>
       )}
 
-      {/* Top status bar (row 1, spans all columns) — minimal */}
-      <StatusBar
-        isConnected={wsSource.isConnected}
-        isReconnecting={reconnecting}
-        // Until this server answers, the state is the one the last server left.
-        serverState={wsSource.isAnswered ? serverState : "unknown"}
-        wsUrl={wsUrl}
-        onWsUrlChange={handleWsUrlChange}
-        onConnect={reconnecting ? wsSource.connect : handleConnect}
-        onDisconnect={handleDisconnect}
-        onPause={wsSource.handlePause}
-        onResume={wsSource.handleResume}
-        onTerminate={wsSource.handleTerminate}
-        onLoadFileClick={fileSource.handleLoadClick}
-        onOpenSimConfig={handleOpenSimConfig}
-      />
-
-      {/* 3D Scene (row 2, column 1) */}
       <div className="scene-container">
-        {/* The app owns the overlay area: the view switch has to outlive both
-            views, and each view contributes only its own controls. */}
-        <div className={appStyles.sceneOverlay}>
-          <ViewSelector view={view} onChange={handleViewChange} />
-          {view === "orbit" ? (
-            <OrbitOverlay
-              referenceFrame={referenceFrame}
-              onReferenceFrameChange={handleReferenceFrameChange}
-              satellites={simInfo?.satellites}
-              bodies={centreBodies}
-              centralBody={centralBody}
-              epochJd={epoch ?? undefined}
-              orbitInfo={fileSource.orbitInfo}
-              fileSizeWarning={fileSource.sizeWarning}
-              simInfo={simInfo}
-              totalPoints={totalPoints}
-              activePerturbations={activePerturbations}
-              defaultMarkerShape={defaultMarkerShape}
-              onDefaultMarkerShapeChange={setDefaultMarkerShape}
-              markerShapeOverrides={markerShapeOverrides}
-              onMarkerShapeOverride={handleMarkerShapeOverride}
-              directionVectors={directionVectors}
-              onDirectionVectorsChange={setDirectionVectors}
-              centredSatelliteId={centredSatelliteId}
-              drawnOrientation={drawnOrbitOrientation}
-              lvlhUnavailable={orbitLvlhUnavailable}
-              centreIsSpacecraft={
-                centredSatellite == null || celestialBodyId(centredSatellite.id) == null
-              }
-              drawableVectorKinds={orbitDrawableKinds}
-              sunUnavailable={sunUnavailableReason}
-              centreIsPlaceable={
-                centredSatellite != null && centrePositionIsUsable(centredSatellite.position)
-              }
-            />
-          ) : (
-            <AttitudeOverlay
-              satellites={attitudeSubjects}
-              selectedSatelliteId={attitudeSubjectId}
-              onSelectedSatelliteChange={setSelectedSatelliteId}
-              orientation={drawnAttitudeFrame}
-              onOrientationChange={setAttitudeFrame}
-              localOrbitalUnavailable={
-                attitudeFrameAvailable("localOrbital") ? undefined : ORBIT_PLANE_NEEDED
-              }
-              bodyFixedUnavailable={
-                centralBody !== "earth"
-                  ? "The viewer models only Earth's rotation"
-                  : epoch == null
-                    ? "Requires epoch"
-                    : undefined
-              }
-              sunUnavailable={sunUnavailableReason}
-              nadirUnavailable={
-                attitudeDrawableKinds.includes("nadir") ? undefined : NADIR_NEEDS_LENGTH
-              }
-              directionVectors={directionVectors}
-              onDirectionVectorsChange={setDirectionVectors}
-              hasBody={attitudeBody != null}
-              bodyAxesDrawn={attitudeBodyAxesDrawn}
-            />
-          )}
-        </div>
-
         {/* The orts app dogfoods the public scene APIs: it owns the Canvas
             (camera up = SCENE_UP, no global THREE.Object3D.DEFAULT_UP mutation)
             and feeds the scene the public state types. Keyed on the view so the
@@ -1064,41 +1078,130 @@ export function App() {
           ))}
       </div>
 
-      {/* Graph panel (row 2, column 2). The charts are orbital; the attitude view
-          has no use for altitude or energy. */}
-      {showGraph && (
-        <GraphPanel
-          chartData={simData.isMultiSatellite ? undefined : simData.visibleChartData}
-          multiChartData={simData.isMultiSatellite ? simData.multiChartData : undefined}
-          isLoading={simData.chartsLoading}
-          timeRange={timeRange}
-          onTimeRangeChange={handleTimeRangeChange}
-          zoomRange={simData.zoomRange}
-          onZoom={simData.handleChartZoom}
-          onZoomReset={simData.clearZoom}
-          activePerturbations={activePerturbations}
-          activeTorqueModels={activeTorqueModels}
-        />
-      )}
-
-      {/* Playback bar (row 3, spans all columns) */}
-      {showPlaybackBar && (
-        <PlaybackBar
-          isPlaying={realtimePlayback.snapshot.isPlaying}
-          fraction={realtimePlayback.snapshot.fraction}
-          currentTime={realtimePlayback.snapshot.currentTime}
-          timelineEnd={realtimePlayback.snapshot.timelineEnd}
-          onTogglePlayPause={realtimePlayback.togglePlayPause}
-          onSeekFraction={realtimePlayback.seekToFraction}
-          speed={realtimePlayback.snapshot.speed}
-          onSpeedChange={realtimePlayback.setSpeed}
-          isLive={fileLoaded ? undefined : realtimePlayback.snapshot.isLive}
-          onGoLive={fileLoaded ? undefined : realtimePlayback.goLive}
-          epochJd={epoch}
-          serverPacing={simInfo?.pacing}
-          isOffline={!wsSource.isAnswered && !fileSource.fileSourceActive}
-        />
-      )}
+      {/* The panels, over the scene and beside it in the tree: what a panel
+          receives must not reach the camera controls, which listen on the
+          element around the canvas. */}
+      <div className={hudStyles.hud}>
+        <div className={hudStyles.top}>
+          <StatusBar
+            viewSelector={<ViewSelector view={view} onChange={handleViewChange} />}
+            isConnected={wsSource.isConnected}
+            isReconnecting={reconnecting}
+            // Until this server answers, the state is the one the last server left.
+            serverState={wsSource.isAnswered ? serverState : "unknown"}
+            wsUrl={wsUrl}
+            onWsUrlChange={handleWsUrlChange}
+            onConnect={reconnecting ? wsSource.connect : handleConnect}
+            onDisconnect={handleDisconnect}
+            onPause={wsSource.handlePause}
+            onResume={wsSource.handleResume}
+            onTerminate={wsSource.handleTerminate}
+            onLoadFileClick={fileSource.handleLoadClick}
+            onOpenSimConfig={handleOpenSimConfig}
+          />
+        </div>
+        <div className={hudStyles.left}>
+          {view === "orbit" ? (
+            <OrbitOverlay
+              referenceFrame={referenceFrame}
+              onReferenceFrameChange={handleReferenceFrameChange}
+              satellites={simInfo?.satellites}
+              bodies={centreBodies}
+              centralBody={centralBody}
+              epochJd={epoch ?? undefined}
+              centreName={centreName}
+              openPanel={panels.overlay}
+              onTogglePanel={handleTogglePanel}
+              runPanel={runPanel}
+              defaultMarkerShape={defaultMarkerShape}
+              onDefaultMarkerShapeChange={setDefaultMarkerShape}
+              markerShapeOverrides={markerShapeOverrides}
+              onMarkerShapeOverride={handleMarkerShapeOverride}
+              directionVectors={directionVectors}
+              onDirectionVectorsChange={setDirectionVectors}
+              centredSatelliteId={centredSatelliteId}
+              drawnOrientation={drawnOrbitOrientation}
+              lvlhUnavailable={orbitLvlhUnavailable}
+              centreIsSpacecraft={
+                centredSatellite == null || celestialBodyId(centredSatellite.id) == null
+              }
+              drawableVectorKinds={orbitDrawableKinds}
+              sunUnavailable={sunUnavailableReason}
+              centreIsPlaceable={
+                centredSatellite != null && centrePositionIsUsable(centredSatellite.position)
+              }
+            />
+          ) : (
+            <AttitudeOverlay
+              satellites={attitudeSubjects}
+              selectedSatelliteId={attitudeSubjectId}
+              onSelectedSatelliteChange={setSelectedSatelliteId}
+              orientation={drawnAttitudeFrame}
+              onOrientationChange={setAttitudeFrame}
+              localOrbitalUnavailable={
+                attitudeFrameAvailable("localOrbital") ? undefined : ORBIT_PLANE_NEEDED
+              }
+              bodyFixedUnavailable={
+                centralBody !== "earth"
+                  ? "The viewer models only Earth's rotation"
+                  : epoch == null
+                    ? "Requires epoch"
+                    : undefined
+              }
+              sunUnavailable={sunUnavailableReason}
+              nadirUnavailable={
+                attitudeDrawableKinds.includes("nadir") ? undefined : NADIR_NEEDS_LENGTH
+              }
+              directionVectors={directionVectors}
+              onDirectionVectorsChange={setDirectionVectors}
+              hasBody={attitudeBody != null}
+              bodyAxesDrawn={attitudeBodyAxesDrawn}
+              openPanel={panels.overlay}
+              onTogglePanel={handleTogglePanel}
+              runPanel={runPanel}
+            />
+          )}
+          {fileNotice}
+          {fileSizeWarning}
+        </div>
+        <div className={hudStyles.right}>
+          {showGraph && (
+            <GraphPanel
+              open={panels.charts}
+              onToggle={handleToggleCharts}
+              chartData={simData.isMultiSatellite ? undefined : simData.visibleChartData}
+              multiChartData={simData.isMultiSatellite ? simData.multiChartData : undefined}
+              isLoading={simData.chartsLoading}
+              timeRange={timeRange}
+              onTimeRangeChange={handleTimeRangeChange}
+              zoomRange={simData.zoomRange}
+              onZoom={simData.handleChartZoom}
+              onZoomReset={simData.clearZoom}
+              activePerturbations={activePerturbations}
+              activeTorqueModels={activeTorqueModels}
+            />
+          )}
+        </div>
+        <div className={hudStyles.bottom}>
+          {showPlaybackBar && (
+            <PlaybackBar
+              isPlaying={realtimePlayback.snapshot.isPlaying}
+              fraction={realtimePlayback.snapshot.fraction}
+              currentTime={realtimePlayback.snapshot.currentTime}
+              timelineEnd={realtimePlayback.snapshot.timelineEnd}
+              onTogglePlayPause={realtimePlayback.togglePlayPause}
+              onSeekFraction={realtimePlayback.seekToFraction}
+              speed={realtimePlayback.snapshot.speed}
+              onSpeedChange={realtimePlayback.setSpeed}
+              isLive={fileLoaded ? undefined : realtimePlayback.snapshot.isLive}
+              onGoLive={fileLoaded ? undefined : realtimePlayback.goLive}
+              epochJd={epoch}
+              serverPacing={simInfo?.pacing}
+              isOffline={!wsSource.isAnswered && !fileSource.fileSourceActive}
+            />
+          )}
+        </div>
+      </div>
 
       {/* SimConfig modal (centered overlay) */}
       <SimConfigModal

@@ -61,7 +61,7 @@ export interface DirectionVectorInputs {
    *
    * It arrives transformed while the position does not, so that the arrow and the
    * light cannot point differently: the vector is turned into the display frame
-   * once, where it is computed, and both read that result (DESIGN.md). Turning it
+   * once, where it is computed, and both read that result (viewer/DESIGN.md). Turning it
    * again here would make their agreement a coincidence of two call sites
    * choosing the same frame.
    */

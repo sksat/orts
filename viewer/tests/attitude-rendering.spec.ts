@@ -38,6 +38,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -235,6 +236,7 @@ test("LVLH view renders the attitude in the same basis as the positions", async 
   }
 
   // Centre on the satellite → the frame selector switches to LVLH.
+  await openPanel(page, "frame");
   await page
     .locator('[data-testid="frame-selector-select"]')
     .selectOption(`satellite:${SAT_ENTITY_PATH}`);
@@ -280,6 +282,7 @@ test("marker shape: global default persists to URL and per-satellite override is
   });
 
   // Expand the (collapsed) Markers panel, then change the global default.
+  await openPanel(page, "display");
   await page.locator('[data-testid="marker-shape-selector"] summary').click();
   await page.locator('[data-testid="marker-shape-default"]').selectOption("sphere");
   await expect.poll(() => new URL(page.url()).searchParams.get("satShape")).toBe("sphere");

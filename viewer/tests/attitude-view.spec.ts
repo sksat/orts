@@ -24,6 +24,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -254,6 +255,7 @@ test("switching from a satellite-centred orbit view carries that satellite over"
     )
     .toBe(true);
 
+  await openPanel(page, "frame");
   await page
     .locator('[data-testid="frame-selector-select"]')
     .selectOption(`satellite:${SAT_ENTITY_PATH}`);
@@ -269,6 +271,7 @@ test("inertial: the rendered body +X points along scene +Y", async ({ page }) =>
   await page.goto("/?noAutoConnect=1&view=attitude");
   await connect(page);
   await expect(page.locator('[data-testid="attitude-info"]')).toBeVisible();
+  await openPanel(page, "frame");
   await expect(page.locator('[data-testid="attitude-orientation-inertial"]')).toBeVisible();
 
   const bodyX = bodyAxisInWorld(await worldQuat(page), "x");
@@ -284,6 +287,7 @@ test("inertial: the rendered body +X points along scene +Y", async ({ page }) =>
 test("local-orbital: the attitude and the nadir arrow share the basis", async ({ page }) => {
   await page.goto("/?noAutoConnect=1&view=attitude");
   await connect(page);
+  await openPanel(page, "frame");
   await page.locator('[data-testid="attitude-orientation-lvlh"]').click();
 
   // Poll until the local-orbital basis is in effect: it needs both a position and
@@ -352,6 +356,7 @@ test("turning an arrow off stops it being drawn", async ({ page }) => {
   const sun = page.locator('[data-testid="direction-vector-sun"]');
   await expect(sun).toHaveAttribute("title", "Hide the Sun direction");
 
+  await openPanel(page, "display");
   await sun.click();
   await expect.poll(async () => await kinds(), { timeout: 10000 }).toEqual(["nadir"]);
   await expect(sun).toHaveAttribute("title", "Draw the Sun direction");
@@ -444,6 +449,7 @@ test("each view keeps its own frame, and the arrow toggles are shared", async ({
     .toBe(true);
 
   // Orbit view: centre on the satellite (LVLH by default), then choose inertial.
+  await openPanel(page, "frame");
   await page
     .locator('[data-testid="frame-selector-select"]')
     .selectOption(`satellite:${SAT_ENTITY_PATH}`);
@@ -455,9 +461,11 @@ test("each view keeps its own frame, and the arrow toggles are shared", async ({
   // Attitude view: a different frame, and the Sun switched off.
   await page.locator('[data-testid="view-attitude"]').click();
   const attitudeLvlh = page.locator('[data-testid="attitude-orientation-lvlh"]');
+  await openPanel(page, "frame");
   await attitudeLvlh.click();
   await expect(attitudeLvlh).toHaveAttribute("aria-pressed", "true");
   const sun = page.locator('[data-testid="direction-vector-sun"]');
+  await openPanel(page, "display");
   await sun.click();
   await expect(sun).toHaveAttribute("aria-pressed", "false");
   await expect.poll(drawnKinds, { timeout: 15000 }).toEqual(["nadir"]);

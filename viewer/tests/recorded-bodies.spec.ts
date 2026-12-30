@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { openPanel } from "./panels.js";
 
 /** A recording of more than satellites: the Moon by its position alone, and a
  * reference orbit, beside one satellite.
@@ -77,6 +78,7 @@ test("a recorded body is a centre and no satellite", async ({ page }) => {
       });
     await expect.poll(markers).toEqual([SATELLITE]);
 
+    await openPanel(page, "frame");
     await centre.selectOption({ label: "Moon" });
     await expect
       .poll(() =>

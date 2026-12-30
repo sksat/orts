@@ -1,32 +1,70 @@
-/* === Mode toggle (shared by FrameSelector and SimConfigForm) === */
+/* === Surfaces and buttons shared by the panels over the scene === */
+
+/* A panel's ground. The layer it sits in lets the pointer through. */
+.surface {
+  pointer-events: auto;
+  background: var(--orts-bg-panel);
+  border-radius: var(--orts-panel-radius);
+}
+
+.button {
+  pointer-events: auto;
+  padding: 6px 12px;
+  background: var(--orts-bg-input);
+  color: var(--orts-text-primary);
+  border: 0;
+  border-radius: var(--orts-control-radius);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--orts-transition-fast);
+}
+
+.button:hover {
+  background: var(--orts-bg-input-hover);
+}
+
+.button.primary {
+  background: var(--orts-accent);
+  color: var(--orts-on-accent);
+  font-weight: 600;
+}
+
+.button.primary:hover {
+  background: var(--orts-accent-hover);
+}
+
+/* === Mode toggle (shared by the views' controls and SimConfigForm) === */
 .modeToggle {
   display: flex;
-  gap: 0;
-  border-radius: var(--orts-panel-radius);
-  overflow: hidden;
-  border: 1px solid rgba(68, 136, 204, 0.5);
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  background: var(--orts-bg-input);
+  border-radius: calc(var(--orts-control-radius) + 2px);
 }
 
 .modeToggleBtn {
-  padding: 6px 16px;
-  background: var(--orts-toggle-inactive-bg);
-  color: var(--orts-text-secondary);
-  border: none;
+  padding: 4px 12px;
+  background: transparent;
+  color: var(--orts-text-primary);
+  border: 0;
+  border-radius: var(--orts-control-radius);
   cursor: pointer;
-  font-size: var(--orts-font-size-md);
-  transition:
-    background var(--orts-transition-fast),
-    color var(--orts-transition-fast);
+  font: inherit;
+  transition: background var(--orts-transition-fast);
 }
 
 .modeToggleBtn:hover {
-  background: rgba(34, 55, 100, 0.85);
-  color: #bbc;
+  background: var(--orts-bg-input-hover);
 }
 
-.modeToggleBtn.active {
-  background: var(--orts-toggle-active-bg);
-  color: #fff;
+.modeToggleBtn.active,
+.modeToggleBtn.active:hover {
+  background: var(--orts-accent);
+  color: var(--orts-on-accent);
+  font-weight: 600;
 }
 
 /*
@@ -36,7 +74,7 @@
  */
 .modeToggleBtn:disabled,
 .modeToggleBtn[aria-disabled="true"] {
-  opacity: 0.35;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -55,12 +93,10 @@
  */
 .modeToggleBtn:disabled:hover,
 .modeToggleBtn[aria-disabled="true"]:hover {
-  background: var(--orts-toggle-inactive-bg);
-  color: var(--orts-text-secondary);
+  background: transparent;
 }
 
 .modeToggleBtn.active:disabled:hover,
 .modeToggleBtn.active[aria-disabled="true"]:hover {
-  background: var(--orts-toggle-active-bg);
-  color: #fff;
+  background: var(--orts-accent);
 }

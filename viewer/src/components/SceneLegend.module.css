@@ -3,11 +3,11 @@
   flex-direction: column;
   gap: 2px;
   padding: var(--orts-space-sm) var(--orts-space-md);
-  background: var(--orts-panel-bg);
-  border: 1px solid var(--orts-panel-border);
+  background: var(--orts-bg-panel);
   border-radius: var(--orts-panel-radius);
   font-size: var(--orts-font-size-sm);
   color: var(--orts-text-secondary);
+  pointer-events: auto;
 }
 
 .row {

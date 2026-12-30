@@ -268,7 +268,7 @@ sequenceDiagram
   (`AttitudeViewer` → `AttitudeScene` → `AttitudeSceneContents`), each a
   batteries-included wrapper over a bring-your-own-Canvas scene graph over an
   internal renderer. They share the display-frame transform (`displayFrame.ts`)
-  and `SpacecraftVisual` rather than the scene graph — see [DESIGN.md](DESIGN.md) for why.
+  and `SpacecraftVisual` rather than the scene graph — see [viewer/DESIGN.md](viewer/DESIGN.md) for why.
   Both views draw `DirectionArrows`, which is written to the same contract.
 
 ## 6. Design principles

@@ -147,7 +147,7 @@ test("isolate: charts vs 3D", async ({ page }) => {
 
   // Test 2: Collapse GraphPanel
   console.log("\n--- Charts COLLAPSED ---");
-  const toggleBtn = page.locator('[class*="toggle"]').first();
+  const toggleBtn = page.locator('[data-testid="charts-toggle"]');
   await toggleBtn.click();
   await page.waitForTimeout(500);
   const withoutCharts = await measureFps(page, 3000);

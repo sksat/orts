@@ -164,11 +164,17 @@ export function resolveSteps(
 export interface SimConfigFormProps {
   /** `pacing` left out runs at the server's default. */
   onStart: (config: SimConfig, pacing?: Pacing) => void;
+  /** Leaves the form without starting a run. */
+  onCancel?: () => void;
   /** The server's default pacing, or null while it is not known. */
   serverDefaultPacing?: Pacing | null;
 }
 
-export function SimConfigForm({ onStart, serverDefaultPacing = null }: SimConfigFormProps) {
+export function SimConfigForm({
+  onStart,
+  onCancel,
+  serverDefaultPacing = null,
+}: SimConfigFormProps) {
   const [orbitMode, setOrbitMode] = useState<OrbitMode>("preset");
   const [presetIndex, setPresetIndex] = useState(0);
   const [altitude, setAltitude] = useState(400);
@@ -221,7 +227,7 @@ export function SimConfigForm({ onStart, serverDefaultPacing = null }: SimConfig
   return (
     <div className={styles.form} data-testid="sim-config-form">
       <div className={styles.section}>
-        <div className={controlStyles.modeToggle} style={{ marginBottom: 8 }}>
+        <div className={controlStyles.modeToggle}>
           <button
             className={`${controlStyles.modeToggleBtn} ${orbitMode === "preset" ? controlStyles.active : ""}`}
             onClick={() => setOrbitMode("preset")}
@@ -380,9 +386,26 @@ export function SimConfigForm({ onStart, serverDefaultPacing = null }: SimConfig
         </div>
       )}
 
-      <button className={styles.startBtn} data-testid="sim-config-start-btn" onClick={handleStart}>
-        Start Simulation
-      </button>
+      <div className={styles.actions}>
+        {onCancel && (
+          <button
+            type="button"
+            className={controlStyles.button}
+            data-testid="sim-config-cancel-btn"
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+        )}
+        <button
+          type="button"
+          className={`${controlStyles.button} ${controlStyles.primary}`}
+          data-testid="sim-config-start-btn"
+          onClick={handleStart}
+        >
+          Start Simulation
+        </button>
+      </div>
     </div>
   );
 }

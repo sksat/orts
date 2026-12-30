@@ -14,7 +14,8 @@ export interface SegmentedOption<T extends string> {
 }
 
 interface SegmentedToggleProps<T extends string> {
-  value: T;
+  /** The selected option, or null when the current value is none of them. */
+  value: T | null;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   style?: CSSProperties;

@@ -1,12 +1,11 @@
 .shapeSelector {
   display: flex;
   flex-direction: column;
-  gap: var(--orts-space-xs);
+  gap: var(--orts-space-sm);
 }
 
 .summary {
   color: var(--orts-text-secondary);
-  font-size: var(--orts-font-size-sm);
   cursor: pointer;
   user-select: none;
 }
@@ -15,30 +14,26 @@
   display: flex;
   align-items: center;
   gap: var(--orts-space-md);
+  margin-top: var(--orts-space-sm);
 }
 
 .label {
-  color: var(--orts-text-secondary);
-  font-size: var(--orts-font-size-sm);
   min-width: 56px;
   max-width: 96px;
   overflow: hidden;
+  color: var(--orts-text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .select {
   flex: 1;
+  min-width: 0;
   padding: 5px var(--orts-space-md);
   background: var(--orts-bg-input);
   color: var(--orts-text-primary);
   border: 1px solid var(--orts-border-subtle);
-  border-radius: var(--orts-panel-radius);
-  font-size: var(--orts-font-size-md);
+  border-radius: var(--orts-control-radius);
+  font: inherit;
   cursor: pointer;
-}
-
-.select:focus {
-  outline: none;
-  border-color: var(--orts-border-focus);
 }
