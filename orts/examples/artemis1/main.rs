@@ -1061,6 +1061,11 @@ fn main() {
     // before the save call below takes `&rec`.
     drop(chain_recording);
 
+    // The coasts and burns are all propagated as `OrbitalState<Gcrs>`. A reader
+    // takes a recording that names no frame for `simple-eci`, whose Earth points
+    // elsewhere.
+    rec.metadata.frame = Some("gcrs".to_string());
+
     println!("  saving RRD to {RRD_OUTPUT_PATH}");
     orts::record::rerun_export::save_as_rrd(&rec, "orts-artemis1", RRD_OUTPUT_PATH)
         .expect("save artemis1 RRD");
