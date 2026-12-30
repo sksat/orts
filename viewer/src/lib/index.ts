@@ -32,6 +32,8 @@ export type { DirectionVectorOptions } from "../directionVectors.js";
 // Streaming trail buffer (SatelliteState.trailBuffer): the built-in buffer, its
 // read contract, the point type it holds, and adapters to fill one from TrailPoints.
 export type { OrbitPoint } from "../orbit.js";
+// 3D model for a satellite (SatelliteState.model / AttitudeBodyState.model).
+export type { SatelliteModelSpec } from "../satelliteModels.js";
 // Marker shape for a satellite (SatelliteState.markerShape / defaultMarkerShape).
 export type { MarkerShape } from "../satelliteShapes.js";
 // Camera up convention: initialise a bring-your-own `<Canvas>` camera with it

@@ -7,6 +7,7 @@ import {
 } from "../displayFrame.js";
 import type { OrbitPoint } from "../orbit.js";
 import { isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
+import type { SatelliteModelConfig } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { LvlhAxes } from "../sceneFrame.js";
 import { finiteOrNull } from "../utils/finite.js";
@@ -38,6 +39,8 @@ interface SatelliteProps {
   satId?: string;
   /** Satellite display name for model lookup fallback. */
   satName?: string | null;
+  /** The model the caller supplied, if any, in place of a built-in one. */
+  model?: SatelliteModelConfig | null;
   /** Origin position in ECI [km] for the current frame center, or null for central body. */
   originPosition?: [number, number, number] | null;
   /** LVLH axes for satellite body-frame transform. */
@@ -77,6 +80,7 @@ export function Satellite({
   sceneTime,
   satId,
   satName,
+  model,
   originPosition = null,
   lvlhAxes = null,
   markerShape,
@@ -122,6 +126,7 @@ export function Satellite({
       attitudeRefused={attitudeRefused}
       satId={satId}
       satName={satName}
+      model={model}
       color={color}
       markerShape={markerShape}
     />

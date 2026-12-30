@@ -24,6 +24,8 @@
  * | campos      | camera position `x,y,z` in spacecraft spans     |
  * | name        | display name, which the model registry matches  |
  * | far         | camera far plane, in spacecraft spans           |
+ * | model       | URL of a model to draw the spacecraft with      |
+ * | modelSpan   | that model's native span (default 1)            |
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -71,6 +73,7 @@ const near = params.get("near");
 const zoom = params.get("zoom");
 const cameraPosition = vec3("campos");
 const far = params.get("far");
+const model = params.get("model");
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
@@ -82,6 +85,10 @@ createRoot(document.getElementById("root") as HTMLElement).render(
         position: vec3("position"),
         velocity: vec3("velocity"),
         name: params.get("name") ?? undefined,
+        model:
+          model == null
+            ? undefined
+            : { url: model, nativeSpan: Number(params.get("modelSpan") ?? 1) },
         markerShape: (params.get("shape") as MarkerShape | null) ?? undefined,
       }}
       orientation={(params.get("orientation") as AttitudeFrame | null) ?? "inertial"}

@@ -11,6 +11,8 @@
  * ±q sign ambiguity, and a few triangles on a dark background make a poor pixel
  * test. See .claude/skills/playwright-viewer-testing.
  */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { drawnExtentForSpan, NOMINAL_SPACECRAFT_SPAN } from "../src/spacecraftScale.js";
 
@@ -509,4 +511,40 @@ test("a body with no Sun ephemeris draws no Sun arrow", async ({ page }) => {
   // Earth, for contrast: the same page does draw the Sun once loaded.
   await open(page, `body=earth&epoch=${EPOCH}&position=${POSITION}`);
   await expectArrows(page, ["nadir", "sun"]);
+});
+
+test("the spacecraft is drawn with the model it was given, one span across", async ({ page }) => {
+  const model = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../fixtures/test-spacecraft.gltf",
+  );
+  await page.route("**/given.gltf", (route) =>
+    route.fulfill({ path: model, contentType: "model/gltf+json" }),
+  );
+  const nativeSpan = 40;
+  await open(page, `position=${POSITION}&model=/given.gltf&modelSpan=${nativeSpan}`);
+
+  /** World scale of the loaded model, found from the scene the arrows are in. */
+  const scale = () =>
+    page.evaluate((id) => {
+      type Node = {
+        name: string;
+        parent: Node | null;
+        children: Node[];
+        matrixWorld: { elements: number[] };
+      };
+      const w = window as unknown as {
+        __debug_direction_vector_registry?: Map<string, () => { origin: Node | null }[]>;
+      };
+      let root = w.__debug_direction_vector_registry?.get(id)?.()?.[0]?.origin;
+      if (root == null) return Number.NaN;
+      while (root.parent != null) root = root.parent;
+      const find = (node: Node): Node | undefined =>
+        node.name === "test-spacecraft"
+          ? node
+          : node.children.map(find).find((found) => found != null);
+      const found = find(root);
+      return found ? Math.hypot(...found.matrixWorld.elements.slice(0, 3)) : Number.NaN;
+    }, SAT);
+  await expect.poll(scale, { timeout: 20000 }).toBeCloseTo(NOMINAL_SPACECRAFT_SPAN / nativeSpan, 9);
 });

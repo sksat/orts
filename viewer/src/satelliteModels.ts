@@ -32,30 +32,69 @@ const MODEL_REGISTRY: Record<string, SatelliteModelConfig> = {
 };
 
 /**
- * The ISS entry's drawn size, in central-body radii. A model given without its
- * own exaggerated scale is drawn this large, so it reads like the registry's.
+ * The ISS entry's drawn size, in central-body radii (about 0.034). A model given
+ * without its own scale is drawn this large, so it reads like the built-in one.
  */
 export const DEFAULT_MODEL_DISPLAY_SPAN = 0.0003 * 111.99;
 
 /**
- * A model supplied at run time (the viewer app takes one from its URL), which
- * keeps an asset that cannot live in this repository out of the registry.
+ * A 3D model to draw a spacecraft with. The spacecraft's attitude turns it; with
+ * no attitude it stands unrotated, as a position marker. The model's origin goes
+ * where the spacecraft is, so it should be near the model's centre: the arrows
+ * start outside a sphere around it that `nativeSpan` sizes.
  */
-export interface SatelliteModelOverride {
-  /** The satellite it draws; null draws it for every satellite. */
-  satId: string | null;
-  config: SatelliteModelConfig;
+export interface SatelliteModelSpec {
+  /** URL of a glTF / GLB file. Another origin must send CORS headers. */
+  url: string;
+  /**
+   * The model's largest extent in its own units (e.g. 1200 for a 1.2 m spacecraft
+   * modelled in millimetres). Every view sizes the model from it, and before the
+   * file has loaded.
+   */
+  nativeSpan: number;
+  /**
+   * The real spacecraft's largest extent in km, for the true proportions of a
+   * satellite-centred view. Default 0.01 (10 m).
+   */
+  spanKm?: number | undefined;
+  /**
+   * Scene units (central-body radii) per model unit in the orbit view, where a
+   * spacecraft is drawn enlarged. Default: whatever draws the model
+   * {@link DEFAULT_MODEL_DISPLAY_SPAN} radii across. The attitude view sizes
+   * every spacecraft alike and ignores this.
+   */
+  scale?: number | undefined;
+  /**
+   * Euler angles `[rx, ry, rz]` in radians (three.js XYZ order) from the model's
+   * axes to the spacecraft body axes. Default: the axes coincide.
+   */
+  rotation?: [number, number, number] | undefined;
 }
 
-let modelOverride: SatelliteModelOverride | null = null;
-
 /**
- * Install (or, with null, remove) the run-time model. It takes precedence over
- * the registry and the name patterns for the satellites it names. Set it before
- * the first render: the scene reads it while rendering and does not subscribe.
+ * The rendering configuration of a caller's model, with the defaults filled in.
+ *
+ * Throws on a size or a rotation nothing can be drawn with: standing in for it
+ * would show the spacecraft at a size or an orientation nobody gave.
  */
-export function setSatelliteModelOverride(override: SatelliteModelOverride | null): void {
-  modelOverride = override;
+export function resolveModelSpec(spec: SatelliteModelSpec): SatelliteModelConfig {
+  const { url, nativeSpan, spanKm, scale, rotation = [0, 0, 0] } = spec;
+  for (const [name, value] of Object.entries({ nativeSpan, spanKm, scale })) {
+    if (value === undefined && name !== "nativeSpan") continue;
+    if (!(Number.isFinite(value) && (value as number) > 0)) {
+      throw new Error(`model "${url}": ${name} must be a positive number (got ${value})`);
+    }
+  }
+  if (rotation.length !== 3 || !rotation.every(Number.isFinite)) {
+    throw new Error(`model "${url}": rotation must be three finite angles (got ${rotation})`);
+  }
+  return {
+    modelUrl: url,
+    scale: scale ?? DEFAULT_MODEL_DISPLAY_SPAN / nativeSpan,
+    rotation,
+    nativeSpanUnits: nativeSpan,
+    ...(spanKm != null ? { physicalSpanKm: spanKm } : {}),
+  };
 }
 
 /**
@@ -105,23 +144,20 @@ const NAME_PATTERNS: ReadonlyArray<{ pattern: RegExp; key: string }> = [
 ];
 
 /**
- * Look up model config for a satellite.
- * Checks the run-time override first, then the id, then name patterns. Returns
- * null for sphere fallback, which is also the answer for a model that failed to
- * load.
+ * Which model a satellite is drawn with: the one its caller supplied, else a
+ * built-in one for its id or name. Null for none, which is also the answer for a
+ * model that failed to load.
  */
 export function getSatelliteModelConfig(
   satId: string,
   satName?: string | null,
+  supplied?: SatelliteModelConfig | null,
 ): SatelliteModelConfig | null {
-  const config = lookUpModelConfig(satId, satName);
+  const config = supplied ?? lookUpBuiltInModel(satId, satName);
   return config != null && !failedModelUrls.has(config.modelUrl) ? config : null;
 }
 
-function lookUpModelConfig(satId: string, satName?: string | null): SatelliteModelConfig | null {
-  if (modelOverride != null && (modelOverride.satId == null || modelOverride.satId === satId)) {
-    return modelOverride.config;
-  }
+function lookUpBuiltInModel(satId: string, satName?: string | null): SatelliteModelConfig | null {
   if (MODEL_REGISTRY[satId]) return MODEL_REGISTRY[satId];
   if (satName) {
     for (const { pattern, key } of NAME_PATTERNS) {

@@ -10,6 +10,7 @@ import {
   resolveDisplayOrientation,
   type Vec3,
 } from "../displayFrame.js";
+import { resolveModelSpec } from "../satelliteModels.js";
 import { computeLvlhAxes } from "../sceneFrame.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { earth_rotation_angle } from "../wasm/arikaInit.js";
@@ -175,6 +176,9 @@ export function AttitudeScene({
     [frame, sunDirectionIsComputed, sunSceneDirection, position, vectorOptions],
   );
 
+  const { model } = body;
+  const modelConfig = useMemo(() => (model != null ? resolveModelSpec(model) : null), [model]);
+
   const displayQuat = useMemo(() => displayQuaternion(frame, attitude), [frame, attitude]);
 
   return (
@@ -182,6 +186,7 @@ export function AttitudeScene({
       quaternion={displayQuat}
       satId={body.id}
       satName={body.name ?? null}
+      model={modelConfig}
       color={body.color}
       markerShape={body.markerShape}
       defaultMarkerShape={defaultMarkerShape}

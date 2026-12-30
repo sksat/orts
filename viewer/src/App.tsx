@@ -68,8 +68,10 @@ import { planInitialRangeQuery } from "./utils/initialRangeQuery.js";
 import {
   readCameraFromParam,
   readSatelliteFrameParam,
+  readSatModelParam,
   readTimeRangeParam,
   readViewParam,
+  satModelFor,
   writeCenterParam,
   writeFrameParam,
   writeTimeRangeParam,
@@ -157,6 +159,7 @@ export function App() {
   // Where the orbit camera starts (`cameraFrom`), read once: it places the camera
   // when a frame is entered and leaves it to the reader from then on.
   const [cameraFrom] = useState(readCameraFromParam);
+  const [satModel] = useState(readSatModelParam);
 
   // Which presentation is showing, persisted to the URL. Each view keeps its own
   // display state: the orbit view's frame pairs a centre with an orientation, the
@@ -570,6 +573,7 @@ export function App() {
             ? [pos.qw, pos.qx, pos.qy, pos.qz]
             : undefined,
         name: satelliteNames?.get(id) ?? undefined,
+        model: satModelFor(satModel, id),
         markerShape: markerShapeOverrides.get(id) ?? satelliteSimShapes?.get(id),
         trailBuffer: buf,
         trailDisplay,
@@ -582,6 +586,7 @@ export function App() {
     satelliteNames,
     markerShapeOverrides,
     satelliteSimShapes,
+    satModel,
     timeRange,
   ]);
 
@@ -699,6 +704,7 @@ export function App() {
       velocity: sat.velocity,
       time: sat.time,
       name: sat.name,
+      model: sat.model,
       color: sat.color,
       markerShape: sat.markerShape,
     };

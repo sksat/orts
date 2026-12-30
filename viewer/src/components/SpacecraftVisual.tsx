@@ -4,6 +4,7 @@ import type { Quat } from "../displayFrame.js";
 import {
   getSatelliteModelConfig,
   reportSatelliteModelFailure,
+  type SatelliteModelConfig,
   useSatelliteModelFailures,
 } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
@@ -69,6 +70,8 @@ interface SpacecraftVisualProps {
   satId?: string;
   /** Satellite display name, used as the model-lookup fallback. */
   satName?: string | null;
+  /** The model the caller supplied, if any, in place of a built-in one. */
+  model?: SatelliteModelConfig | null;
   /** Marker colour (default: 0xff4444). */
   color?: number;
   /**
@@ -123,6 +126,7 @@ export function SpacecraftVisual({
   quaternion,
   satId,
   satName,
+  model,
   color = 0xff4444,
   markerShape,
   markerSize,
@@ -133,7 +137,8 @@ export function SpacecraftVisual({
 }: SpacecraftVisualProps) {
   // Renders again when a model fails, so the marker takes its place.
   useSatelliteModelFailures();
-  const modelConfig = !attitudeRefused && satId ? getSatelliteModelConfig(satId, satName) : null;
+  const modelConfig =
+    !attitudeRefused && satId ? getSatelliteModelConfig(satId, satName, model) : null;
   // (dev/E2E only) Which of the two visuals this component selected.
   useEffect(() => {
     if (!satId) return;
@@ -157,7 +162,7 @@ export function SpacecraftVisual({
   if (modelConfig) {
     return (
       <>
-        <ModelLoadBoundary modelUrl={modelConfig.modelUrl}>
+        <ModelLoadBoundary key={modelConfig.modelUrl} modelUrl={modelConfig.modelUrl}>
           <Suspense
             fallback={<SphereMarker position={position} color={color} radius={markerSize} />}
           >

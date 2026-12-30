@@ -2280,6 +2280,9 @@ section is subdivided by package.
 ### `viewer`
 
 #### Added
+- `SatelliteState` and `AttitudeBodyState` take a `model`, which draws that
+  spacecraft with your own glTF / GLB file. Until now only the app could, through
+  its `satModel` URL parameter.
 - The URL can set how the orbit view starts, for a display nobody clicks:
   - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
     as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks

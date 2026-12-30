@@ -21,6 +21,7 @@ import type { WebGLRendererParameters } from "three";
 import type { BodyDefinitions } from "../bodies.js";
 import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
+import type { SatelliteModelSpec } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
 
@@ -98,8 +99,14 @@ export interface SatelliteBaseState {
   time?: number;
   /** Marker/trail colour as a 0xRRGGBB integer. Defaults to a palette colour. */
   color?: number;
-  /** Human-readable name. Used for 3D model lookup and labels. */
+  /** Human-readable name. Used for labels, and to find a built-in 3D model. */
   name?: string;
+  /**
+   * 3D model to draw this satellite with, in place of any built-in one. Omitted,
+   * a satellite the viewer has a model of (the ISS) gets that, and the others a
+   * marker — as does one whose model cannot be loaded.
+   */
+  model?: SatelliteModelSpec | undefined;
   /**
    * Marker shape for this satellite. Overrides the scene-level
    * {@link OrbitSceneDataProps.defaultMarkerShape}; `null`/omitted falls through
@@ -385,8 +392,10 @@ export interface AttitudeBodyState {
   velocity?: Vec3;
   /** Seconds since the epoch, for the Sun direction and the body-fixed rotation. */
   time?: number;
-  /** Display name, also used to look up a 3D model. */
+  /** Display name, also used to find a built-in 3D model. */
   name?: string;
+  /** 3D model to draw it with, as {@link SatelliteBaseState.model}. */
+  model?: SatelliteModelSpec | undefined;
   /** Marker colour as a hex number (e.g. `0x00ff88`). */
   color?: number;
   /** Marker shape override for a spacecraft with no 3D model. */
