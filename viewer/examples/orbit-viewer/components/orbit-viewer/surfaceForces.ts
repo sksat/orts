@@ -23,6 +23,11 @@ export const FORCE_COLORS: Record<ForceKind, number> = { drag: 0xff8800, srp: 0x
 export interface PanelForce {
   /** Index into the spacecraft's panels. */
   panel: number;
+  /**
+   * Which of the simulation's models it is from, where several can push one panel:
+   * the forces of one model are interpolated with each other.
+   */
+  model?: string | undefined;
   /** Where it acts [m]. */
   point: Vec3;
   /** [N] */
@@ -93,12 +98,19 @@ export function sumByKind(forces: readonly SurfaceForce[]): SurfaceForce[] {
 
 /** The forces among the loads a simulation reports, zero ones included. */
 export function forcesFromLoads(loads: readonly ModelLoad[] | undefined): SurfaceForce[] {
+  // Two models can answer one name. Every sample lists all of them in one order, so
+  // counting the repeats names each the same way at every time.
+  const seen = new Map<string, number>();
   return sumByKind(
     (loads ?? []).flatMap((load) => {
+      const nth = (seen.get(load.model) ?? 0) + 1;
+      seen.set(load.model, nth);
+      const model = nth === 1 ? load.model : `${load.model}.${nth}`;
       const kind = FORCE_KINDS.find((k) => k === load.force);
       if (kind == null) return [];
       const panels = (load.panels ?? []).map((p) => ({
         panel: p.panel,
+        model,
         point: p.point_body_m,
         force: p.force_body_n,
       }));
@@ -127,16 +139,9 @@ const mix = (a: Vec3, b: Vec3, f: number): Vec3 => [
 
 const NO_FORCE: Vec3 = [0, 0, 0];
 
-/** Which of the forces on its panel the one at `i` is: two models can push one panel. */
-const rank = (panels: readonly PanelForce[], i: number): number =>
-  panels.slice(0, i).filter((p) => p.panel === panels[i].panel).length;
-
-/** The force in `others` on the same panel as the one at `i`, of the same model. */
-const counterpart = (
-  panels: readonly PanelForce[],
-  i: number,
-  others: readonly PanelForce[],
-): PanelForce | undefined => others.filter((o) => o.panel === panels[i].panel)[rank(panels, i)];
+/** The force in `others` on the same panel as `p`, of the same model. */
+const counterpart = (p: PanelForce, others: readonly PanelForce[]): PanelForce | undefined =>
+  others.find((o) => o.panel === p.panel && o.model === p.model);
 
 /** Turns a vector in the body axes of one time into those of another. */
 export type Turn = (v: Vec3) => Vec3;
@@ -164,16 +169,16 @@ export function lerpForces(
   return a.map((from) => {
     const to = b.find((f) => f.kind === from.kind);
     if (to == null) return from;
-    const kept = from.panels.map((p, i) => {
-      const q = counterpart(from.panels, i, to.panels);
+    const kept = from.panels.map((p) => {
+      const q = counterpart(p, to.panels);
       return {
-        panel: p.panel,
+        ...p,
         point: q ? mix(p.point, q.point, frac) : p.point,
         force: mix(turnA(p.force), q ? turnB(q.force) : NO_FORCE, frac),
       };
     });
     const added = to.panels
-      .filter((_, i) => !counterpart(to.panels, i, from.panels))
+      .filter((q) => !counterpart(q, from.panels))
       .map((q) => ({ ...q, force: mix(NO_FORCE, turnB(q.force), frac) }));
     return {
       kind: from.kind,

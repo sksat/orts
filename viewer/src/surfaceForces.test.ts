@@ -41,40 +41,57 @@ describe("forcesFromLoads", () => {
     ]);
     expect(forces).toEqual([
       { kind: "drag", force: [0, 0, 0], panels: [] },
-      { kind: "srp", force: [2, 0, 0], panels: [{ panel: 3, point: [1, 2, 3], force: [2, 0, 0] }] },
+      {
+        kind: "srp",
+        force: [2, 0, 0],
+        panels: [{ panel: 3, model: "panel_srp", point: [1, 2, 3], force: [2, 0, 0] }],
+      },
     ]);
   });
 });
 
 describe("two models of one kind", () => {
-  const panelLoad = (n: number, point: [number, number, number]) => ({
+  type Vec3 = [number, number, number];
+  const FIRST = { model: "panel_drag", point: [0, 1, 0] as Vec3 };
+  const SECOND = { model: "panel_drag.2", point: [0, 3, 0] as Vec3 };
+  /** `n` newtons on panel 0, which the simulation leaves out when there are none. */
+  const push = ({ point }: typeof FIRST, n: number) => ({
+    // The simulation reports both under the one name.
     model: "panel_drag",
     force: "drag",
-    force_body_n: [-n, 0, 0] as [number, number, number],
-    torque_body_nm: [0, 0, 0] as [number, number, number],
-    panels: [
-      { panel: 0, point_body_m: point, force_body_n: [-n, 0, 0] as [number, number, number] },
-    ],
+    force_body_n: [-n, 0, 0] as Vec3,
+    torque_body_nm: [0, 0, 0] as Vec3,
+    panels: n ? [{ panel: 0, point_body_m: point, force_body_n: [-n, 0, 0] as Vec3 }] : [],
   });
+  const forces = (first: number, second: number) =>
+    forcesFromLoads([push(FIRST, first), push(SECOND, second)]);
 
   it("push together, each where it acts", () => {
-    expect(forcesFromLoads([panelLoad(1, [0, 1, 0]), panelLoad(2, [0, 3, 0])])).toEqual([
+    expect(forces(1, 2)).toEqual([
       drag(3, [
-        { panel: 0, point: [0, 1, 0], force: [-1, 0, 0] },
-        { panel: 0, point: [0, 3, 0], force: [-2, 0, 0] },
+        { panel: 0, ...FIRST, force: [-1, 0, 0] },
+        { panel: 0, ...SECOND, force: [-2, 0, 0] },
       ]),
     ]);
   });
 
   it("are interpolated each with itself", () => {
-    const a = forcesFromLoads([panelLoad(1, [0, 1, 0]), panelLoad(2, [0, 3, 0])]);
-    const b = forcesFromLoads([panelLoad(3, [0, 1, 0]), panelLoad(6, [0, 3, 0])]);
-    expect(lerpForces(a, b, 0.5)).toEqual([
+    expect(lerpForces(forces(1, 2), forces(3, 6), 0.5)).toEqual([
       drag(6, [
-        { panel: 0, point: [0, 1, 0], force: [-2, 0, 0] },
-        { panel: 0, point: [0, 3, 0], force: [-4, 0, 0] },
+        { panel: 0, ...FIRST, force: [-2, 0, 0] },
+        { panel: 0, ...SECOND, force: [-4, 0, 0] },
       ]),
     ]);
+  });
+
+  it("fade each where it acts, when one stops or starts pushing", () => {
+    const [both, onlySecond] = [forces(4, 2), forces(0, 6)];
+    const between = [
+      { panel: 0, ...FIRST, force: [-2, 0, 0] as Vec3 },
+      { panel: 0, ...SECOND, force: [-4, 0, 0] as Vec3 },
+    ];
+    expect(lerpForces(both, onlySecond, 0.5)).toEqual([drag(6, between)]);
+    expect(lerpForces(onlySecond, both, 0.5)).toEqual([drag(6, [between[1], between[0]])]);
   });
 });
 
