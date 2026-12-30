@@ -51,13 +51,9 @@ tokio = { version = "1", default-features = false, features = [
 ], optional = true }
 
 [features]
-# Rerun (.rrd) export/import via `record::rerun_export`.
-#
-# Opt-in because the rerun subcrates are 230 of this crate's 271
-# dependencies, while `record`'s other modules and the whole simulation
-# core never touch them. Of the 651 lib tests only the 8 in
-# `record::rerun_export` need them, and all 23 integration tests under
-# `orts/tests/` build without them.
+# Writing and reading `.rrd` files via `record::rerun_export`. Opt-in because
+# the Rerun crates are most of this crate's dependencies and nothing else in it
+# uses them.
 rerun = [
     "dep:re_sdk",
     "dep:re_sdk_types",
