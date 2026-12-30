@@ -546,6 +546,7 @@ fn columns_of<C: Component>(key: &str) -> (ComponentName, Vec<String>) {
 
 /// The panel whose force the column called `<key>.panel.<i>.force_body_x_N` holds,
 /// for the model whose columns start with `key`. `None` for any other column.
+#[cfg(feature = "rerun")]
 pub(crate) fn panel_of_force_column(key: &str, column: &str) -> Option<usize> {
     let panel = column
         .strip_prefix(key)?
@@ -558,6 +559,7 @@ pub(crate) fn panel_of_force_column(key: &str, column: &str) -> Option<usize> {
 
 /// The model whose force the column called `<key>.force_body_x_N` holds, with the
 /// `<key>` its other columns start with too. `None` for any other column.
+#[cfg(any(test, feature = "rerun"))]
 pub(crate) fn model_of_force_column(column: &str) -> Option<(String, &str)> {
     let key = column.strip_suffix(".force_body_x_N")?;
     let (model, repeat) = match key.split_once('.') {
