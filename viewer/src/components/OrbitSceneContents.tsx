@@ -8,6 +8,7 @@ import { type CameraFrom, cameraDirectionFrom, trackedCameraDirectionFrom } from
 import { type DirectionVectorOptions, resolveDirectionVectors } from "../directionVectors.js";
 import { displayPosition, displayRotation, resolveDisplayFrame } from "../displayFrame.js";
 import {
+  cameraFarPlane,
   computeSceneAmplification,
   type DisplayScaleProfile,
   getDisplayScaleProfile,
@@ -193,16 +194,24 @@ function SmoothOriginGroup({
  * Dynamically updates camera near/far planes based on the active display scale profile.
  * Must be rendered inside the Canvas tree.
  */
-function CameraConfigurator({ profile }: { profile: DisplayScaleProfile }) {
+function CameraConfigurator({
+  profile,
+  amplification,
+}: {
+  profile: DisplayScaleProfile;
+  /** How many times larger than body-centred the environment is drawn. */
+  amplification: number;
+}) {
   const { camera } = useThree();
+  const far = cameraFarPlane(profile, amplification);
 
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.near = profile.cameraNear;
-      camera.far = profile.cameraFar;
+      camera.far = far;
       camera.updateProjectionMatrix();
     }
-  }, [camera, profile.cameraNear, profile.cameraFar]);
+  }, [camera, profile.cameraNear, far]);
 
   return null;
 }
@@ -780,7 +789,10 @@ export function OrbitSceneContents({
           bring-your-own-Canvas caller can take over the camera entirely. */}
       {controlsEnabled && (
         <>
-          <CameraConfigurator profile={displayProfile} />
+          <CameraConfigurator
+            profile={displayProfile}
+            amplification={lvlhActive ? sceneAmplification : 1}
+          />
           <CameraDistanceTransition
             profile={displayProfile}
             overrideDistance={cameraDistanceOverride}

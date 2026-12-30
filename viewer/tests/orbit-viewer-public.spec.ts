@@ -982,6 +982,36 @@ test("a skinned model is drawn at each satellite that uses it", async ({ page })
   await expect.poll(held).toBe(1);
 });
 
+test("the central body is within the camera's reach from a small spacecraft", async ({ page }) => {
+  // A 10 cm spacecraft at geostationary altitude: its surroundings are drawn two
+  // million times larger than in the view centred on the Earth.
+  await page.route("**/small.gltf", (route) =>
+    route.fulfill({ path: STAND_IN_MODEL, contentType: "model/gltf+json" }),
+  );
+  await open(page, "sats=0:42164,0,0:0,3.075,0&centre=0&frame=localOrbital&arrows=nadir");
+  await page.evaluate(() => {
+    window.__fixture_set_props?.({
+      satellites: [
+        {
+          id: "fixture-sat-0",
+          position: [42164, 0, 0],
+          velocity: [0, 3.075, 0],
+          model: { url: "/small.gltf", nativeSpan: 1, spanKm: 0.0001 },
+        },
+      ],
+    });
+  });
+  const centre = () => centralBodyDistance(page, "fixture-sat-0");
+  await expect.poll(centre, { timeout: 20000 }).toBeGreaterThan(1e7);
+  const far = await page.evaluate(
+    () =>
+      (
+        window as unknown as { __debug_get_camera_view?: () => { far: number } | null }
+      ).__debug_get_camera_view?.()?.far,
+  );
+  expect(far).toBeGreaterThan((await centre()) as number);
+});
+
 /** The unit direction from the scene centre to the camera, or null before there is one. */
 const cameraDirection = (page: Page): Promise<number[] | null> =>
   page.evaluate(() => {
