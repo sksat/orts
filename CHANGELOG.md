@@ -2743,7 +2743,7 @@ section is subdivided by package.
 - Rust toolchain → 1.96.0.
 - The MSRV is now 1.95, up from 1.91, for `wasmtime` 48. All crates declare the
   same one.
-- Rust: `wasmtime` / `wasmtime-wasi` 44 (security), `rerun` 0.33,
+- Rust: `wasmtime` / `wasmtime-wasi` 44 (security), `rerun` 0.34,
   `tokio-tungstenite` 0.29, `nalgebra` 0.35, `tokio` 1.52, `axum` 0.8.9.
 - `notalawyer` 0.3 — the embedded third-party license NOTICE is generated
   through the cargo-about *library* (an `orts-cli` build-dependency) instead
