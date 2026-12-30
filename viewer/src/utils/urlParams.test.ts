@@ -419,13 +419,13 @@ describe("readSatModelParam", () => {
   });
 
   it("draws the model for every satellite when it names none", () => {
-    const param = { satId: null, model: { url, nativeSpan: 1 }, clips: [] };
+    const param = { satId: null, model: { url, nativeSpan: 1 }, clips: [], jointClips: [] };
     expect(satModelFor(param, "leo")).toBe(param);
     expect(satModelFor(param, "iss")).toBe(param);
   });
 
   it("leaves the other satellites alone when it names one", () => {
-    const param = { satId: "leo", model: { url, nativeSpan: 1 }, clips: [] };
+    const param = { satId: "leo", model: { url, nativeSpan: 1 }, clips: [], jointClips: [] };
     expect(satModelFor(param, "leo")).toBe(param);
     expect(satModelFor(param, "iss")).toBeNull();
     expect(satModelFor(null, "leo")).toBeNull();
@@ -437,6 +437,7 @@ describe("readSatModelParam", () => {
       satId: "leo",
       model: { builtIn: "iss", rotation: [0, Math.PI / 2, 0] },
       clips: [],
+      jointClips: [],
     });
   });
 
@@ -482,6 +483,21 @@ describe("readSatModelParam", () => {
     ]);
   });
 
+  it("reads which clip shows which joint, between two angles", () => {
+    history.replaceState(
+      null,
+      "",
+      q(
+        "&satModelNativeSpan=1&satModelJoint=Deploy,wing_hinge,0,90" +
+          `&satModelJoint=${encodeURIComponent("Array.001, +Y,boom hinge,45,-135")}`,
+      ),
+    );
+    expect(readSatModelParam()?.jointClips).toEqual([
+      { clip: "Deploy", joint: "wing_hinge", fromRad: 0, toRad: Math.PI / 2 },
+      { clip: "Array.001, +Y", joint: "boom hinge", fromRad: Math.PI / 4, toRad: -0.75 * Math.PI },
+    ]);
+  });
+
   it("refuses values it cannot use, rather than guessing a size or orientation", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const extra of [
@@ -503,6 +519,11 @@ describe("readSatModelParam", () => {
       "&satModelNativeSpan=1&satModelClip=Deploy,600,0",
       "&satModelNativeSpan=1&satModelClip=Deploy,NaN,30",
       "&satModelNativeSpan=1&satModelClip=Deploy,0,30&satModelClip=Deploy,60,30",
+      "&satModelNativeSpan=1&satModelJoint=Deploy,hinge,90",
+      "&satModelNativeSpan=1&satModelJoint=Deploy,hinge,,90",
+      "&satModelNativeSpan=1&satModelJoint=Deploy,hinge,90,90",
+      "&satModelNativeSpan=1&satModelJoint=Deploy,hinge,0,x",
+      "&satModelNativeSpan=1&satModelJoint=Deploy,a,0,90&satModelJoint=Deploy,b,0,90",
     ]) {
       history.replaceState(null, "", q(extra));
       expect(readSatModelParam(), extra).toBeNull();

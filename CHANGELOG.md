@@ -2353,6 +2353,12 @@ section is subdivided by package.
   `satModelClip=Deploy,600,30` in the URL plays the clip `Deploy` over the 30 s
   from t = 600 s, and seeking shows the model as it is at that time. In the
   library, `modelClipProgress` says how far through each clip a spacecraft is.
+- The joints of `[[satellites.mechanisms]]` move the spacecraft's 3D model:
+  `satModelJoint=Deploy,sap_hinge,0,90` in the URL has the clip `Deploy` follow the
+  joint `sap_hinge` from 0 to 90 deg, so a solar array paddle opens when the flight
+  software releases it and is drawn where it stops. The angle of each joint and the
+  mechanisms that failed are listed, too, for the spacecraft in view. The library
+  has `jointClipProgress` for the same.
 - The viewer can open on the Moon, Mars or the Sun as well as the Earth, with
   `?body=moon` in the URL or the Body choice in the frame panel. The Earth used
   to be drawn until a simulation or a file was loaded. The simulation config

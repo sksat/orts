@@ -1,10 +1,13 @@
 import type { DirectionVectorKind, DirectionVectorOptions } from "../directionVectors.js";
 import type { SatelliteInfo } from "../hooks/useWebSocket.js";
 import type { OverlayPanelId } from "../panelState.js";
+import type { JointState } from "../protocol/generated/JointState.js";
+import type { MechanismState } from "../protocol/generated/MechanismState.js";
 import type { FrameOrientation, ReferenceFrame } from "../referenceFrame.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { DirectionVectorControls, NADIR_NEEDS_LENGTH } from "./DirectionVectorControls.js";
 import { FrameSelector, orientationLabel } from "./FrameSelector.js";
+import { JointReadout } from "./JointReadout.js";
 import { MarkerShapeSelector } from "./MarkerShapeSelector.js";
 import { type ModelOverride, ModelSelector, type ModelSubject } from "./ModelSelector.js";
 import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
@@ -78,6 +81,9 @@ export interface OrbitOverlayProps {
    * cannot place.
    */
   sunUnavailable?: string;
+  /** Where the joints of the spacecraft the view is centred on are, when it has any. */
+  joints?: readonly JointState[];
+  mechanisms?: readonly MechanismState[];
 }
 
 /**
@@ -115,6 +121,8 @@ export function OrbitOverlay({
   lvlhUnavailable,
   bodyFixedUnavailable,
   centreIsSpacecraft = true,
+  joints,
+  mechanisms,
 }: OrbitOverlayProps) {
   // Three states, all of which draw nothing, and each with its own reason. The
   // frame may name no satellite at all; it may name one the viewer holds no sample
@@ -214,6 +222,8 @@ export function OrbitOverlay({
         },
         ...(runPanel ? [runPanel] : []),
       ]}
-    />
+    >
+      <JointReadout joints={joints} mechanisms={mechanisms} />
+    </OverlayPanels>
   );
 }

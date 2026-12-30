@@ -32,6 +32,7 @@
 
   --orts-status-connected: var(--orts-color-green);
   --orts-status-disconnected: oklch(0.6 0.016 250);
+  --orts-status-failed: oklch(0.8 0.14 60);
 
   --orts-text-primary: oklch(0.95 0.016 250);
   --orts-text-secondary: oklch(0.78 0.016 250);

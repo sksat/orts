@@ -1793,6 +1793,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   描けるようにした。アプリでは、URL の `satModelClip=Deploy,600,30` で、clip `Deploy` が t = 600 s から
   30 s かけて進む。シークすると、その時刻の姿になる。ライブラリでは、`modelClipProgress` で
   機体ごとに各 clip の進み具合を渡す
+- `[[satellites.mechanisms]]` の関節の動きを、衛星の 3D モデルに表示できるようにした。URL に
+  `satModelJoint=Deploy,sap_hinge,0,90` と書くと、clip `Deploy` が関節 `sap_hinge` の 0° から 90° までの
+  角度に合わせて動く。太陽電池パドルは、FSW が解放したときに開き始め、途中で止まればその角度で描かれる。
+  見ている衛星の関節の角度と、故障した機構の一覧も出る。ライブラリでは `jointClipProgress` で同じ換算ができる
 - viewer を開いたときの中心天体に、地球のほか月・火星・太陽も選べるようにした。URL の
   `?body=moon` か、frame panel の Body で選ぶ。これまでは、simulation かファイルを読み込むまで
   地球が描かれていた。simulation の設定 dialog でも中心天体を選べ、4 天体のどれについても

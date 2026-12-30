@@ -192,6 +192,8 @@ function parseHistoryPoints(states: HistoryState[]): OrbitPoint[] {
     ...parseTorques(s.model_loads),
     ...parseAttitude(s.attitude),
     ...(s.model_loads && { forces: forcesFromLoads(s.model_loads) }),
+    ...(s.joints && { joints: s.joints }),
+    ...(s.mechanisms && { mechanisms: s.mechanisms }),
   }));
 }
 
@@ -235,6 +237,8 @@ export function dispatchServerMessage(
       ...parseTorques(msg.model_loads),
       ...parseAttitude(msg.attitude),
       ...(msg.model_loads && { forces: forcesFromLoads(msg.model_loads) }),
+      ...(msg.joints && { joints: msg.joints }),
+      ...(msg.mechanisms && { mechanisms: msg.mechanisms }),
     });
   } else if (msg.type === "info") {
     // A server that predates `central_body_radius` leaves it out, and the body

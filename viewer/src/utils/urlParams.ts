@@ -1,6 +1,7 @@
 import type { TimeRange } from "@sksat/uneri";
 import { type CentralBodyChoice, DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "../bodies.js";
 import type { CameraFrom } from "../cameraFrom.js";
+import type { ModelJointClip } from "../joints.js";
 import type { ModelClipSchedule } from "../modelClips.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
 import {
@@ -234,6 +235,8 @@ export interface SatModelParam {
   model: SatelliteModelSpec | BuiltInModelSpec;
   /** When the model's animation clips play. */
   clips: ModelClipSchedule[];
+  /** The clips that show a joint of the simulation. */
+  jointClips: ModelJointClip[];
 }
 
 /** The URL's model when it is for this satellite, else null. */
@@ -260,6 +263,9 @@ export function satModelFor(param: SatModelParam | null, satId: string): SatMode
  * - `satModelClip=<clip>,<startSec>,<durationSec>` — play an animation clip of the
  *   model (e.g. a paddle deploying) from `startSec` after the simulation epoch,
  *   over `durationSec`. Repeated for several clips
+ * - `satModelJoint=<clip>,<joint>,<fromDeg>,<toDeg>` — turn the clip with a joint of
+ *   the simulation, which is at `fromDeg` at the clip's first frame and at `toDeg` at
+ *   its last. Repeated for several joints
  *
  * Returns null when `satModel` is absent. A value that cannot be used — a
  * malformed number or rotation, or no native span — also returns null, with a
@@ -325,6 +331,21 @@ export function readSatModelParam(): SatModelParam | null {
     clips.push({ clip, startSec, durationSec });
   }
 
+  const jointClips: ModelJointClip[] = [];
+  for (const raw of params.getAll("satModelJoint")) {
+    const [, clip, joint, from, to] = /^(.+),([^,]+),([^,]+),([^,]+)$/.exec(raw) ?? [];
+    const [fromRad, toRad] = [from, to].map((deg) =>
+      deg == null || deg.trim() === "" ? Number.NaN : Number(deg) * (Math.PI / 180),
+    );
+    if (clip == null || !Number.isFinite(toRad - fromRad) || fromRad === toRad) {
+      return reject("satModelJoint must be <clip>,<joint>,<fromDeg>,<toDeg>, with two angles");
+    }
+    if (jointClips.some((c) => c.clip === clip)) {
+      return reject(`satModelJoint gives the clip "${clip}" twice`);
+    }
+    jointClips.push({ clip, joint, fromRad, toRad });
+  }
+
   const model: SatelliteModelSpec | BuiltInModelSpec = {
     ...(builtIn != null ? { builtIn } : { url, nativeSpan: nativeSpan as number }),
     rotation,
@@ -338,5 +359,5 @@ export function readSatModelParam(): SatModelParam | null {
   }
 
   const satId = params.get("satModelFor");
-  return { satId: satId == null || satId === "" ? null : satId, model, clips };
+  return { satId: satId == null || satId === "" ? null : satId, model, clips, jointClips };
 }

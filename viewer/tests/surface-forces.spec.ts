@@ -151,7 +151,7 @@ async function open(
     };
     run();
     restart = run;
-    ws.on("message", (data) => {
+    ws.onMessage((data) => {
       const msg = JSON.parse(data.toString());
       if (msg.type !== "query_range") return;
       ws.send(

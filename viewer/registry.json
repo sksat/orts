@@ -233,6 +233,11 @@
           "target": "@components/orbit-viewer/hooks/useTextureResolution.ts"
         },
         {
+          "path": "src/joints.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/joints.ts"
+        },
+        {
           "path": "src/labelPlacement.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/labelPlacement.ts"
@@ -306,6 +311,16 @@
           "path": "src/orbit.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/orbit.ts"
+        },
+        {
+          "path": "src/protocol/generated/JointState.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/protocol/generated/JointState.ts"
+        },
+        {
+          "path": "src/protocol/generated/MechanismState.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/protocol/generated/MechanismState.ts"
         },
         {
           "path": "src/protocol/generated/ModelLoad.ts",
