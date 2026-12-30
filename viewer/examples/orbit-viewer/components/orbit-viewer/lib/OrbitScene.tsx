@@ -4,8 +4,9 @@ import { getBodyRadius, resolveBodyDefinitions } from "../bodies.js";
 import { OrbitSceneContents } from "../components/OrbitSceneContents.js";
 import { IS_DEV } from "../env.js";
 import type { ModelClipProgress } from "../modelClips.js";
+import { ModelCreditScope } from "../modelCredits.js";
 import type { OrbitPoint } from "../orbit.js";
-import { resolveModelSpec, type SatelliteModelConfig } from "../satelliteModels.js";
+import { type ResolvedModelChoice, resolveModelChoice } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { useArikaReady } from "../wasm/useArikaReady.js";
@@ -58,6 +59,7 @@ export function OrbitScene({
   controls = true,
   cameraFrom,
   axes = true,
+  onModelCreditsChange,
 }: OrbitSceneProps) {
   // The epoch, brought to a number the WASM can be called with.
   //
@@ -122,11 +124,11 @@ export function OrbitScene({
     return map;
   }, [satellites]);
 
-  // The models callers supplied; the renderer looks up a built-in one for the rest.
+  // What callers chose; the renderer looks up a built-in one for the rest.
   const satelliteModels = useMemo(() => {
-    const map = new Map<string, SatelliteModelConfig>();
+    const map = new Map<string, ResolvedModelChoice>();
     for (const sat of satellites) {
-      if (sat.model != null) map.set(sat.id, resolveModelSpec(sat.model));
+      if (sat.model != null) map.set(sat.id, resolveModelChoice(sat.model));
     }
     return map;
   }, [satellites]);
@@ -224,31 +226,33 @@ export function OrbitScene({
   }, [trailBuffers]);
 
   return (
-    <OrbitSceneContents
-      time={time}
-      trailBuffers={trailBuffers}
-      satellitePositions={satellitePositions}
-      satelliteAttitudes={satelliteAttitudes}
-      satelliteNames={satelliteNames}
-      satelliteModels={satelliteModels}
-      satelliteClipProgress={satelliteClipProgress}
-      satelliteColors={satelliteColors}
-      satelliteShapes={satelliteShapes}
-      defaultMarkerShape={defaultMarkerShape}
-      trailVisibleCounts={trailVisibleCounts}
-      trailDrawStarts={trailDrawStarts}
-      centralBody={centralBody.id}
-      centralBodyRadius={centralBodyRadius}
-      bodyDefinitions={bodyDefinitions}
-      epochJd={effectiveEpochJd}
-      referenceFrame={internalFrame}
-      physicalScale={physicalScale}
-      textureBaseUrl={textureBaseUrl}
-      textureRevision={textureVersion}
-      directionVectors={directionVectors}
-      controls={controls}
-      cameraFrom={cameraFrom}
-      axes={axes}
-    />
+    <ModelCreditScope onChange={onModelCreditsChange}>
+      <OrbitSceneContents
+        time={time}
+        trailBuffers={trailBuffers}
+        satellitePositions={satellitePositions}
+        satelliteAttitudes={satelliteAttitudes}
+        satelliteNames={satelliteNames}
+        satelliteModels={satelliteModels}
+        satelliteClipProgress={satelliteClipProgress}
+        satelliteColors={satelliteColors}
+        satelliteShapes={satelliteShapes}
+        defaultMarkerShape={defaultMarkerShape}
+        trailVisibleCounts={trailVisibleCounts}
+        trailDrawStarts={trailDrawStarts}
+        centralBody={centralBody.id}
+        centralBodyRadius={centralBodyRadius}
+        bodyDefinitions={bodyDefinitions}
+        epochJd={effectiveEpochJd}
+        referenceFrame={internalFrame}
+        physicalScale={physicalScale}
+        textureBaseUrl={textureBaseUrl}
+        textureRevision={textureVersion}
+        directionVectors={directionVectors}
+        controls={controls}
+        cameraFrom={cameraFrom}
+        axes={axes}
+      />
+    </ModelCreditScope>
   );
 }

@@ -4,7 +4,7 @@ import type { Quat, Vec3 } from "../displayFrame.js";
 import type { ModelClipProgress } from "../modelClips.js";
 import {
   getSatelliteModelConfig,
-  type SatelliteModelConfig,
+  type ResolvedModelChoice,
   useSatelliteModelFailures,
 } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
@@ -54,7 +54,7 @@ export interface AttitudeSceneContentsProps {
   satId?: string;
   satName?: string | null;
   /** The model the caller supplied, if any. */
-  model?: SatelliteModelConfig | null;
+  model?: ResolvedModelChoice | null;
   /** Where the model's animation clips are. */
   modelClipProgress?: ModelClipProgress;
   color?: number;

@@ -10,7 +10,8 @@ import {
   resolveDisplayOrientation,
   type Vec3,
 } from "../displayFrame.js";
-import { resolveModelSpec } from "../satelliteModels.js";
+import { ModelCreditScope } from "../modelCredits.js";
+import { resolveModelChoice } from "../satelliteModels.js";
 import { computeLvlhAxes } from "../sceneFrame.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { earth_rotation_angle } from "../wasm/arikaInit.js";
@@ -66,6 +67,7 @@ export function AttitudeScene({
   directionVectors,
   controls = true,
   axes = true,
+  onModelCreditsChange,
 }: AttitudeSceneProps) {
   // A non-finite epoch or time is treated as absent, at the boundary: it would
   // otherwise reach `earth_rotation_angle`, the quantised Sun time and the
@@ -178,24 +180,26 @@ export function AttitudeScene({
 
   const { model } = body;
   // Every render, like the other fields of `body`: a caller may reuse the object.
-  const modelConfig = model != null ? resolveModelSpec(model) : null;
+  const modelConfig = model != null ? resolveModelChoice(model) : null;
 
   const displayQuat = useMemo(() => displayQuaternion(frame, attitude), [frame, attitude]);
 
   return (
-    <AttitudeSceneContents
-      quaternion={displayQuat}
-      satId={body.id}
-      satName={body.name ?? null}
-      model={modelConfig}
-      modelClipProgress={body.modelClipProgress}
-      color={body.color}
-      markerShape={body.markerShape}
-      defaultMarkerShape={defaultMarkerShape}
-      vectors={vectors}
-      sunDirection={sunSceneDirection}
-      controls={controls}
-      axes={axes}
-    />
+    <ModelCreditScope onChange={onModelCreditsChange}>
+      <AttitudeSceneContents
+        quaternion={displayQuat}
+        satId={body.id}
+        satName={body.name ?? null}
+        model={modelConfig}
+        modelClipProgress={body.modelClipProgress}
+        color={body.color}
+        markerShape={body.markerShape}
+        defaultMarkerShape={defaultMarkerShape}
+        vectors={vectors}
+        sunDirection={sunSceneDirection}
+        controls={controls}
+        axes={axes}
+      />
+    </ModelCreditScope>
   );
 }

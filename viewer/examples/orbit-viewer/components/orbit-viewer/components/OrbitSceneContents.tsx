@@ -26,7 +26,7 @@ import {
 } from "../referenceFrame.js";
 import {
   getSatelliteModelConfig,
-  type SatelliteModelConfig,
+  type ResolvedModelChoice,
   useSatelliteModelFailures,
 } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
@@ -454,7 +454,7 @@ export interface OrbitSceneContentsProps {
   /** Per-satellite metadata for model lookup. */
   satelliteNames?: Map<string, string | null>;
   /** Models the caller supplied, by satellite id. */
-  satelliteModels?: Map<string, SatelliteModelConfig>;
+  satelliteModels?: Map<string, ResolvedModelChoice>;
   /** Where each satellite's model is in its animation clips. */
   satelliteClipProgress?: Map<string, ModelClipProgress>;
   /** Per-satellite marker/trail colour override (0xRRGGBB); falls back to the palette. */
