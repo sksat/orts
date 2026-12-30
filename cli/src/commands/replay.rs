@@ -9,6 +9,7 @@ use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 
+use orts::record::components::{JointRotation, MechanismFault};
 use orts::record::entity_path::EntityPath;
 use orts::record::recording::SatellitePanels;
 use orts::record::rerun_export::{RrdRow, load_rrd_data};
@@ -16,7 +17,8 @@ use orts::record::rerun_export::{RrdRow, load_rrd_data};
 use crate::commands::serve::protocol::{ClientMessage, WsMessage};
 use crate::satellite::SatelliteInfo;
 use crate::sim::core::{
-    HistoryState, ModelLoad, ModelLoads, PanelLoad, downsample_states, make_history_state,
+    HistoryState, JointState, MechanismState, ModelLoad, ModelLoads, PanelLoad, downsample_states,
+    make_history_state,
 };
 
 /// Pre-loaded replay data shared across connections.
@@ -154,6 +156,24 @@ fn history_state(row: &RrdRow, mu: f64, body_radius: f64) -> HistoryState {
         source: crate::sim::core::AttitudeSource::Propagated,
         rw_momentum: None,
     });
+    let joints = row
+        .joints
+        .iter()
+        // JSON has no number for any other.
+        .filter(|(_, JointRotation(rotation_rad))| rotation_rad.is_finite())
+        .map(|(name, JointRotation(rotation_rad))| JointState {
+            name: name.clone(),
+            rotation_rad: *rotation_rad,
+        })
+        .collect();
+    let mechanisms = row
+        .mechanisms
+        .iter()
+        .map(|(name, MechanismFault(faulted))| MechanismState {
+            name: name.clone(),
+            faulted: *faulted,
+        })
+        .collect();
     make_history_state(
         entity_path,
         row.t,
@@ -184,6 +204,7 @@ fn history_state(row: &RrdRow, mu: f64, body_radius: f64) -> HistoryState {
         },
         attitude,
     )
+    .with_mechanisms(joints, mechanisms)
 }
 
 /// One `SatelliteInfo` per satellite, in entity-path order.
@@ -502,6 +523,43 @@ mod tests {
         assert_eq!(infos[0].torque_models, ["gravity_gradient", "panel_srp"]);
         assert!(infos[1].torque_models.is_empty());
         assert!(infos.iter().all(|info| info.perturbations.is_empty()));
+    }
+
+    /// `orts replay` sends the joints and the mechanisms as `orts serve` does.
+    #[test]
+    fn a_recorded_row_keeps_its_joints_and_mechanisms() {
+        let row = RrdRow {
+            t: 0.0,
+            x: 6778.0,
+            y: 0.0,
+            z: 0.0,
+            vx: 0.0,
+            vy: 7.669,
+            vz: 0.0,
+            entity_path: Some("/world/sat/a".to_string()),
+            quaternion: None,
+            angular_velocity: None,
+            model_loads: vec![],
+            joints: vec![
+                ("+Y hinge".to_string(), JointRotation(0.6)),
+                ("boom".to_string(), JointRotation(f64::NAN)),
+            ],
+            mechanisms: vec![
+                ("sap_py".to_string(), MechanismFault(false)),
+                ("sap_my".to_string(), MechanismFault(true)),
+            ],
+        };
+        let sent = serde_json::to_value(history_state(&row, 398600.4418, 6378.137)).unwrap();
+        assert_eq!(
+            [&sent["joints"], &sent["mechanisms"]],
+            [
+                &serde_json::json!([{ "name": "+Y hinge", "rotation_rad": 0.6 }]),
+                &serde_json::json!([
+                    { "name": "sap_py", "faulted": false },
+                    { "name": "sap_my", "faulted": true },
+                ]),
+            ]
+        );
     }
 
     /// Only what the viewer can draw correctly gets past `orts replay`.

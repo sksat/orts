@@ -4,7 +4,10 @@ use std::ops::Range;
 use re_chunk::TimeColumn;
 
 use crate::record::component::Component;
-use crate::record::components::{Position3D, model_of_force_column, panel_of_force_column};
+use crate::record::components::{
+    JointRotation, MechanismFault, Position3D, joint_of_column, mechanism_of_column,
+    model_of_force_column, panel_of_force_column,
+};
 use crate::record::entity_path::EntityPath;
 use crate::record::recording::{
     ComponentColumn, EntityStore, Recording, RowMap, SimMetadata, TimelineColumn,
@@ -371,6 +374,10 @@ pub struct RrdRow {
     pub angular_velocity: Option<[f64; 3]>,
     /// What each model that has all its values at this row does to the spacecraft.
     pub model_loads: Vec<ModelLoadRow>,
+    /// The angle of each joint that has one at this row, by the name of the joint.
+    pub joints: Vec<(String, JointRotation)>,
+    /// Whether each mechanism has failed, by the name of the mechanism.
+    pub mechanisms: Vec<(String, MechanismFault)>,
 }
 
 /// The force and the torque of one model, in the body frame.
@@ -832,6 +839,15 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 panels
             })
             .collect();
+        let named_columns = |name_of: fn(&str) -> Option<String>| -> Vec<(String, &Column)> {
+            scalars
+                .range(prefix.clone()..)
+                .map_while(|(path, col)| Some((path.strip_prefix(&prefix)?, col)))
+                .filter_map(|(field, col)| Some((name_of(field)?, col)))
+                .collect()
+        };
+        let joint_cols = named_columns(joint_of_column);
+        let mechanism_cols = named_columns(mechanism_of_column);
 
         // A recording with no velocity column at all is position-only; one that
         // has velocity columns must supply all three at a time for the row to
@@ -864,6 +880,12 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         .into_iter()
         .chain(load_cols.iter().flat_map(|(_, _, cols)| *cols))
         .flatten()
+        .chain(
+            joint_cols
+                .iter()
+                .chain(&mechanism_cols)
+                .map(|(_, col)| *col),
+        )
         .collect();
 
         // Counted once per moment, not once per repeat: a `Scalars` batch puts
@@ -965,6 +987,21 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 })
                 .collect();
 
+            let joints = joint_cols
+                .iter()
+                .filter_map(|(name, col)| {
+                    let rotation = JointRotation::from_scalars(&[at(Some(col), key)?])?;
+                    Some((name.clone(), rotation))
+                })
+                .collect();
+            let mechanisms = mechanism_cols
+                .iter()
+                .filter_map(|(name, col)| {
+                    let fault = MechanismFault::from_scalars(&[at(Some(col), key)?])?;
+                    Some((name.clone(), fault))
+                })
+                .collect();
+
             rows.push(RrdRow {
                 t: key.t_secs(),
                 x,
@@ -977,6 +1014,8 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 quaternion,
                 angular_velocity,
                 model_loads,
+                joints,
+                mechanisms,
             });
         }
     }
@@ -1434,7 +1473,9 @@ fn to_rerun_path(path: &EntityPath) -> String {
 mod tests {
     use super::*;
     use crate::record::archetypes::OrbitalState;
-    use crate::record::components::{BodyRadius, GravitationalParameter, Position3D};
+    use crate::record::components::{
+        BodyRadius, GravitationalParameter, Position3D, joint_columns, mechanism_columns,
+    };
     use crate::record::recording::{PanelGeometry, SatellitePanels};
     use crate::record::timeline::TimePoint;
     use nalgebra::Vector3;
@@ -1901,6 +1942,49 @@ mod tests {
                 ][..],
                 &[],
                 &[]
+            ]
+        );
+    }
+
+    /// The joints and the mechanisms come back under the names of the configuration,
+    /// at the samples that have them.
+    #[test]
+    fn joints_and_mechanisms_reach_the_row() {
+        let rows = load_written(|rec| {
+            // The last fault is neither 0 nor 1.
+            for (t, joint, fault) in [
+                (0.0, Some(0.5), Some(0.0)),
+                (10.0, Some(0.7), Some(1.0)),
+                (20.0, None, None),
+                (30.0, Some(0.7), Some(0.5)),
+            ] {
+                rec.set_duration_secs("sim_time", t);
+                let state = ["x", "y", "z"].map(|field| (field.to_string(), 1.0));
+                let joint = joint.map(|v| (joint_columns("sap +y").1[0].clone(), v));
+                let fault = fault.map(|v| (mechanism_columns("sap +y").1[0].clone(), v));
+                for (field, value) in state.into_iter().chain(joint).chain(fault) {
+                    rec.log(
+                        format!("/world/sat/a/{field}"),
+                        &re_sdk_types::archetypes::Scalars::new([value]),
+                    )
+                    .expect("log");
+                }
+            }
+        });
+        let name = "sap +y".to_string();
+        let joint = |angle| vec![(name.clone(), JointRotation(angle))];
+        let mechanism = |faulted| vec![(name.clone(), MechanismFault(faulted))];
+        let read: Vec<_> = rows
+            .into_iter()
+            .map(|row| (row.joints, row.mechanisms))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (joint(0.5), mechanism(false)),
+                (joint(0.7), mechanism(true)),
+                (vec![], vec![]),
+                (joint(0.7), vec![]),
             ]
         );
     }

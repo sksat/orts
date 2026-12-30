@@ -8,6 +8,7 @@
 import { TORQUE_CHART_MODELS } from "../chartMetrics.js";
 import type { CSVMetadata, OrbitPoint } from "../orbit.js";
 import { recordedForces } from "./recordedForces.js";
+import { recordedName } from "./recordedJoints.js";
 
 /**
  * Try to parse a CSV comment line as metadata.
@@ -96,6 +97,10 @@ export interface CSVColumns {
   fields: Map<string, number>;
   /** Where each model's force is, by the model's name. */
   forces: Map<string, ForceColumns>;
+  /** Where the angle of each joint is, by the joint's name. */
+  joints: Map<string, number>;
+  /** Where the failure of each mechanism is, by the mechanism's name. */
+  mechanisms: Map<string, number>;
 }
 
 /** Column indices of the x, y and z of a vector, as far as the header has them. */
@@ -121,7 +126,12 @@ export function parseHeaderLine(line: string): CSVColumns | null {
     .map((cell) => cell.trim());
   if (!cells.includes("t[s]")) return null;
 
-  const columns: CSVColumns = { fields: new Map(), forces: new Map() };
+  const columns: CSVColumns = {
+    fields: new Map(),
+    forces: new Map(),
+    joints: new Map(),
+    mechanisms: new Map(),
+  };
   cells.forEach((cell, index) => {
     // `satellite_id` is what the column was called when it held a bare id.
     if (cell === "entity" || cell === "satellite_id") {
@@ -138,6 +148,16 @@ export function parseHeaderLine(line: string): CSVColumns | null {
     const torque = cell.match(/^(.+)\.torque_body_([xyz])_Nm$/);
     if (torque && (TORQUE_CHART_MODELS as readonly string[]).includes(torque[1])) {
       columns.fields.set(`torque_${torque[1]}_${torque[2]}`, index);
+      return;
+    }
+    const joint = cell.match(/^joint\.([^.]+)\.rotation_rad$/);
+    if (joint) {
+      columns.joints.set(recordedName(joint[1]), index);
+      return;
+    }
+    const mechanism = cell.match(/^mechanism\.([^.]+)\.faulted$/);
+    if (mechanism) {
+      columns.mechanisms.set(recordedName(mechanism[1]), index);
       return;
     }
     const force = cell.match(/^(.+?)(?:\.panel\.(\d+))?\.(force_body_[xyz]_N|point_body_[xyz]_m)$/);
@@ -240,6 +260,15 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     }),
   );
 
+  const joints = [...columns.joints].flatMap(([name, index]) => {
+    const rotation_rad = cell(cells, index);
+    return Number.isFinite(rotation_rad) ? [{ name, rotation_rad: rotation_rad as number }] : [];
+  });
+  const mechanisms = [...columns.mechanisms].flatMap(([name, index]) => {
+    const faulted = cell(cells, index);
+    return faulted === 0 || faulted === 1 ? [{ name, faulted: faulted === 1 }] : [];
+  });
+
   // `OrbitPoint` declares the six orbital elements as numbers, and its readers
   // — the DuckDB row, the chart row — use them as such. So an element the
   // header names but the row leaves empty is NaN, which the charts draw as a
@@ -274,6 +303,8 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     nu: element("nu"),
     entityPath: typeof read.entityPath === "string" ? read.entityPath : undefined,
     ...(forces ? { forces } : {}),
+    ...(joints.length > 0 ? { joints } : {}),
+    ...(mechanisms.length > 0 ? { mechanisms } : {}),
   } as OrbitPoint;
 }
 

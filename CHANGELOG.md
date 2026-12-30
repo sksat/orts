@@ -34,7 +34,8 @@ section is subdivided by package.
   gets stuck on the way. `spacecraft::LimitSwitch` closes when a joint gets to a
   position. The motion does not act on the spacecraft yet.
   `record::components::joint_columns` and `mechanism_columns` name the columns to
-  record the angle of a joint and the failure of a mechanism in.
+  record the angle of a joint and the failure of a mechanism in, and `load_rrd_data`
+  reads them back as `RrdRow::joints` and `RrdRow::mechanisms`.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
@@ -2357,8 +2358,9 @@ section is subdivided by package.
   `satModelJoint=Deploy,sap_hinge,0,90` in the URL has the clip `Deploy` follow the
   joint `sap_hinge` from 0 to 90 deg, so a solar array paddle opens when the flight
   software releases it and is drawn where it stops. The angle of each joint and the
-  mechanisms that failed are listed, too, for the spacecraft in view. The library
-  has `jointClipProgress` for the same.
+  mechanisms that failed are listed, too, for the spacecraft in view. This works with
+  `orts serve`, with a CSV or an `.rrd` of `orts run`, and with `orts replay`. The
+  library has `jointClipProgress` for the same.
 - The viewer can open on the Moon, Mars or the Sun as well as the Earth, with
   `?body=moon` in the URL or the Body choice in the frame panel. The Earth used
   to be drawn until a simulation or a file was loaded. The simulation config
