@@ -14,6 +14,12 @@ section is subdivided by package.
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `SpacecraftDynamics::load_breakdown` also says where each model pushes the
+  spacecraft: `LoadBreakdown::forces` is each model's force in the body frame
+  [N], and `LoadBreakdown::surface_loads` the force on each panel and the point
+  it acts at, for `PanelDrag` and `PanelSrp`. A `Model` of your own reports its
+  panels by implementing `Model::eval_with_surface_loads`; one that does not
+  needs no change.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside

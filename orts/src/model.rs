@@ -146,6 +146,22 @@ impl<F: frame::Eci> AddAssign for ExternalLoads<F> {
     }
 }
 
+/// The force on one panel of a spacecraft's surface.
+///
+/// What [`Model::eval_with_surface_loads`] reports beside the total, for a
+/// caller that shows where a force acts. The model's force is the sum of
+/// `force_body`, and its torque the sum of `point_body × force_body`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceLoad {
+    /// The panel, as an index into the shape's list of panels.
+    pub panel: usize,
+    /// Where the force acts, from the centre of mass [m]. The centroid of the
+    /// part of the panel that is exposed, so it moves as a shadow does.
+    pub point_body: Vec3<Body>,
+    /// The force on the spacecraft [N].
+    pub force_body: Vec3<Body>,
+}
+
 // Unified Model trait
 
 /// A physical model that evaluates external loads on a spacecraft.
@@ -201,6 +217,25 @@ pub trait Model<S: HasFrame>: Send + Sync {
     /// the crossing from. What the bisection needs back from a state it is
     /// about to discard is a value, not a failure.
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame>;
+
+    /// [`eval`](Self::eval), and add the force on each panel to `surface`.
+    ///
+    /// A model that sums its loads over the panels of a surface implements this
+    /// from the same loop as `eval`, so that what is shown of a force is what
+    /// the trajectory felt. Panels with no force on them are left out. The
+    /// default adds nothing, which is right for every other model.
+    ///
+    /// Telemetry calls this once per output sample. The right-hand side calls
+    /// `eval`, and collects nothing.
+    fn eval_with_surface_loads(
+        &self,
+        t: f64,
+        state: &S,
+        epoch: Option<&Epoch>,
+        _surface: &mut Vec<SurfaceLoad>,
+    ) -> ExternalLoads<S::Frame> {
+        self.eval(t, state, epoch)
+    }
 
     /// The next time after `t` at which this model's loads change
     /// discontinuously, if the model knows one in advance.
@@ -305,6 +340,16 @@ impl<S: HasFrame> Model<S> for Box<dyn Model<S>> {
 
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {
         (**self).eval(t, state, epoch)
+    }
+
+    fn eval_with_surface_loads(
+        &self,
+        t: f64,
+        state: &S,
+        epoch: Option<&Epoch>,
+        surface: &mut Vec<SurfaceLoad>,
+    ) -> ExternalLoads<S::Frame> {
+        (**self).eval_with_surface_loads(t, state, epoch, surface)
     }
 
     fn next_discontinuity_after(&self, t: f64, epoch: Option<&Epoch>) -> Option<f64> {

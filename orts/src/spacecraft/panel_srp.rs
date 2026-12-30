@@ -12,6 +12,7 @@ use crate::model::{HasAttitude, HasFrame, HasMass, HasOrbit, Model};
 
 use super::lit_region::{MIN_FORCE_COSINE, lit_region};
 use super::{ExternalLoads, SpacecraftShape, SurfacePanel};
+use crate::model::SurfaceLoad;
 
 /// Radiation-pressure force on one flat panel [N, body frame].
 ///
@@ -265,6 +266,7 @@ impl PanelSrp {
         body_to_inertial: arika::frame::Rotation<arika::frame::Body, F>,
         mass: f64,
         epoch: Option<&Epoch>,
+        mut surface: Option<&mut Vec<SurfaceLoad>>,
     ) -> ExternalLoads<F> {
         let epoch = match epoch {
             Some(e) => e,
@@ -316,7 +318,7 @@ impl PanelSrp {
                 let mut total_force_body = Vector3::zeros(); // [N]
                 let mut total_torque_body = Vector3::zeros(); // [N·m]
 
-                for panel in panels {
+                for (index, panel) in panels.iter().enumerate() {
                     // Facing first: a back-facing panel produces nothing either
                     // way, and the shadow scan is O(N) per panel. The cutoff is
                     // what keeps the shadow projection inside the range of f64;
@@ -336,6 +338,13 @@ impl PanelSrp {
 
                     total_force_body += force;
                     total_torque_body += lit.centroid.cross(&force);
+                    if let Some(surface) = surface.as_deref_mut() {
+                        surface.push(SurfaceLoad {
+                            panel: index,
+                            point_body: arika::frame::Vec3::from_raw(lit.centroid),
+                            force_body: arika::frame::Vec3::from_raw(force),
+                        });
+                    }
                 }
 
                 // a_body [m/s²] → a_inertial [km/s²]
@@ -371,6 +380,23 @@ impl<F: EphemerisFrameBridge, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + 
             state.attitude_to_inertial(),
             state.mass(),
             epoch,
+            None,
+        )
+    }
+
+    fn eval_with_surface_loads(
+        &self,
+        _t: f64,
+        state: &S,
+        epoch: Option<&Epoch>,
+        surface: &mut Vec<SurfaceLoad>,
+    ) -> ExternalLoads<F> {
+        self.loads_from_state(
+            state.orbit(),
+            state.attitude_to_inertial(),
+            state.mass(),
+            epoch,
+            Some(surface),
         )
     }
 }
@@ -889,6 +915,58 @@ mod tests {
             (got - want).magnitude() / want.magnitude() < 1e-12,
             "the shadowed panel must torque as its lit half: {got:?} vs {want:?}"
         );
+    }
+
+    /// The force on each panel, against closed-form values: a black plate of
+    /// 4 m² facing the Sun with half of it in shadow is pushed away from the Sun
+    /// with 2 m² of radiation pressure, at the middle of the lit half.
+    #[test]
+    fn surface_loads_say_which_panel_the_sun_pushes_and_where() {
+        let epoch = test_epoch();
+        let state = iss_state();
+        let s_body = sat_to_sun_unit(&epoch);
+        let black = PanelOptics::absorber();
+        let u = s_body.cross(&Vector3::new(0.0, 0.0, 1.0)).normalize();
+        let away = SurfacePanel::at_com(1.0, -s_body, 2.2, black);
+        let plate = SurfacePanel::rectangle([1.0, 1.0], u, s_body, 2.2, black);
+        let caster = SurfacePanel::rectangle([0.5, 2.0], u, s_body, 2.2, black)
+            .with_cp_offset(u * 0.5 + s_body * 2.0);
+        let srp = PanelSrp::for_earth(SpacecraftShape::panels(vec![away, plate, caster]));
+
+        let mut surface = Vec::new();
+        let loads = srp.eval_with_surface_loads(0.0, &state, Some(&epoch), &mut surface);
+
+        let got: Vec<usize> = surface.iter().map(|load| load.panel).collect();
+        assert_eq!(got, [1, 2], "the panel facing away has no force on it");
+        let r = (sun::sun_position_eci(&epoch.to_tdb()).into_inner() - state.orbit.position())
+            .magnitude()
+            / sun::AU_KM;
+        let pressure = SOLAR_RADIATION_PRESSURE / (r * r);
+        let want = [
+            (u * -0.5, pressure * 2.0),
+            (u * 0.5 + s_body * 2.0, pressure * 4.0),
+        ];
+        for (load, (point, force)) in surface.iter().zip(want) {
+            assert!(
+                (load.point_body.into_inner() - point).magnitude() < 1e-9,
+                "{load:?}, expected {point:?}"
+            );
+            assert!(
+                (load.force_body.into_inner() + s_body * force).magnitude() < 1e-9 * force,
+                "{load:?}, expected {force} N away from the Sun"
+            );
+        }
+
+        assert_eq!(loads, srp.eval(0.0, &state, Some(&epoch)));
+        let torque: Vector3<f64> = surface
+            .iter()
+            .map(|load| {
+                load.point_body
+                    .into_inner()
+                    .cross(&load.force_body.into_inner())
+            })
+            .sum();
+        assert_eq!(loads.torque_body.into_inner(), torque);
     }
 
     /// `eval` drops a panel within the force cutoff of edge-on, and keeps one
@@ -1691,7 +1769,7 @@ mod tests {
         let att = AttitudeState::identity();
 
         let a_cirs = *srp
-            .loads_from_state(&orbit, att.rotation_tagged_as(), 1000.0, Some(&epoch))
+            .loads_from_state(&orbit, att.rotation_tagged_as(), 1000.0, Some(&epoch), None)
             .acceleration_inertial
             .inner();
 
@@ -1738,11 +1816,17 @@ mod tests {
         let cirs = OrbitalState::<Cirs>::new_in_frame(sat, vector![0.0, 7.5, 0.0]);
         let simple = OrbitalState::new(sat, vector![0.0, 7.5, 0.0]); // SimpleEci
         let a_cirs = *srp
-            .loads_from_state(&cirs, att.rotation_tagged_as(), 1000.0, Some(&epoch))
+            .loads_from_state(&cirs, att.rotation_tagged_as(), 1000.0, Some(&epoch), None)
             .acceleration_inertial
             .inner();
         let a_simple = *srp
-            .loads_from_state(&simple, att.rotation_tagged_as(), 1000.0, Some(&epoch))
+            .loads_from_state(
+                &simple,
+                att.rotation_tagged_as(),
+                1000.0,
+                Some(&epoch),
+                None,
+            )
             .acceleration_inertial
             .inner();
 
@@ -2360,7 +2444,7 @@ mod tests {
             OrbitalState::<arika::frame::Gcrs>::new_in_frame(position, vector![0.0, 3.0, 0.0]);
         let att = AttitudeState::identity();
         *model
-            .loads_from_state(&orbit, att.rotation_tagged_as(), 1000.0, Some(epoch))
+            .loads_from_state(&orbit, att.rotation_tagged_as(), 1000.0, Some(epoch), None)
             .acceleration_inertial
             .inner()
     }
