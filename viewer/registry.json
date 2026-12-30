@@ -218,6 +218,11 @@
           "target": "@components/orbit-viewer/hooks/useTextureResolution.ts"
         },
         {
+          "path": "src/labelPlacement.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/labelPlacement.ts"
+        },
+        {
           "path": "src/lib/AttitudeScene.tsx",
           "type": "registry:component",
           "target": "@components/orbit-viewer/lib/AttitudeScene.tsx"

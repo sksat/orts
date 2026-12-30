@@ -2458,6 +2458,9 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- The name of a Sun or nadir arrow is no longer drawn across the spacecraft when
+  the arrow points away from you or towards you. It is moved beside the
+  spacecraft, with a thin line from the arrow's tip.
 - Starting a simulation after stopping one no longer adds its points to the last
   one's trail and charts. A restarted run counts time from 0 again, so a
   satellite with the same id got a trail that jumped back to the start and
