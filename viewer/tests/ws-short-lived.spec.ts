@@ -108,7 +108,9 @@ test("a file opened during a redial stays the source when the server answers", a
   await page.goto("/");
   await expect.poll(() => urls.length, { timeout: 10_000 }).toBe(2);
   await page.locator('input[type="file"]').setInputFiles(csvFile(10));
-  await expect(page.getByTestId("orbit-info-file")).toContainText("10 points");
+  // Reading starts once the page has the arika WASM and a worker, which at this
+  // point, right after the page load, may still be on their way.
+  await expect(page.getByTestId("orbit-info-file")).toContainText("10 points", { timeout: 30_000 });
   answer();
   await page.waitForTimeout(QUIET_MS);
   await expect(page.getByTestId("ws-status-text")).toHaveText("Disconnected");

@@ -30,7 +30,14 @@ const LATER = 90 * 86400;
 
 type Drawn = { kind: string; direction: [number, number, number]; distance: number };
 
+/**
+ * Open the fixture page. Each page brings a time allowance of its own: a scene
+ * drawn in software takes over ten seconds to come up on a slow runner, so a test
+ * that opens five would spend the time meant for one on page loads alone.
+ */
 async function open(page: Page, query: string) {
+  const { timeout, project } = test.info();
+  test.setTimeout(timeout + project.timeout);
   await page.goto(`/fixtures/orbit-viewer.html?${query}`, { waitUntil: "load" });
   await expect(page.locator("canvas")).toBeVisible();
   // Only where there is an epoch: the scene loads the arika WASM to evaluate one,
