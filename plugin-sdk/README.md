@@ -19,4 +19,5 @@ See the example plugin crates under [`examples/`](examples/) for concrete usage:
 - `orts-example-plugin-pd-rw-control`
 - `orts-example-plugin-pd-rw-unloading`
 - `orts-example-plugin-detumble-nadir`
+- `orts-example-plugin-sap-deploy`
 

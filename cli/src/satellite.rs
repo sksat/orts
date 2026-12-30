@@ -79,6 +79,9 @@ pub struct SatelliteSpec {
     /// Thruster configuration (plugin-commanded thruster assembly).
     #[allow(dead_code)]
     pub thruster_config: Option<crate::config::ThrusterConfig>,
+    /// The mechanisms the controller sets off, none triggered yet, and the switches
+    /// it reads.
+    pub joint_devices: crate::sim::joint_devices::JointDevices,
     /// Declared stream-io byte streams (kble bridge). Passed to the WASM
     /// controller at construction; exposed by `serve` as binary WS endpoints.
     pub streams: Vec<String>,
@@ -456,6 +459,7 @@ pub fn parse_sat_spec(s: &str, body: KnownBody, mu: f64) -> Result<SatelliteSpec
         rw_config: None,
         mtq_config: None,
         thruster_config: None,
+        joint_devices: Default::default(),
         streams: Vec::new(),
     })
 }

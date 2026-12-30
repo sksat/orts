@@ -233,6 +233,7 @@ fn run_plugin_path(initial: AttitudeState, epoch: Epoch) -> AttitudeState {
             epoch: Some(&current_epoch),
             sensors: &sensors,
             actuators: &actuator_state,
+            discrete_inputs: &[],
         };
         let cmd = ctrl
             .update(&obs)
@@ -310,6 +311,7 @@ fn plugin_bdot_finitediff_is_not_trivially_zero() {
         epoch: Some(&epoch1),
         sensors: &sensors,
         actuators: &actuator_state,
+        discrete_inputs: &[],
     };
     let cmd1 = ctrl.update(&obs1).unwrap().expect("must return Some");
     bundle.apply(&cmd1).unwrap();
@@ -341,6 +343,7 @@ fn plugin_bdot_finitediff_is_not_trivially_zero() {
         epoch: Some(&epoch2),
         sensors: &sensors,
         actuators: &actuator_state,
+        discrete_inputs: &[],
     };
     let cmd2 = ctrl.update(&obs2).unwrap().expect("must return Some");
     let m = match cmd2.mtq {

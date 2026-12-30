@@ -627,7 +627,7 @@ jobs:
 
       - name: Build guest WASM components
         run: |
-          cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control -p orts-example-plugin-commandable-mode-ff -p orts-example-plugin-stream-framed-commander -p orts-test-guest-misbehaving --release
+          cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control -p orts-example-plugin-commandable-mode-ff -p orts-example-plugin-stream-framed-commander -p orts-example-plugin-sap-deploy -p orts-test-guest-misbehaving --release
 
       # Real kble binary for the stream-bridge E2E. Installed via
       # cargo-binstall with the version resolved against crates.io;
@@ -672,6 +672,7 @@ jobs:
             --test throughput_mode_speedup_e2e \
             --test e2e \
             --test plugin_msg_config_command_e2e \
+            --test solar_array_deployment_e2e \
             --test serve_stream_bridge_e2e \
             --test serve_kble_e2e \
             --test serve_kble_stdio_e2e \
@@ -704,6 +705,7 @@ jobs:
             --test serve_dynamic_controlled_add_e2e \
             --test throughput_mode_speedup_e2e \
             --test plugin_msg_config_command_e2e \
+            --test solar_array_deployment_e2e \
             --test serve_stream_bridge_e2e \
             --test serve_kble_e2e \
             --test serve_kble_stdio_e2e \

@@ -10,6 +10,7 @@ use arika::frame::{Body, Eci, Rotation, SimpleEci, Vec3};
 use nalgebra::Vector3;
 
 use crate::SpacecraftState;
+use crate::plugin::DiscreteLine;
 
 // sensor output newtypes
 
@@ -276,6 +277,8 @@ pub struct TickInput<'a> {
     pub sensors: &'a Sensors,
     /// Actuator telemetry (e.g. RW momentum/speed) at this tick.
     pub actuators: &'a ActuatorTelemetry,
+    /// On-off input lines at this tick, such as limit switches.
+    pub discrete_inputs: &'a [DiscreteLine],
     /// True spacecraft state: orbit + attitude + mass. This is the
     /// simulation ground-truth, not a sensor measurement.
     pub spacecraft: &'a SpacecraftState,

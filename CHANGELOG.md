@@ -229,6 +229,9 @@ section is subdivided by package.
   ([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **BREAKING**: `plugin::Command` has a `discrete_outputs` field, the on-off lines
+  to set, and `plugin::TickInput` has `discrete_inputs`, the ones to read. A struct
+  literal has to name them; an empty list keeps the previous behaviour.
 - **BREAKING**: `setup::DisturbanceTorques` has a `residual_dipole` field, so
   a struct literal has to name it (`None` keeps the previous behaviour).
 - **BREAKING**: `Magnetometer::measure` / `measure_in_frame` and
@@ -1048,6 +1051,12 @@ section is subdivided by package.
   ([#536](https://github.com/sksat/orts/issues/536))
 
 #### Added
+- `[[satellites.mechanisms]]` gives a satellite joints that move, such as the hinges
+  of its solar array paddles. The controller sets one off with an on-off output line,
+  and sees what `[[satellites.limit_switches]]` put on its input lines: a switch
+  closes when a joint gets to an angle. `fault` makes a mechanism that is not
+  released, or gets stuck on the way, so the flight software's own timeout can be
+  tried. The motion does not change the satellite's.
 - `magnetorquers.time_constant` [s] makes each rod's moment approach a new
   command with a first-order response, so a magnetometer read soon after the
   MTQ is switched off still sees its field decaying; left out, a command takes
@@ -1649,6 +1658,10 @@ section is subdivided by package.
 ### `orts-plugin-sdk` (Rust, crates.io)
 
 #### Added
+- `command.discrete-outputs` sets named on-off lines, and `tick-input.discrete-inputs`
+  reads them. What is at the other end is up to the config. The `sap-deploy` example
+  settles the satellite, releases two solar array paddles, and reports the one that
+  gets stuck after a timeout.
 - `msg-io` node-messaging layer for flight-software command & telemetry (and
   future inter-satellite links): a WIT `interface msg-io` (`recv-batch` /
   `send-message`) carrying datagrams addressed by logical `node-id`
@@ -1665,6 +1678,9 @@ section is subdivided by package.
   `commandable-mode-rr`). ([#58](https://github.com/sksat/orts/pull/58))
 
 #### Changed
+- **BREAKING**: plugins have to be rebuilt with this version of the SDK, and orts
+  refuses a `.wasm` built with an earlier one. A `Command` literal names
+  `discrete_outputs` as well; `vec![]` sets no line.
 - **BREAKING**: `world plugin` now also imports `msg-io` and `stream-io`. The
   change is purely additive (nothing removed or altered), so callback-style
   guests using `orts_plugin!` are unaffected; hand-written `impl Guest` guests

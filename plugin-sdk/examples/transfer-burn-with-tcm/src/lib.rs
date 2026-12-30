@@ -299,6 +299,7 @@ impl Plugin<TickInput, Command> for TransferBurnWithTcm {
                 throttle;
                 self.num_thrusters
             ])),
+            discrete_outputs: vec![],
         }))
     }
 
@@ -403,6 +404,7 @@ mod tests {
                 sun_sensors: vec![],
             },
             actuators: ActuatorTelemetry { rw: None },
+            discrete_inputs: vec![],
         }
     }
 

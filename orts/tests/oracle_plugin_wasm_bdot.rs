@@ -222,6 +222,7 @@ fn drive_wasm(
             epoch: Some(&current_epoch),
             sensors: &sensors,
             actuators: &actuator_state,
+            discrete_inputs: &[],
             spacecraft: &snapshot,
         };
         if let Some(cmd) = ctrl

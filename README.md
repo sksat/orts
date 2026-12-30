@@ -156,6 +156,7 @@ Apollo 11, Artemis 1, and orbital lifetime analysis demos.
 | `pd-rw-control` | callback | PD attitude control + reaction wheels |
 | `pd-rw-unloading` | callback | PD control + magnetorquer RW unloading |
 | `detumble-nadir` | callback | Detumble → nadir pointing mode transition |
+| `sap-deploy` | main-loop | Deploy the solar array paddles, and time out on one that gets stuck |
 
 ## Documentation
 

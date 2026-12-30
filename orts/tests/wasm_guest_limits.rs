@@ -123,6 +123,7 @@ fn tick_input() -> TickInput<'static> {
         spacecraft,
         sensors,
         actuators,
+        discrete_inputs: &[],
     }
 }
 

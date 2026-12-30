@@ -16,6 +16,7 @@ use orts::sensor::{
 use orts::setup::default_third_bodies;
 
 use crate::sim::core::{EVENT_SAMPLE_INTERVAL_S, spacecraft_dynamics_for};
+use crate::sim::joint_devices::JointDevices;
 use core::ops::ControlFlow;
 use nalgebra::Vector3;
 use orts::boundary::{Boundaries, BoundaryWalk, HasBoundaries, Span, walk_to_target};
@@ -106,6 +107,8 @@ pub struct ControlledSatellite {
     /// Thruster specs (空なら thruster なし)。ZOH 境界で ThrusterAssembly を
     /// 作り直すために保持する。
     pub thruster_specs: Vec<ThrusterSpec>,
+    /// What the controller's on-off lines are wired to.
+    pub joint_devices: JointDevices,
     /// Drop the msg-io messages the controller sent, after each tick.
     ///
     /// `orts serve` routes no msg-io, so nothing takes the messages; left in
@@ -203,6 +206,7 @@ impl ControlledSatellite {
             mtq: None,
             body,
             thruster_specs: Vec::new(),
+            joint_devices: JointDevices::default(),
             discards_messages: false,
             tick_boundary_sources: None,
             geomagnetic_truth: None,
@@ -435,6 +439,7 @@ pub fn build_controlled_satellite(
         mtq,
         body: params.body,
         thruster_specs,
+        joint_devices: spec.joint_devices.clone(),
         discards_messages: false,
         tick_boundary_sources: None,
         geomagnetic_truth,
@@ -853,20 +858,27 @@ pub fn tick_controller(
             None
         },
     };
+    let discrete_inputs = sat.joint_devices.inputs_at(t_next);
     let input = TickInput {
         t: t_next,
         epoch: current_epoch.as_ref(),
         sensors: &sensors,
         actuators: &actuator_telemetry,
+        discrete_inputs: &discrete_inputs,
         spacecraft: &sat.state.plant,
     };
-    if let Some(cmd) = sat
+    let command = sat
         .controller
         .update(&input)
-        .map_err(|e| format!("controller error at t={t_next:.3}: {e}"))?
-    {
+        .map_err(|e| format!("controller error at t={t_next:.3}: {e}"))?;
+    if let Some(cmd) = &command {
+        // Before anything is taken: with a line that is wired to nothing, the rest
+        // of the command is not taken either.
+        sat.joint_devices
+            .check_outputs(&cmd.discrete_outputs)
+            .map_err(|e| format!("command error at t={t_next:.3}: {e}"))?;
         sat.actuators
-            .apply(&cmd)
+            .apply(cmd)
             .map_err(|e| format!("actuator error at t={t_next:.3}: {e}"))?;
     }
     if sat.discards_messages {
@@ -876,6 +888,11 @@ pub fn tick_controller(
     // command whose length does not match the actuator, and a schedule advanced
     // past a tick that failed would resume on the wrong phase.
     apply_held_commands(sat, t_next)?;
+    // After the held commands, which can still be refused: a mechanism moves once,
+    // so one set off by a command that was not taken could not be put back.
+    if let Some(cmd) = &command {
+        sat.joint_devices.set_outputs(&cmd.discrete_outputs, t_next);
+    }
     // The schedule has to advance, or the caller's `while sat.tick_due_at(to)`
     // would tick again at this instant and never finish. Construction refuses
     // a period below the clock's resolution there, but that resolution doubles
@@ -1387,6 +1404,7 @@ mod tests {
             mtq: None,
             body: arika::body::KnownBody::Earth,
             thruster_specs: Vec::new(),
+            joint_devices: JointDevices::default(),
             discards_messages: false,
             tick_boundary_sources: None,
             geomagnetic_truth: None,
@@ -1394,6 +1412,146 @@ mod tests {
             ticks_done: 0,
         };
         (sat, ticks)
+    }
+
+    /// Sets the named line high at every tick from `from` on, with the rest of
+    /// `command`, and records the switch it sees.
+    struct ReleaseFrom {
+        from: f64,
+        command: Command,
+        switch: Arc<std::sync::Mutex<Vec<(f64, bool)>>>,
+    }
+
+    impl PluginController for ReleaseFrom {
+        fn name(&self) -> &str {
+            "release-from"
+        }
+        fn sample_period(&self) -> f64 {
+            1.0
+        }
+        fn update(&mut self, input: &TickInput<'_>) -> Result<Option<Command>, PluginError> {
+            let [end] = input.discrete_inputs else {
+                panic!("one switch, got {:?}", input.discrete_inputs);
+            };
+            assert_eq!(end.name, "wing.end");
+            self.switch
+                .lock()
+                .expect("no panics in these tests")
+                .push((input.t, end.value));
+            Ok((input.t >= self.from).then(|| self.command.clone()))
+        }
+    }
+
+    /// Run a satellite with two thrusters and a 4 s wing for 12 s, sending `command` from t = 3 s.
+    #[allow(clippy::type_complexity)]
+    fn run_with_wing(
+        command: Command,
+        fault: Option<orts::spacecraft::OneShotFault>,
+    ) -> (ControlledSatellite, Vec<(f64, bool)>, Result<(), String>) {
+        use crate::sim::joint_devices::{WiredMechanism, WiredSwitch};
+        use orts::spacecraft::{
+            JointPosition, LimitDirection, LimitSwitch, OneShotRamp, OneShotRampSpec,
+        };
+        let (mut sat, _) = satellite_with(1.0, 0.0);
+        sat.thruster_specs = vec![ThrusterSpec::new(1.0, 200.0, Vector3::x()); 2];
+        let ramp = OneShotRamp::new(OneShotRampSpec {
+            from_rad: 0.0,
+            to_rad: 2.0,
+            duration_s: 4.0,
+            fault,
+        });
+        sat.joint_devices = JointDevices::new(
+            vec![WiredMechanism {
+                name: "wing".into(),
+                trigger_output: "wing.release".into(),
+                joint: "wing_hinge".into(),
+                ramp: ramp.unwrap(),
+            }],
+            vec![WiredSwitch {
+                joint: "wing_hinge".into(),
+                input: "wing.end".into(),
+                switch: LimitSwitch::new(
+                    JointPosition::RotationRad(2.0),
+                    LimitDirection::Increasing,
+                )
+                .unwrap(),
+            }],
+        )
+        .unwrap();
+        let switch = Arc::new(std::sync::Mutex::new(Vec::new()));
+        sat.controller = Box::new(ReleaseFrom {
+            from: 3.0,
+            command,
+            switch: Arc::clone(&switch),
+        });
+        let ran = advance_controlled(
+            &mut sat,
+            0.0,
+            12.0,
+            &params_with(crate::cli::IntegratorChoice::Rk4, 1.0, 1e-9),
+        )
+        .map(|_| ());
+        let seen = switch.lock().expect("no panics in these tests").clone();
+        (sat, seen, ran)
+    }
+
+    fn release(line: &str) -> Command {
+        Command::discrete(vec![orts::plugin::DiscreteLine::new(line, true)])
+    }
+
+    #[test]
+    fn a_controller_sets_off_a_mechanism_and_sees_the_switch_close() {
+        let (sat, switch, ran) = run_with_wing(release("wing.release"), None);
+        ran.unwrap();
+        // High at 3 s and at every tick after it; only the first one counts.
+        let wing = &sat.joint_devices.mechanisms()[0].ramp;
+        assert_eq!(wing.triggered_at(), Some(3.0));
+        // The joint is there at 7 s, and the tick at that instant sees it.
+        let closed: Vec<f64> = switch.iter().filter(|s| s.1).map(|s| s.0).collect();
+        assert_eq!(closed, [7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
+    }
+
+    #[test]
+    fn a_controller_sees_a_faulted_mechanism_as_a_switch_that_stays_open() {
+        use orts::spacecraft::OneShotFault;
+        for fault in [OneShotFault::NoRelease, OneShotFault::StuckAtRad(1.0)] {
+            let (sat, switch, ran) = run_with_wing(release("wing.release"), Some(fault.clone()));
+            ran.unwrap();
+            assert_eq!(switch.len(), 12);
+            assert!(switch.iter().all(|s| !s.1), "{fault:?}: {switch:?}");
+            assert!(
+                sat.joint_devices.mechanisms()[0].ramp.is_faulted_at(12.0),
+                "{fault:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_that_is_wired_to_nothing_stops_the_run_and_takes_no_command() {
+        let command = Command {
+            mtq: Some(orts::plugin::MtqCommand::Moments(vec![1.0])),
+            ..release("wing.relaese")
+        };
+        let (sat, _, ran) = run_with_wing(command, None);
+        let error = ran.unwrap_err();
+        assert!(
+            error.contains("t=3.000") && error.contains("\"wing.relaese\""),
+            "{error}"
+        );
+        assert!(!sat.actuators.has_mtq_command());
+    }
+
+    /// One throttle for two thrusters is refused.
+    #[test]
+    fn a_command_an_actuator_refuses_sets_off_no_mechanism() {
+        let command = Command {
+            thruster: Some(orts::plugin::ThrusterCommand::Throttles(vec![1.0])),
+            ..release("wing.release")
+        };
+        let (sat, _, ran) = run_with_wing(command, None);
+        let error = ran.unwrap_err();
+        assert!(error.contains("thruster count (2)"), "{error}");
+        assert_eq!(sat.joint_devices.mechanisms()[0].ramp.triggered_at(), None);
     }
 
     /// The satellite from `satellite_with`, moved to 110 km and dropped

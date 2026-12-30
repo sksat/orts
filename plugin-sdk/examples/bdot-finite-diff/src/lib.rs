@@ -68,6 +68,7 @@ impl bindings::Guest for Component {
                         ])),
                         rw: None,
                         thruster: None,
+                        discrete_outputs: vec![],
                     }
                 }
                 None => zero_moment(),
@@ -115,6 +116,7 @@ fn zero_moment() -> Command {
         mtq: Some(MtqCommand::Moments(vec![0.0, 0.0, 0.0])),
         rw: None,
         thruster: None,
+        discrete_outputs: vec![],
     }
 }
 

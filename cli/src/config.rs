@@ -7,11 +7,15 @@ use ts_rs::TS;
 
 use crate::cli::{AtmosphereChoice, IntegratorChoice};
 use crate::satellite::{OrbitSpec, SatelliteSpec};
+use crate::sim::joint_devices::{JointDevices, WiredMechanism, WiredSwitch};
 use crate::tle::fetch_tle_by_norad_id;
 use arika::body::KnownBody;
 use orts::plugin::{Message, NamedValue, NodeId, Payload, Value};
 use orts::setup::DisturbanceTorques;
-use orts::spacecraft::{PanelOptics, SpacecraftShape, SurfacePanel};
+use orts::spacecraft::{
+    JointPosition, LimitDirection, LimitSwitch, OneShotFault, OneShotRamp, OneShotRampSpec,
+    PanelOptics, SpacecraftShape, SurfacePanel,
+};
 
 /// Resolve a config string through the [`ValueEnum`] impl the matching CLI
 /// flag uses, so `--atmosphere x` and `atmosphere = "x"` accept exactly the
@@ -1758,6 +1762,124 @@ pub struct ThrusterConfig {
     pub dry_mass: f64,
 }
 
+/// 関節を動かす機構。コントローラの出力線で始動する。
+///
+/// 動いても機体の運動は変わらない: 反作用はなく、慣性と、太陽輻射圧や大気抵抗を
+/// 受ける面は設定のまま。
+#[derive(Deserialize, Serialize, Clone, Debug, TS)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum MechanismConfig {
+    /// ヒンジを一定の速さで 1 回だけ回す。太陽電池パドルやカバーの展開など。
+    OneShotRamp {
+        /// 機構の名前。衛星の中で重複できない。
+        name: String,
+        /// この機構を始動する、コントローラの出力線の名前。線が初めて `true` に
+        /// なったときに動き出す。同じ線で複数の機構を始動できる。
+        trigger_output: String,
+        /// 動かす関節の名前。1 つの関節を動かす機構は 1 つだけ。
+        joint: String,
+        /// 始動前の角度 [deg]。
+        from_deg: f64,
+        /// 動き終わったときの角度 [deg]。
+        to_deg: f64,
+        /// `from_deg` から `to_deg` まで動くのにかかる時間 [s]。
+        duration_s: f64,
+        /// 故障。省略すると正常に動く。
+        #[serde(default)]
+        #[ts(optional)]
+        fault: Option<OneShotFaultConfig>,
+    },
+}
+
+/// 始動した機構の故障のしかた。
+#[derive(Deserialize, Serialize, Clone, Debug, TS)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum OneShotFaultConfig {
+    /// 保持機構が外れず、始動前の角度から動かない。
+    // Braces, so that `deny_unknown_fields` holds: serde drops the extra keys of a unit
+    // variant, and an `at_deg` here would be ignored.
+    NoRelease {},
+    /// 途中の角度で止まる。
+    Stuck {
+        /// 止まる角度 [deg]。`from_deg` と `to_deg` の間。
+        at_deg: f64,
+    },
+}
+
+/// 関節が決めた角度に届くと閉じるスイッチ。コントローラの入力線につながる。
+#[derive(Deserialize, Serialize, Clone, Debug, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LimitSwitchConfig {
+    /// 角度を見る関節の名前。
+    pub joint: String,
+    /// スイッチが閉じると `true` になる、コントローラの入力線の名前。
+    pub input: String,
+    /// スイッチが切り替わる角度 [deg]。
+    pub at_deg: f64,
+    pub direction: LimitDirectionConfig,
+}
+
+/// リミットスイッチが閉じている側。
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LimitDirectionConfig {
+    /// 角度が `at_deg` 以上で閉じる。
+    Increasing,
+    /// 角度が `at_deg` 以下で閉じる。
+    Decreasing,
+}
+
+impl MechanismConfig {
+    fn to_wired(&self) -> Result<WiredMechanism, String> {
+        let Self::OneShotRamp {
+            name,
+            trigger_output,
+            joint,
+            from_deg,
+            to_deg,
+            duration_s,
+            fault,
+        } = self;
+        let ramp = OneShotRamp::new(OneShotRampSpec {
+            from_rad: from_deg.to_radians(),
+            to_rad: to_deg.to_radians(),
+            duration_s: *duration_s,
+            fault: fault.as_ref().map(|fault| match fault {
+                OneShotFaultConfig::NoRelease {} => OneShotFault::NoRelease,
+                OneShotFaultConfig::Stuck { at_deg } => {
+                    OneShotFault::StuckAtRad(at_deg.to_radians())
+                }
+            }),
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(WiredMechanism {
+            name: name.clone(),
+            trigger_output: trigger_output.clone(),
+            joint: joint.clone(),
+            ramp,
+        })
+    }
+}
+
+impl LimitSwitchConfig {
+    fn to_wired(&self) -> Result<WiredSwitch, String> {
+        let direction = match self.direction {
+            LimitDirectionConfig::Increasing => LimitDirection::Increasing,
+            LimitDirectionConfig::Decreasing => LimitDirection::Decreasing,
+        };
+        let at = JointPosition::RotationRad(self.at_deg.to_radians());
+        Ok(WiredSwitch {
+            joint: self.joint.clone(),
+            input: self.input.clone(),
+            switch: LimitSwitch::new(at, direction).map_err(|e| format!("`at_deg`: {e}"))?,
+        })
+    }
+}
+
 /// Per-satellite configuration.
 #[derive(Deserialize, Serialize, Clone, Debug, TS)]
 #[ts(export)]
@@ -1805,6 +1927,14 @@ pub struct SatelliteConfig {
     /// 推進器 (thruster) 設定。
     #[ts(optional)]
     pub thruster: Option<ThrusterConfig>,
+    /// 関節を動かす機構の一覧。
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub mechanisms: Vec<MechanismConfig>,
+    /// 関節の位置を見るリミットスイッチの一覧。
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub limit_switches: Vec<LimitSwitchConfig>,
     /// stream-io の名前付きバイトストリーム宣言（kble 統合）。
     /// 宣言した stream は serve の `ws://…/stream/{sat}/{name}` に公開される。
     #[serde(default)]
@@ -2236,6 +2366,10 @@ impl SatelliteConfig {
             }
         };
 
+        let joint_devices = self
+            .joint_devices()
+            .map_err(|e| format!("satellite '{id}': {e}"))?;
+
         Ok(SatelliteSpec {
             id,
             name: self.name.clone().or(derived_name),
@@ -2264,6 +2398,7 @@ impl SatelliteConfig {
             rw_config: self.reaction_wheels.clone(),
             mtq_config: self.mtq.clone(),
             thruster_config: self.thruster.clone(),
+            joint_devices,
             streams: self.streams.clone(),
         })
     }
@@ -2316,6 +2451,29 @@ impl ThrusterConfig {
 }
 
 impl SatelliteConfig {
+    /// The mechanisms, none triggered yet, and the switches that see their joints.
+    fn joint_devices(&self) -> Result<JointDevices, String> {
+        fn wire<C, W>(
+            key: &str,
+            configs: &[C],
+            to_wired: impl Fn(&C) -> Result<W, String>,
+        ) -> Result<Vec<W>, String> {
+            configs
+                .iter()
+                .enumerate()
+                .map(|(i, config)| to_wired(config).map_err(|e| format!("{key}[{i}]: {e}")))
+                .collect()
+        }
+        JointDevices::new(
+            wire("mechanisms", &self.mechanisms, MechanismConfig::to_wired)?,
+            wire(
+                "limit_switches",
+                &self.limit_switches,
+                LimitSwitchConfig::to_wired,
+            )?,
+        )
+    }
+
     /// Validate per-satellite config. Currently only covers thruster config;
     /// extend as other composite fields grow validation needs.
     ///
@@ -2324,6 +2482,7 @@ impl SatelliteConfig {
     /// dynamic `add_satellite` is rejected before it can reach
     /// `ThrusterSpec::new()` and panic on e.g. zero-length directions.
     pub fn validate(&self) -> Result<(), String> {
+        self.joint_devices()?;
         if let Some(controller) = &self.controller {
             controller
                 .validate()
@@ -2991,6 +3150,8 @@ mod tests {
             reaction_wheels: None,
             mtq: None,
             thruster: None,
+            mechanisms: Vec::new(),
+            limit_switches: Vec::new(),
             streams: Vec::new(),
         };
         let body = KnownBody::Earth;
@@ -3033,6 +3194,8 @@ mod tests {
             reaction_wheels: None,
             mtq: None,
             thruster: None,
+            mechanisms: Vec::new(),
+            limit_switches: Vec::new(),
             streams: Vec::new(),
         };
         let body = KnownBody::Earth;
@@ -3066,6 +3229,8 @@ mod tests {
             reaction_wheels: None,
             mtq: None,
             thruster: None,
+            mechanisms: Vec::new(),
+            limit_switches: Vec::new(),
             streams: Vec::new(),
         };
         let body = KnownBody::Earth;
@@ -3181,6 +3346,8 @@ satellites:
                 reaction_wheels: None,
                 mtq: None,
                 thruster: None,
+                mechanisms: Vec::new(),
+                limit_switches: Vec::new(),
                 streams: Vec::new(),
             }],
             record_panel_forces: false,
@@ -4465,6 +4632,156 @@ satellites:
         sensors_config(r#"["magnetometer", "magnetometer"]"#, false).expect("same entry twice");
         sensors_config(r#"["magnetometer", { type = "magnetometer" }]"#, false)
             .expect("the shorthand and a table with the same settings agree");
+    }
+
+    fn mechanisms_toml(entries: &str) -> String {
+        format!(
+            r#"
+body = "earth"
+
+[[satellites]]
+id = "sat"
+orbit = {{ type = "circular", altitude = 500 }}
+
+{entries}
+"#
+        )
+    }
+
+    #[test]
+    fn mechanisms_and_switches_are_wired_by_name_in_radians() {
+        use orts::plugin::DiscreteLine;
+        let config: SimConfig = toml::from_str(&mechanisms_toml(
+            r#"
+[[satellites.mechanisms]]
+name = "sap_py"
+type = "one_shot_ramp"
+trigger_output = "sap.release"
+joint = "sap_py_hinge"
+from_deg = 0
+to_deg = 90
+duration_s = 30
+
+[[satellites.mechanisms]]
+name = "sap_my"
+type = "one_shot_ramp"
+trigger_output = "sap.release"
+joint = "sap_my_hinge"
+from_deg = 0
+to_deg = -90
+duration_s = 30
+fault = { type = "stuck", at_deg = -45 }
+
+[[satellites.mechanisms]]
+name = "cover"
+type = "one_shot_ramp"
+trigger_output = "cover.release"
+joint = "cover_hinge"
+from_deg = 180
+to_deg = 0
+duration_s = 5
+fault = { type = "no_release" }
+
+[[satellites.limit_switches]]
+joint = "sap_my_hinge"
+input = "sap_my.end"
+at_deg = -90
+direction = "decreasing"
+
+[[satellites.limit_switches]]
+joint = "sap_py_hinge"
+input = "sap_py.end"
+at_deg = 90
+direction = "increasing"
+"#,
+        ))
+        .unwrap();
+        let mut devices = config.satellites[0].joint_devices().unwrap();
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        let specs: Vec<_> = devices
+            .mechanisms()
+            .iter()
+            .map(|m| (m.name.as_str(), m.ramp.spec().clone()))
+            .collect();
+        let spec = |from_rad, to_rad, duration_s, fault| OneShotRampSpec {
+            from_rad,
+            to_rad,
+            duration_s,
+            fault,
+        };
+        let stuck = OneShotFault::StuckAtRad(-half_pi / 2.0);
+        assert_eq!(
+            specs,
+            [
+                ("sap_py", spec(0.0, half_pi, 30.0, None)),
+                ("sap_my", spec(0.0, -half_pi, 30.0, Some(stuck))),
+                (
+                    "cover",
+                    spec(2.0 * half_pi, 0.0, 5.0, Some(OneShotFault::NoRelease))
+                ),
+            ]
+        );
+        // The switches read the joints they name, and close exactly at the end.
+        devices.set_outputs(&[DiscreteLine::new("sap.release", true)], 0.0);
+        assert_eq!(
+            devices.inputs_at(30.0),
+            [
+                DiscreteLine::new("sap_my.end", false),
+                DiscreteLine::new("sap_py.end", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mechanism_or_switch_that_cannot_work_is_refused_by_name_of_the_key() {
+        let ramp = |rest: &str| {
+            format!(
+                "[[satellites.mechanisms]]\ntype = \"one_shot_ramp\"\nname = \"wing\"\n\
+                 trigger_output = \"release\"\njoint = \"hinge\"\nfrom_deg = 0\n{rest}\n"
+            )
+        };
+        let good = ramp("to_deg = 90\nduration_s = 1");
+        let switch = |rest: &str| format!("{good}[[satellites.limit_switches]]\n{rest}\n");
+        for (entries, expected) in [
+            (
+                ramp("to_deg = 0\nduration_s = 1"),
+                "mechanisms[0]: the angles",
+            ),
+            (
+                ramp("to_deg = 90\nduration_s = 0"),
+                "mechanisms[0]: the duration",
+            ),
+            (
+                ramp("to_deg = 90\nduration_s = 1\nfault = { type = \"stuck\", at_deg = 120 }"),
+                "got 120.0000 deg",
+            ),
+            (good.repeat(2), "two mechanisms are named \"wing\""),
+            (
+                switch(
+                    "joint = \"hinge\"\ninput = \"end\"\nat_deg = nan\ndirection = \"increasing\"",
+                ),
+                "limit_switches[0]: `at_deg`: a limit switch must be at a finite position",
+            ),
+            (
+                switch(
+                    "joint = \"hinqe\"\ninput = \"end\"\nat_deg = 90\ndirection = \"increasing\"",
+                ),
+                "no mechanism moves the joint \"hinqe\"",
+            ),
+        ] {
+            let config: SimConfig = toml::from_str(&mechanisms_toml(&entries)).unwrap();
+            let error = config.satellites[0].validate().unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+        // Which side it closes on is asked for, not assumed.
+        let sideless = switch("joint = \"hinge\"\ninput = \"end\"\nat_deg = 90");
+        let error = toml::from_str::<SimConfig>(&mechanisms_toml(&sideless)).unwrap_err();
+        assert!(error.to_string().contains("direction"), "{error}");
+        // A joint that is not released has no angle to stop at.
+        let stops =
+            ramp("to_deg = 90\nduration_s = 1\nfault = { type = \"no_release\", at_deg = 35 }");
+        let error = toml::from_str::<SimConfig>(&mechanisms_toml(&stops)).unwrap_err();
+        assert!(error.to_string().contains("at_deg"), "{error}");
     }
 
     #[test]

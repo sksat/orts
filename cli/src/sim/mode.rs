@@ -162,6 +162,9 @@ pub fn unhonored_config_warnings(
         if spec.thruster_config.is_some() {
             keys.push("thruster");
         }
+        if !spec.joint_devices.is_empty() {
+            keys.push("mechanisms");
+        }
         if keys.is_empty() {
             continue;
         }

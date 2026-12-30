@@ -2,7 +2,9 @@
 import type { AttitudeConfig } from "./AttitudeConfig";
 import type { ControllerConfig } from "./ControllerConfig";
 import type { DisturbancesConfig } from "./DisturbancesConfig";
+import type { LimitSwitchConfig } from "./LimitSwitchConfig";
 import type { MarkerShape } from "./MarkerShape";
+import type { MechanismConfig } from "./MechanismConfig";
 import type { MtqConfig } from "./MtqConfig";
 import type { OrbitConfig } from "./OrbitConfig";
 import type { Pacing } from "./Pacing";
@@ -63,6 +65,14 @@ magnetorquers?: MtqConfig,
  * 推進器 (thruster) 設定。
  */
 thruster?: ThrusterConfig, 
+/**
+ * 関節を動かす機構の一覧。
+ */
+mechanisms?: Array<MechanismConfig>, 
+/**
+ * 関節の位置を見るリミットスイッチの一覧。
+ */
+limit_switches?: Array<LimitSwitchConfig>, 
 /**
  * stream-io の名前付きバイトストリーム宣言（kble 統合）。
  * 宣言した stream は serve の `ws://…/stream/{sat}/{name}` に公開される。

@@ -109,6 +109,7 @@ fn bench_sync_update(c: &mut Criterion) {
                 spacecraft: &spacecraft,
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
             };
             let cmd = ctrl.update(&input).expect("update must succeed");
             assert!(cmd.is_some());
@@ -157,6 +158,7 @@ fn bench_async_update(c: &mut Criterion) {
                 spacecraft: &spacecraft,
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
             };
             let cmd = ctrl.update(&input).expect("update must succeed");
             assert!(cmd.is_some());

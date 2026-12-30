@@ -1,0 +1,80 @@
+body = "earth"
+dt = 0.1
+output_interval = 10.0
+duration = 300.0
+epoch = "2024-01-01T00:00:00Z"
+
+# 太陽電池パドル (SAP) の展開シーケンス。
+#
+# FSW は角速度を落としてから、出力線 `sap.release` を true にする。この線は
+# 2 枚の SAP の保持解放機構につながっていて、ヒンジが 90° まで回るとリミット
+# スイッチが閉じ、入力線 (`sap_py.open`・`sap_my.open`) が true になる。
+# FSW は入力線を待って、結果を地上に報告する。`sap_my` は途中の 35° で止まる
+# 設定なので、FSW は 60 s 待って時間切れと判定する。
+#
+# 実行:
+#   cd plugin-sdk/examples && cargo component build --release
+#   cd sap-deploy && orts run --config orts.toml --format csv --output out.csv
+
+[[satellites]]
+id = "sap-deploy-demo"
+sensors = ["magnetometer", "gyroscope"]
+
+[satellites.orbit]
+type = "circular"
+altitude = 500
+inclination = 51.6
+
+[satellites.attitude]
+inertia_diag = [1, 1, 1]
+mass = 50
+initial_quaternion = [1, 0, 0, 0]
+initial_angular_velocity = [0.0087, 0.0087, -0.0087]
+
+[satellites.controller]
+type = "wasm"
+path = "../target/wasm32-wasip1/release/orts_example_plugin_sap_deploy.wasm"
+
+[satellites.controller.config]
+sample_period = 1.0
+gain = 1e7
+max_moment = 10.0
+omega_threshold = 0.012
+release_output = "sap.release"
+open_inputs = ["sap_py.open", "sap_my.open"]
+timeout = 60.0
+
+[satellites.magnetorquers]
+type = "three_axis"
+max_moment = 10.0
+
+[[satellites.mechanisms]]
+name = "sap_py"
+type = "one_shot_ramp"
+trigger_output = "sap.release"
+joint = "sap_py_hinge"
+from_deg = 0
+to_deg = 90
+duration_s = 30
+
+[[satellites.mechanisms]]
+name = "sap_my"
+type = "one_shot_ramp"
+trigger_output = "sap.release"
+joint = "sap_my_hinge"
+from_deg = 0
+to_deg = 90
+duration_s = 30
+fault = { type = "stuck", at_deg = 35 }
+
+[[satellites.limit_switches]]
+joint = "sap_py_hinge"
+input = "sap_py.open"
+at_deg = 90
+direction = "increasing"
+
+[[satellites.limit_switches]]
+joint = "sap_my_hinge"
+input = "sap_my.open"
+at_deg = 90
+direction = "increasing"
