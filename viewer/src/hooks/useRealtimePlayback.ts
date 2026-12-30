@@ -142,6 +142,14 @@ export function stepPlayback(
 }
 
 /**
+ * The time `fraction` of the way from `start` to `end`. At 1 it is `end` itself:
+ * the sum can round to just short of it, which would not count as the end.
+ */
+export function timeAtFraction(start: number, end: number, fraction: number): number {
+  return fraction >= 1 ? end : start + fraction * (end - start);
+}
+
+/**
  * Where Play starts from: the time the view is paused at, or the oldest point
  * when that is the end of a recording with nothing after it (a loaded file).
  * Playing on from there would pause again on the next frame. A stream plays on
@@ -460,8 +468,7 @@ export function useRealtimePlayback(
         currentTimeRef.current,
         frozenEndRef.current,
       );
-      // The end itself at 1: the sum can round to just short of it.
-      currentTimeRef.current = fraction >= 1 ? end : start + fraction * (end - start);
+      currentTimeRef.current = timeAtFraction(start, end, fraction);
       // Freeze the span the seek was made on, which replaces a frozen end the
       // buffers have dropped since.
       frozenEndRef.current = end;

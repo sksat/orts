@@ -11,6 +11,7 @@ import {
   playStartTime,
   shouldSyncFrame,
   stepPlayback,
+  timeAtFraction,
 } from "./useRealtimePlayback.js";
 
 function makePoint(t: number, entityPath?: string): OrbitPoint {
@@ -321,6 +322,20 @@ describe("stepPlayback", () => {
     const live = { mode: "live", currentTime: 100, frozenEnd: null } as const;
     expect(stepPlayback(paused, 1, 10, 1000, false)).toEqual(paused);
     expect(stepPlayback(live, 1, 10, 1000, true)).toEqual(live);
+  });
+});
+
+describe("timeAtFraction", () => {
+  it("is the time that far along the span", () => {
+    expect(timeAtFraction(100, 300, 0)).toBe(100);
+    expect(timeAtFraction(100, 300, 0.25)).toBe(150);
+  });
+
+  // -20 + (0.2 - -20) rounds to 0.1999…, from where Play would not start over.
+  it("is the end itself at the slider's right end", () => {
+    const end = timeAtFraction(-20, 0.2, 1);
+    expect(end).toBe(0.2);
+    expect(playStartTime(end, -20, 0.2, false)).toBe(-20);
   });
 });
 
