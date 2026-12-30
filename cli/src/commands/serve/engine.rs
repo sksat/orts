@@ -33,8 +33,8 @@ use crate::config::SatelliteConfig;
 use crate::satellite::{SatelliteInfo, SatelliteSpec};
 use crate::sim::controlled::ControlledSatellite;
 use crate::sim::core::{
-    AttitudePayload, AttitudeSource, HistoryState, ModelLoads, accel_breakdown, make_history_state,
-    sat_params, spacecraft_dynamics_for, spacecraft_loads,
+    AttitudePayload, AttitudeSource, HistoryState, JointState, MechanismState, ModelLoads,
+    accel_breakdown, make_history_state, sat_params, spacecraft_dynamics_for, spacecraft_loads,
 };
 use crate::sim::mode::{
     SimMode, ensure_streams_supported, select_sim_mode, unhonored_config_warnings,
@@ -99,6 +99,8 @@ struct SatSnapshot {
     /// What every model is doing to this satellite: accelerations per force,
     /// force and torque per model.
     loads: ModelLoads,
+    joints: Vec<JointState>,
+    mechanisms: Vec<MechanismState>,
 }
 
 impl SatSnapshot {
@@ -120,6 +122,7 @@ impl SatSnapshot {
             self.loads,
             self.attitude,
         )
+        .with_mechanisms(self.joints, self.mechanisms)
     }
 }
 
@@ -228,6 +231,8 @@ impl SimGroup {
                     attitude: None,
                     // No attitude, so no body frame to report a model's load in.
                     loads: ModelLoads::accelerations(accel_breakdown(dyn_sys, t, &entry.state)),
+                    joints: Vec::new(),
+                    mechanisms: Vec::new(),
                 }
             }
             SimGroup::Spacecraft(g) => {
@@ -244,6 +249,8 @@ impl SimGroup {
                         rw_momentum: None,
                     }),
                     loads: spacecraft_loads(dyn_sys, t, &entry.state),
+                    joints: Vec::new(),
+                    mechanisms: Vec::new(),
                 }
             }
             SimGroup::Controlled(sats) => {
@@ -265,6 +272,8 @@ impl SimGroup {
                         rw_momentum: rw_mom,
                     }),
                     loads: spacecraft_loads(&sat.dynamics, t, &sat.state),
+                    joints: sat.joint_devices.joints_at(t),
+                    mechanisms: sat.joint_devices.mechanisms_at(t),
                 }
             }
         }
@@ -2794,17 +2803,18 @@ cp_offset = [0.0, 0.0, 1.5]
         assert!(snap.loads.accelerations.contains_key("srp"));
     }
 
-    /// A controlled satellite reports both breakdowns.
+    /// A controlled satellite reports both breakdowns, and where its joints are.
     ///
     /// The controlled arm of `snapshot` is its own code path, and it reported
     /// an empty acceleration map before this: the spacecraft arm's test says
     /// nothing about it. Built here rather than through a config, because a
     /// controlled satellite needs a plugin guest that a unit test cannot build.
     #[test]
-    fn a_controlled_satellite_reports_both_breakdowns() {
+    fn a_controlled_satellite_reports_both_breakdowns_and_its_mechanisms() {
         use crate::sim::controlled::ControlledSatellite;
+        use crate::sim::joint_devices::{JointDevices, WiredMechanism};
         use orts::plugin::{Command, PluginController, PluginError, TickInput};
-        use orts::spacecraft::SpacecraftState;
+        use orts::spacecraft::{OneShotFault, OneShotRamp, OneShotRampSpec, SpacecraftState};
 
         struct Idle;
         impl PluginController for Idle {
@@ -2861,10 +2871,49 @@ cp_offset = [0.0, 0.0, 1.5]
             mass: 500.0,
         };
         let state = dynamics.initial_augmented_state(plant);
-        let sat = ControlledSatellite::for_test(dynamics, state, Box::new(Idle), body);
+        let mut sat = ControlledSatellite::for_test(dynamics, state, Box::new(Idle), body);
+        // Turning for 2 s, at 0.25 rad/s, and stuck 1 s from now.
+        let mut ramp = OneShotRamp::new(OneShotRampSpec {
+            from_rad: 0.0,
+            to_rad: 2.0,
+            duration_s: 8.0,
+            fault: Some(OneShotFault::StuckAtRad(0.75)),
+        })
+        .unwrap();
+        ramp.trigger(-2.0);
+        let latch = WiredMechanism {
+            name: "latch".into(),
+            trigger_output: "release".into(),
+            joint: "hinge".into(),
+            ramp,
+        };
+        sat.joint_devices = JointDevices::new(vec![latch], vec![]).unwrap();
+        let group = SimGroup::Controlled(vec![sat]);
+        for (t, rotation_rad, faulted) in [(0.0, 0.5, false), (2.0, 0.75, true)] {
+            let sample = group.snapshot(0, t).into_history_state(
+                EntityPath::parse("/world/sat/a"),
+                t,
+                mu,
+                body.properties().radius,
+            );
+            assert_eq!(
+                sample.joints,
+                [JointState {
+                    name: "hinge".into(),
+                    rotation_rad,
+                }]
+            );
+            assert_eq!(
+                sample.mechanisms,
+                [MechanismState {
+                    name: "latch".into(),
+                    faulted,
+                }]
+            );
+        }
         // Through `SimGroup::Controlled`'s own snapshot arm, which is the one
         // that used to report an empty pair for every controlled satellite.
-        let loads = SimGroup::Controlled(vec![sat]).snapshot(0, 0.0).loads;
+        let loads = group.snapshot(0, 0.0).loads;
 
         assert!(
             loads.accelerations.contains_key("gravity"),

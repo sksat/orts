@@ -334,8 +334,59 @@ impl Component for PanelForceBody3D {
     }
 }
 
-/// Encode a model name into the part of a column name that carries it, using
-/// only `[A-Za-z0-9_]`.
+/// How far a joint has turned [rad], under the name [`joint_columns`] builds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointRotation(pub f64);
+
+impl Component for JointRotation {
+    fn component_name() -> ComponentName {
+        "orts.JointRotation".into()
+    }
+    fn num_scalars() -> usize {
+        1
+    }
+    fn to_scalars(&self) -> Vec<f64> {
+        vec![self.0]
+    }
+    fn from_scalars(data: &[f64]) -> Option<Self> {
+        let &[rotation] = data else { return None };
+        Some(Self(rotation))
+    }
+    fn field_names() -> Vec<&'static str> {
+        vec!["rotation_rad"]
+    }
+}
+
+/// Whether a mechanism has failed, under the name [`mechanism_columns`] builds.
+///
+/// 0 or 1 in a recording, whose columns hold numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MechanismFault(pub bool);
+
+impl Component for MechanismFault {
+    fn component_name() -> ComponentName {
+        "orts.MechanismFault".into()
+    }
+    fn num_scalars() -> usize {
+        1
+    }
+    fn to_scalars(&self) -> Vec<f64> {
+        vec![f64::from(u8::from(self.0))]
+    }
+    fn from_scalars(data: &[f64]) -> Option<Self> {
+        match data {
+            [0.0] => Some(Self(false)),
+            [1.0] => Some(Self(true)),
+            _ => None,
+        }
+    }
+    fn field_names() -> Vec<&'static str> {
+        vec!["faulted"]
+    }
+}
+
+/// Encode a name, such as a model's, into the part of a column name that
+/// carries it, using only `[A-Za-z0-9_]`.
 ///
 /// The restriction has two reasons. A model chooses its own `name()`, and a
 /// comma or a newline in one would break the CSV header the column name ends up
@@ -577,6 +628,23 @@ pub fn magnetometer_columns(count: usize) -> Vec<(ComponentName, Vec<String>)> {
         .collect()
 }
 
+/// The component name and the column to record a joint of a spacecraft in, by the
+/// name of the joint: `joint.<name>.rotation_rad`, whose value [`JointRotation`]
+/// gives.
+///
+/// The names of a spacecraft's joints are distinct, so unlike a model's they need no
+/// numbering.
+pub fn joint_columns(joint: &str) -> (ComponentName, Vec<String>) {
+    columns_of::<JointRotation>(&format!("joint.{}", encoded(joint)))
+}
+
+/// The component name and the column to record a mechanism of a spacecraft in, by the
+/// name of the mechanism: `mechanism.<name>.faulted`, whose value [`MechanismFault`]
+/// gives.
+pub fn mechanism_columns(mechanism: &str) -> (ComponentName, Vec<String>) {
+    columns_of::<MechanismFault>(&format!("mechanism.{}", encoded(mechanism)))
+}
+
 /// The geomagnetic field at the spacecraft [T, body frame], with no sensor in
 /// between: no noise, no onboard field. Recorded beside the magnetometer
 /// readings, for the same instant, so the difference is what the sensor added.
@@ -692,6 +760,32 @@ impl Component for RwMomentum3D {
 mod tests {
     use super::*;
     use crate::record::component::Component;
+
+    /// A joint and a mechanism of one name are two columns, and any name fits in one.
+    #[test]
+    fn joints_and_mechanisms_have_columns_of_their_own() {
+        assert_eq!(
+            [joint_columns("sap"), mechanism_columns("sap")],
+            [
+                (
+                    "orts.JointRotation:joint.sap".into(),
+                    vec!["joint.sap.rotation_rad".to_string()]
+                ),
+                (
+                    "orts.MechanismFault:mechanism.sap".into(),
+                    vec!["mechanism.sap.faulted".to_string()]
+                ),
+            ]
+        );
+        assert_eq!(
+            joint_columns("+Y.hinge").1,
+            ["joint._x2BY_x2Ehinge.rotation_rad"]
+        );
+        assert_roundtrip(&JointRotation(-0.25));
+        assert_roundtrip(&MechanismFault(true));
+        assert_roundtrip(&MechanismFault(false));
+        assert_eq!(MechanismFault::from_scalars(&[0.5]), None);
+    }
 
     fn assert_roundtrip<C: Component + PartialEq>(original: &C) {
         let scalars = original.to_scalars();

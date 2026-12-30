@@ -99,6 +99,25 @@ impl ModelLoad {
     }
 }
 
+/// Where one joint of a satellite is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
+#[ts(export)]
+pub struct JointState {
+    /// The `joint` of the config.
+    pub name: String,
+    /// How far it has turned [rad].
+    pub rotation_rad: f64,
+}
+
+/// One mechanism of a satellite.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, TS)]
+#[ts(export)]
+pub struct MechanismState {
+    pub name: String,
+    /// Whether it has failed. The flight software is not told.
+    pub faulted: bool,
+}
+
 /// How the attitude data was produced.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[ts(export)]
@@ -165,6 +184,25 @@ pub struct HistoryState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub attitude: Option<AttitudePayload>,
+    /// The joints that mechanisms move. Omitted from the wire when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub joints: Vec<JointState>,
+    /// The mechanisms that move them. Omitted from the wire when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub mechanisms: Vec<MechanismState>,
+}
+
+impl HistoryState {
+    /// The same sample with the satellite's joints and mechanisms.
+    pub fn with_mechanisms(self, joints: Vec<JointState>, mechanisms: Vec<MechanismState>) -> Self {
+        Self {
+            joints,
+            mechanisms,
+            ..self
+        }
+    }
 }
 
 /// What every model is doing to a spacecraft at one sample.
@@ -229,6 +267,8 @@ pub fn make_history_state(
         accelerations,
         model_loads: per_model,
         attitude,
+        joints: Vec::new(),
+        mechanisms: Vec::new(),
     }
 }
 

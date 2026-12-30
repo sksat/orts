@@ -8,8 +8,8 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::sim::core::{
-    AttitudePayload, AttitudeSource, HistoryState, ModelLoad, ModelLoads, PanelLoad,
-    make_history_state,
+    AttitudePayload, AttitudeSource, HistoryState, JointState, MechanismState, ModelLoad,
+    ModelLoads, PanelLoad, make_history_state,
 };
 
 /// Maximum number of overview points retained per satellite (entity path).
@@ -468,6 +468,16 @@ struct SegmentRecord {
     model_loads: Vec<SegmentModelLoad>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attitude: Option<SegmentAttitude>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    joints: Vec<SegmentJoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mechanisms: Vec<MechanismState>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SegmentJoint {
+    name: String,
+    rotation_rad: F64,
 }
 
 /// One model's load as stored: `F64` like the rest of this record, so a
@@ -536,6 +546,15 @@ impl SegmentRecord {
                     .as_ref()
                     .map(|h| h.iter().copied().map(F64).collect()),
             }),
+            joints: hs
+                .joints
+                .iter()
+                .map(|joint| SegmentJoint {
+                    name: joint.name.clone(),
+                    rotation_rad: F64(joint.rotation_rad),
+                })
+                .collect(),
+            mechanisms: hs.mechanisms.clone(),
         }
     }
 
@@ -583,6 +602,16 @@ impl SegmentRecord {
                     .rw_momentum
                     .map(|h| h.into_iter().map(|f| f.0).collect()),
             }),
+        )
+        .with_mechanisms(
+            self.joints
+                .into_iter()
+                .map(|joint| JointState {
+                    name: joint.name,
+                    rotation_rad: joint.rotation_rad.0,
+                })
+                .collect(),
+            self.mechanisms,
         )
     }
 }
@@ -2235,6 +2264,25 @@ mod tests {
         );
 
         std::fs::remove_file(&dir).ok();
+    }
+
+    #[test]
+    fn a_segment_round_trips_the_joints_and_the_mechanisms() {
+        let hs = make_state(1.0).with_mechanisms(
+            vec![JointState {
+                name: "hinge".into(),
+                // A sum that a plain JSON number does not bring back exactly.
+                rotation_rad: 0.03 + 2e-5,
+            }],
+            vec![MechanismState {
+                name: "latch".into(),
+                faulted: true,
+            }],
+        );
+        let line = serde_json::to_string(&SegmentRecord::from_state(&hs)).expect("write");
+        let back: SegmentRecord = serde_json::from_str(&line).expect("read");
+        let back = back.into_state(TEST_MU, TEST_BODY_RADIUS);
+        assert_eq!((back.joints, back.mechanisms), (hs.joints, hs.mechanisms));
     }
 
     /// A segment carries each model's loads, non-finite values included, and
