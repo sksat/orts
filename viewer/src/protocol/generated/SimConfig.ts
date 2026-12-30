@@ -32,6 +32,12 @@ frame?: string,
  */
 eop?: string, duration?: number, satellites?: Array<SatelliteConfig>, 
 /**
+ * `orts run` の出力に、パネル (`[[satellites.panels]]`) ごとの力とその作用点も
+ * 記録する。1 モデル 1 パネルにつき 6 列増えるので、既定では記録しない。
+ * `orts serve` はこの設定によらず、パネルごとの力を viewer に送る。
+ */
+record_panel_forces?: boolean, 
+/**
  * 時刻指定コマンドシーケンス（FSW への C&T アップリンク）。
  * 各エントリは指定 sim 時刻に対象衛星のコントローラへ配送される。
  * TOML では array-of-tables の慣習に従い `[[command]]`（単数）で宣言する。

@@ -5,6 +5,8 @@
  * Follows the same pattern as arikaInit.ts.
  */
 
+import type { PanelForce } from "../surfaceForces.js";
+
 export interface RrdMetadata {
   epoch_jd: number | null;
   mu: number | null;
@@ -25,6 +27,8 @@ export interface RrdModelForce {
   /** The model's name as its columns spell it. */
   model: string;
   force: [number, number, number];
+  /** The force on each panel that has one, where the recording has them. */
+  panels: PanelForce[];
 }
 
 export interface RrdRow {

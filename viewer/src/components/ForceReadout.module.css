@@ -48,3 +48,8 @@
   height: 100%;
   border-radius: 2px;
 }
+
+.note {
+  grid-column: 1 / -1;
+  color: var(--orts-text-secondary);
+}

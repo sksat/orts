@@ -4,7 +4,7 @@ use std::ops::Range;
 use re_chunk::TimeColumn;
 
 use crate::record::component::Component;
-use crate::record::components::{Position3D, model_of_force_column};
+use crate::record::components::{Position3D, model_of_force_column, panel_of_force_column};
 use crate::record::entity_path::EntityPath;
 use crate::record::recording::{
     ComponentColumn, EntityStore, Recording, RowMap, SimMetadata, TimelineColumn,
@@ -382,6 +382,20 @@ pub struct ModelLoadRow {
     pub force: [f64; 3],
     /// Torque about the centre of mass [N·m].
     pub torque: [f64; 3],
+    /// The force on each panel that has one. Empty where the recording does not
+    /// divide the force among the panels, too: `force` is not zero then.
+    pub panels: Vec<PanelForceRow>,
+}
+
+/// The force on one panel, in the body frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PanelForceRow {
+    /// The panel, as an index into `SatellitePanels::panels`.
+    pub panel: usize,
+    /// Force [N].
+    pub force: [f64; 3],
+    /// Where it acts, from the centre of mass [m].
+    pub point: [f64; 3],
 }
 
 /// Full data loaded from an .rrd file: trajectory rows + simulation metadata.
@@ -528,6 +542,10 @@ fn chunk_keys(chunk: &re_chunk::Chunk, axis: &mut Option<String>) -> Option<Chun
 
 /// One decoded scalar field: its value at each time index of the recording.
 type Column = BTreeMap<RowKey, f64>;
+
+/// The panels one model pushes, each with the columns of its force and of the point
+/// it acts at.
+type PanelColumns<'a> = Vec<(usize, [Option<&'a Column>; 6])>;
 
 /// One moment of a recording: a [`RowKey`] with its repeat number cleared, so
 /// that every value logged at that moment ranges within it.
@@ -784,6 +802,36 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
             .collect();
         // The first of a name before its repeats, which the paths do not sort.
         load_cols.sort_by(|(a, i, _), (b, j, _)| (a, i.len(), i).cmp(&(b, j.len(), j)));
+        // The panels each of them pushes, in the panels' order.
+        let panel_cols: Vec<PanelColumns<'_>> = load_cols
+            .iter()
+            .map(|(_, key, _)| {
+                let mut panels: Vec<_> = scalars
+                    .range(format!("{prefix}{key}.panel.")..)
+                    .map_while(|(path, _)| path.strip_prefix(&prefix))
+                    .take_while(|field| {
+                        field
+                            .strip_prefix(key)
+                            .is_some_and(|rest| rest.starts_with(".panel."))
+                    })
+                    .filter_map(|field| panel_of_force_column(key, field))
+                    .map(|panel| {
+                        let cols = [
+                            "force_body_x_N",
+                            "force_body_y_N",
+                            "force_body_z_N",
+                            "point_body_x_m",
+                            "point_body_y_m",
+                            "point_body_z_m",
+                        ]
+                        .map(|field| column(&format!("{key}.panel.{panel}.{field}")));
+                        (panel, cols)
+                    })
+                    .collect();
+                panels.sort_by_key(|(panel, _)| *panel);
+                panels
+            })
+            .collect();
 
         // A recording with no velocity column at all is position-only; one that
         // has velocity columns must supply all three at a time for the row to
@@ -822,6 +870,7 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         // k values at one timestamp, and re-counting for each of them would
         // make reconstruction quadratic in k.
         let mut ambiguous: BTreeSet<Moment> = BTreeSet::new();
+        let mut unmatched_panels: BTreeSet<(Moment, usize)> = BTreeSet::new();
         let mut checked: BTreeSet<Moment> = BTreeSet::new();
         for &key in x_col.keys() {
             let Some(moment) = key.moment() else {
@@ -843,6 +892,18 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 .collect();
             if counts.iter().any(|&n| n != counts[0]) {
                 ambiguous.insert(moment);
+            }
+            // A panel under no force has no value, so of two samples at one moment
+            // it may have one. Only how the force is spread is in doubt then.
+            let samples = repeats_at(x_col, moment);
+            for (model, panels) in panel_cols.iter().enumerate() {
+                let mut columns = panels.iter().flat_map(|(_, cols)| cols).flatten();
+                if columns.any(|col| {
+                    let n = repeats_at(col, moment);
+                    n != 0 && n != samples
+                }) {
+                    unmatched_panels.insert((moment, model));
+                }
             }
         }
 
@@ -878,11 +939,28 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
             let angular_velocity = triple(omega_cols);
             let model_loads = load_cols
                 .iter()
-                .filter_map(|(model, _, [fx, fy, fz, tx, ty, tz])| {
+                .zip(&panel_cols)
+                .enumerate()
+                .filter_map(|(i, ((model, _, [fx, fy, fz, tx, ty, tz]), panels))| {
+                    let is_matched = key
+                        .moment()
+                        .is_none_or(|moment| !unmatched_panels.contains(&(moment, i)));
+                    let panels = panels
+                        .iter()
+                        .filter(|_| is_matched)
+                        .filter_map(|(panel, [fx, fy, fz, px, py, pz])| {
+                            Some(PanelForceRow {
+                                panel: *panel,
+                                force: triple((*fx, *fy, *fz))?,
+                                point: triple((*px, *py, *pz))?,
+                            })
+                        })
+                        .collect();
                     Some(ModelLoadRow {
                         model: model.clone(),
                         force: triple((*fx, *fy, *fz))?,
                         torque: triple((*tx, *ty, *tz))?,
+                        panels,
                     })
                 })
                 .collect();
@@ -1810,6 +1888,7 @@ mod tests {
             model: model.to_string(),
             force: [first, first + 1.0, first + 2.0],
             torque: [first + 3.0, first + 4.0, first + 5.0],
+            panels: vec![],
         };
         let loads: Vec<_> = rows.iter().map(|row| row.model_loads.as_slice()).collect();
         assert_eq!(
@@ -1822,6 +1901,93 @@ mod tests {
                 ][..],
                 &[],
                 &[]
+            ]
+        );
+    }
+
+    /// A panel's force that one of two samples at a moment lacks belongs to neither
+    /// for certain; the samples themselves are not in doubt.
+    #[test]
+    fn a_panel_force_on_one_of_two_samples_costs_only_the_panels() {
+        use crate::record::components::{force_columns, panel_force_columns, torque_columns};
+        let model = ["panel_drag"];
+        let rows = load_written(|rec| {
+            for (t, on_panel) in [(0.0, [false, true]), (10.0, [true, true])] {
+                rec.set_duration_secs("sim_time", t);
+                for is_pushed in on_panel {
+                    let state = ["x", "y", "z"].map(String::from);
+                    let loads = force_columns(model)
+                        .into_iter()
+                        .chain(torque_columns(model));
+                    let on_panel = panel_force_columns([("panel_drag", vec![0])]);
+                    let on_panel = on_panel.into_iter().filter(|_| is_pushed);
+                    let fields = loads.chain(on_panel).flat_map(|(_, fields)| fields);
+                    for field in state.into_iter().chain(fields) {
+                        rec.log(
+                            format!("/world/sat/a/{field}"),
+                            &re_sdk_types::archetypes::Scalars::new([1.0]),
+                        )
+                        .expect("log");
+                    }
+                }
+            }
+        });
+        let panels: Vec<_> = rows
+            .iter()
+            .map(|row| (row.t, row.model_loads[0].panels.len()))
+            .collect();
+        assert_eq!(panels, [(0.0, 0), (0.0, 0), (10.0, 1), (10.0, 1)]);
+    }
+
+    /// The panels a model pushes come back with it, in their order and at the samples
+    /// that have them; a model of the same name has its own.
+    #[test]
+    fn panel_forces_reach_the_row() {
+        use crate::record::components::{force_columns, panel_force_columns, torque_columns};
+        let models = ["panel_drag", "panel_drag"];
+        let panels = panel_force_columns([("panel_drag", vec![10, 2]), ("panel_drag", vec![2])]);
+        let rows = load_written(|rec| {
+            for (t, pushed) in [(0.0, 0..3), (10.0, 0..0), (20.0, 1..2)] {
+                rec.set_duration_secs("sim_time", t);
+                let state = ["x", "y", "z"].map(|field| (field.to_string(), 1.0));
+                let totals = force_columns(models)
+                    .into_iter()
+                    .chain(torque_columns(models))
+                    .flat_map(|(_, fields)| fields)
+                    .map(|field| (field, 1.0));
+                let on_panels = panels.iter().enumerate().skip(pushed.start);
+                let on_panels = on_panels.take(pushed.len()).flat_map(|(i, (_, fields))| {
+                    let value = move |k| (10 * i + k) as f64;
+                    fields
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(move |(k, f)| (f, value(k)))
+                });
+                for (field, value) in state.into_iter().chain(totals).chain(on_panels) {
+                    rec.log(
+                        format!("/world/sat/a/{field}"),
+                        &re_sdk_types::archetypes::Scalars::new([value]),
+                    )
+                    .expect("log");
+                }
+            }
+        });
+        let on = |panel: usize, first: f64| PanelForceRow {
+            panel,
+            force: [first, first + 1.0, first + 2.0],
+            point: [first + 3.0, first + 4.0, first + 5.0],
+        };
+        let read: Vec<Vec<_>> = rows
+            .iter()
+            .map(|row| row.model_loads.iter().map(|l| l.panels.clone()).collect())
+            .collect();
+        assert_eq!(
+            read,
+            [
+                vec![vec![on(2, 10.0), on(10, 0.0)], vec![on(2, 20.0)]],
+                vec![vec![], vec![]],
+                vec![vec![on(2, 10.0)], vec![]],
             ]
         );
     }

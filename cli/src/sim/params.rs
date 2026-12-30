@@ -286,6 +286,8 @@ pub struct SimParams {
     pub epoch: Option<Epoch>,
     pub duration: Option<f64>,
     pub satellites: Vec<SatelliteSpec>,
+    /// パネルごとの力も記録するか (config の `record_panel_forces`)。
+    pub record_panel_forces: bool,
     /// 時刻指定コマンドシーケンス（config transport）。CLI 引数経由では空。
     pub commands: Vec<crate::config::CommandConfig>,
     /// 地上局（contact window 検出用）。config ファイル経由でのみ設定。
@@ -516,7 +518,8 @@ impl SimParams {
             epoch,
             duration: args.duration,
             satellites,
-            // CLI-arg path has no command timeline (config-file only).
+            // Panels come from a config file only, as the command timeline does.
+            record_panel_forces: false,
             commands: Vec::new(),
             ground_stations: Vec::new(),
             integrator: args.integrator,
@@ -604,6 +607,7 @@ impl SimParams {
             epoch,
             duration: config.duration,
             satellites,
+            record_panel_forces: config.record_panel_forces,
             commands: config.commands.clone(),
             ground_stations: config
                 .ground_stations

@@ -21,6 +21,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `record::recording::SimMetadata::panels` に衛星ごとのパネルを入れると、記録に残る。
   `record::rerun_export::load_rrd_data` は両方を読み戻し、モデルごとの力とトルクは
   `RrdRow::model_loads` に入る
+- `record::components::panel_force_columns` と `PanelForceBody3D` で、パネルごとの力と作用点を
+  記録できる。`load_rrd_data` は、これを `ModelLoadRow::panels` に読み戻す
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
@@ -911,9 +913,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `panel_drag.force_body_x_N` のような列に入る。衛星ごとのパネルも metadata に書く (CSV では
   `# panels = <JSON>`)。CSV の力とトルクは、数 nN の値でも桁が落ちないように、指数表記
   (`1.234567891e-9`) で書く。このファイルを viewer で開くと、力とパネルを機体の上に表示できる。
-  `orts replay` は、`.rrd` にある力・トルク・パネルを `orts serve` と同じ形で送る。力はモデルごとの
-  全体の力で、パネルごとの内訳は入らない。トルクを記録したモデルの名前は
-  `SatelliteInfo::torque_models` で知らせ、viewer はそのモデルのトルクのグラフを出す
+  `orts replay` は、`.rrd` にある力・トルク・パネルを `orts serve` と同じ形で送る。トルクを記録した
+  モデルの名前は `SatelliteInfo::torque_models` で知らせ、viewer はそのモデルのトルクのグラフを出す
+- 設定に `record_panel_forces = true` と書くと、`orts run` がパネルごとの力と作用点も記録する。列の名前は
+  `panel_drag.panel.0.force_body_x_N` と `panel_drag.panel.0.point_body_x_m` のようになる。パネル
+  10 面の衛星ではファイルが約 2 倍の大きさになるので、既定では記録しない
 - `orts run` が、モデルごとの外乱トルクを CSV と `.rrd` に出すようになった。1 モデル 1 列で
   `gravity_gradient.torque_body_x_Nm` のような列名になり、値は機体座標系 [N·m]。これまでは
   トルクに関する値が library から出ていなかったので、パネルモデルが出す SRP と空力の
@@ -1757,11 +1761,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 
 #### Added
 - 姿勢ビューで、衛星にかかる大気抵抗と太陽輻射圧を機体の上に表示できるようにした。`Display` の
-  `Drag` と `SRP` で切り替える。全体の力を、機体の外に矢印で描く。`orts serve` に接続している
-  ときは、パネルごとの力も作用点に矢印で描く。`orts run` の CSV や `.rrd` を開いたときと
-  `orts replay` で再生したときは、全体の力だけを描く。矢印の長さは力の大きさに比例し、力の値と、
-  最も長い矢印が表す力の大きさは一覧に出る。`Panels` を選ぶと、simulation が力の計算に使うパネルを、3D モデルに重ねて、
-  モデルが無ければマーカーの代わりに描く。パネルの設定とモデルの形が合っているかを確かめられる。
+  `Drag` と `SRP` で切り替える。全体の力を機体の外に、パネルごとの力を作用点に、矢印で描く。
+  `orts serve` に接続したときも、`orts run` のファイルを開いたときも表示する。ファイルのパネルごとの
+  力は、`record_panel_forces = true` で実行した場合だけ入っていて、無いときは一覧にそう出る。
+  矢印の長さは力の大きさに比例し、力の値と、最も長い矢印が表す力の大きさは一覧に出る。
+  `Panels` を選ぶと、simulation が力の計算に使うパネルを、3D モデルに重ねて、モデルが無ければ
+  マーカーの代わりに描く。パネルの設定とモデルの形が合っているかを確かめられる。
   ライブラリでは、`AttitudeViewer` と `AttitudeScene` の `forces` で表示する力を選び、
   `AttitudeBodyState` の `surface`・`forces`・`forceScale` で描く値を渡す
 - `SatelliteState` と `AttitudeBodyState` に `model` を渡すと、その機体を手持ちの glTF / GLB モデルで
@@ -2140,8 +2145,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 
 #### Added
 - `orts run` が記録したモデルごとの力 (`<model>.force_body_{x,y,z}_N`) を `RrdRow::forces` で返す。
-  3 軸がそろった時刻だけに入る。衛星ごとのパネルは、`orts run` が書いた JSON のまま
-  `RrdMetadata::panels` で返す
+  3 軸がそろった時刻だけに入る。パネルごとの力も、記録されていれば一緒に返す。衛星ごとのパネルは、
+  `orts run` が書いた JSON のまま `RrdMetadata::panels` で返す
 - decoder がモデルごとの body torque (`<model>.torque_body_{x,y,z}_Nm`) を、
   viewer がチャートにするモデルについて 1 モデル 1 triple で返すようにした。triple の一部しか
   記録されていない場合は、姿勢が不完全なときと同じく報告しない（欠けた成分は作れない）。

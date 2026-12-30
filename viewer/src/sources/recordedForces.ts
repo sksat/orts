@@ -1,12 +1,14 @@
 /**
  * The forces and the panels of a recording, as `orts run` writes them to a CSV or
  * an `.rrd`: the force of each model in columns named `<model>.force_body_<axis>_N`,
- * and the panels of every satellite as one JSON text in the metadata.
+ * the force on each panel in `<model>.panel.<i>.*` where the run was told to record
+ * it, and the panels of every satellite as one JSON text in the metadata.
  */
 
 import type { PanelGeometry } from "../protocol/generated/PanelGeometry.js";
 import {
   type ForceKind,
+  type PanelForce,
   type SurfaceForce,
   type SurfacePanel,
   sumByKind,
@@ -29,14 +31,14 @@ const MODEL_FORCES = new Map<string, ForceKind>([
  * the spacecraft is simulated without them.
  */
 export function recordedForces(
-  models: readonly { model: string; force: Vec3 }[],
+  models: readonly { model: string; force: Vec3; panels: readonly PanelForce[] }[],
 ): SurfaceForce[] | undefined {
   if (models.length === 0) return undefined;
   return sumByKind(
-    models.flatMap(({ model, force }) => {
+    models.flatMap(({ model, force, panels }) => {
       // The second model of one name is recorded as `<name>.2`.
       const kind = MODEL_FORCES.get(model.replace(/\.\d+$/, ""));
-      return kind ? [{ kind, force, panels: [] }] : [];
+      return kind ? [{ kind, force, panels: panels.map((p) => ({ ...p, model })) }] : [];
     }),
   );
 }

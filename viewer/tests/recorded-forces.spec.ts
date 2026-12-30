@@ -18,6 +18,7 @@ const ORTS = process.env.ORTS_BINARY ?? path.resolve(__dirname, "../../target/de
 const SAT = "/world/sat/plate";
 
 const CONFIG = `
+record_panel_forces = false
 body = "earth"
 epoch = "2024-03-20T12:00:00Z"
 dt = 1.0
@@ -85,5 +86,39 @@ for (const format of ["rrd", "csv"]) {
       `Drag${(newtons * 1e3).toPrecision(3)} mN`,
     );
     await expect(forceToggle(page, "srp")).toHaveAttribute("aria-disabled", "false");
+    // How it is spread over the panels was not recorded, and the viewer says so.
+    expect(Object.keys(await drawnArrows(page, SAT))).toEqual(["drag"]);
+    await expect(page.getByTestId("panel-forces-missing")).toBeVisible();
+  });
+
+  test(`a recording that keeps the force on each panel draws it: ${format}`, async ({
+    page,
+  }, testInfo) => {
+    const config = testInfo.outputPath("orts.toml");
+    writeFileSync(
+      config,
+      CONFIG.replace("record_panel_forces = false", "record_panel_forces = true"),
+    );
+    const file = testInfo.outputPath(`plate.${format}`);
+    execFileSync(ORTS, ["run", "--config", config, "--format", format, "--output", file]);
+
+    await page.goto("/?noAutoConnect=1");
+    await page.locator('input[type="file"]').setInputFiles(file);
+    const slider = page.getByTestId("time-slider");
+    await expect(slider).toBeEnabled({ timeout: 60000 });
+    await slider.fill("0");
+    await page.getByTestId("view-attitude").click();
+    await openPanel(page, "display");
+    await forceToggle(page, "drag").click();
+    // The front of the plate, which the spacecraft moves towards, takes all of it: the
+    // arrow comes from ahead and ends at its middle.
+    await expect
+      .poll(async () => Object.keys(await drawnArrows(page, SAT)).sort())
+      .toEqual(["drag", "drag:0"]);
+    const arrows = await drawnArrows(page, SAT);
+    const [tail, tip] = arrows["drag:0"];
+    expect(tip.map((c) => Math.round(c * 100) / 100 + 0)).toEqual([0, 0, 0]);
+    expect(tail[1]).toBeCloseTo(arrows.drag[0][1] - arrows.drag[1][1], 2);
+    await expect(page.getByTestId("panel-forces-missing")).toHaveCount(0);
   });
 }

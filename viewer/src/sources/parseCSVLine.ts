@@ -94,8 +94,17 @@ export interface CSVColumns {
   entity?: number;
   /** `OrbitPoint` field to column index. */
   fields: Map<string, number>;
-  /** Column indices of each model's force, by the model's name. */
-  forces: Map<string, { x?: number; y?: number; z?: number }>;
+  /** Where each model's force is, by the model's name. */
+  forces: Map<string, ForceColumns>;
+}
+
+/** Column indices of the x, y and z of a vector, as far as the header has them. */
+type AxisColumns = [number?, number?, number?];
+
+interface ForceColumns {
+  force: AxisColumns;
+  /** By the panel's index. */
+  panels: Map<number, { force: AxisColumns; point: AxisColumns }>;
 }
 
 /**
@@ -131,9 +140,19 @@ export function parseHeaderLine(line: string): CSVColumns | null {
       columns.fields.set(`torque_${torque[1]}_${torque[2]}`, index);
       return;
     }
-    const force = cell.match(/^(.+)\.force_body_([xyz])_N$/);
+    const force = cell.match(/^(.+?)(?:\.panel\.(\d+))?\.(force_body_[xyz]_N|point_body_[xyz]_m)$/);
     if (force) {
-      columns.forces.set(force[1], { ...columns.forces.get(force[1]), [force[2]]: index });
+      const [, model, panel, field] = force;
+      const at = columns.forces.get(model) ?? { force: [], panels: new Map() };
+      columns.forces.set(model, at);
+      const axis = "xyz".indexOf(field["force_body_".length]);
+      if (panel !== undefined) {
+        const onPanel = at.panels.get(Number(panel)) ?? { force: [], point: [] };
+        at.panels.set(Number(panel), onPanel);
+        onPanel[field.startsWith("force") ? "force" : "point"][axis] = index;
+      } else if (field.startsWith("force")) {
+        at.force[axis] = index;
+      }
     }
   });
   return columns;
@@ -205,12 +224,19 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     if (id) read.entityPath = id;
   }
 
+  const vector = ([x, y, z]: AxisColumns): [number, number, number] | null => {
+    const v = [cell(cells, x), cell(cells, y), cell(cells, z)];
+    return v.includes(undefined) ? null : (v as [number, number, number]);
+  };
   const forces = recordedForces(
     [...columns.forces].flatMap(([model, at]) => {
-      const [x, y, z] = [cell(cells, at.x), cell(cells, at.y), cell(cells, at.z)];
-      return x === undefined || y === undefined || z === undefined
-        ? []
-        : [{ model, force: [x, y, z] as [number, number, number] }];
+      const total = vector(at.force);
+      if (total == null) return [];
+      const panels = [...at.panels].flatMap(([panel, on]) => {
+        const [force, point] = [vector(on.force), vector(on.point)];
+        return force && point ? [{ panel, force, point }] : [];
+      });
+      return [{ model, force: total, panels }];
     }),
   );
 

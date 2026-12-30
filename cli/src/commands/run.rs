@@ -681,7 +681,15 @@ pub fn run_spacecraft_simulation(params: &SimParams) -> Result<Recording, CmdErr
         let q = Quaternion4D(sc.attitude.quaternion);
         let w = AngularVelocity3D(sc.attitude.angular_velocity);
         rec.log_orbital_state_with_attitude(entity, tp, &os, Some(&q), Some(&w));
-        log_model_loads(rec, entity, tp, t, state, dynamics);
+        log_model_loads(
+            rec,
+            entity,
+            tp,
+            t,
+            state,
+            dynamics,
+            params.record_panel_forces,
+        );
         let mut probes = probes.borrow_mut();
         if let Some(probe) = probes.get_mut(entity) {
             let m = probe.read(t, sc, params.epoch.as_ref());
@@ -1399,6 +1407,7 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
             0.0,
             sat,
             params.epoch.as_ref(),
+            params.record_panel_forces,
         );
     }
 
@@ -1546,6 +1555,7 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
                     term.t,
                     sat,
                     params.epoch.as_ref(),
+                    params.record_panel_forces,
                 );
             }
         }
@@ -1590,7 +1600,15 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
                 .filter(|(_, sat)| sat.terminated.is_none())
             {
                 let tp = TimePoint::new().with_sim_time(t).with_step(step);
-                log_controlled_state(&mut rec, &sat_paths[i], &tp, t, sat, params.epoch.as_ref());
+                log_controlled_state(
+                    &mut rec,
+                    &sat_paths[i],
+                    &tp,
+                    t,
+                    sat,
+                    params.epoch.as_ref(),
+                    params.record_panel_forces,
+                );
             }
             step += 1;
             last_output_t = t;
@@ -1614,7 +1632,15 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
             .filter(|(_, sat)| sat.terminated.is_none())
         {
             let tp = TimePoint::new().with_sim_time(t).with_step(step);
-            log_controlled_state(&mut rec, &sat_paths[i], &tp, t, sat, params.epoch.as_ref());
+            log_controlled_state(
+                &mut rec,
+                &sat_paths[i],
+                &tp,
+                t,
+                sat,
+                params.epoch.as_ref(),
+                params.record_panel_forces,
+            );
         }
     }
 
@@ -1645,11 +1671,15 @@ fn log_model_loads<G, F>(
     t: f64,
     state: &orts::effector::AugmentedState<orts::spacecraft::SpacecraftState<F>>,
     dynamics: &orts::spacecraft::SpacecraftDynamics<G, F>,
+    panel_forces: bool,
 ) where
     G: orts::orbital::gravity::GravityField,
     F: arika::frame::Eci + 'static,
 {
-    use orts::record::components::{force_columns, torque_columns};
+    use orts::record::component::Component;
+    use orts::record::components::{
+        PanelForceBody3D, force_columns, panel_force_columns, torque_columns,
+    };
     let breakdown = dynamics.load_breakdown(t, state);
     let models = || breakdown.torques.iter().map(|(name, _)| *name);
     let columns = force_columns(models())
@@ -1661,6 +1691,23 @@ fn log_model_loads<G, F>(
         let v = load.into_inner();
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         rec.log_temporal_scalars(entity, tp, name, &fields, &[v.x, v.y, v.z]);
+    }
+
+    if !panel_forces {
+        return;
+    }
+    let pushed = breakdown
+        .surface_loads
+        .iter()
+        .map(|(name, loads)| (*name, loads.iter().map(|load| load.panel)));
+    let loads = breakdown.surface_loads.iter().flat_map(|(_, loads)| loads);
+    for ((name, fields), load) in panel_force_columns(pushed).into_iter().zip(loads) {
+        let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+        let values = PanelForceBody3D {
+            force: load.force_body.into_inner(),
+            point: load.point_body.into_inner(),
+        };
+        rec.log_temporal_scalars(entity, tp, name, &fields, &values.to_scalars());
     }
 }
 
@@ -1692,6 +1739,7 @@ fn log_controlled_state(
     t: f64,
     sat: &mut crate::sim::controlled::ControlledSatellite,
     epoch: Option<&arika::epoch::Epoch>,
+    panel_forces: bool,
 ) {
     use orts::plugin::{
         MtqCommand as PluginMtqCommand, RwCommand as PluginRwCommand,
@@ -1705,7 +1753,7 @@ fn log_controlled_state(
     let q = Quaternion4D(att.quaternion);
     let w = AngularVelocity3D(att.angular_velocity);
     rec.log_orbital_state_with_attitude(entity, tp, &os, Some(&q), Some(&w));
-    log_model_loads(rec, entity, tp, t, &sat.state, &sat.dynamics);
+    log_model_loads(rec, entity, tp, t, &sat.state, &sat.dynamics, panel_forces);
 
     // MTQ command (always log to keep row count aligned with orbital state).
     // TODO: distinguish Moments vs NormalizedMoments — currently both are
@@ -2803,7 +2851,7 @@ mod tests {
         let tp = orts::record::timeline::TimePoint::new()
             .with_sim_time(0.0)
             .with_step(0);
-        log_controlled_state(&mut rec, &entity, &tp, 0.0, &mut sat, None);
+        log_controlled_state(&mut rec, &entity, &tp, 0.0, &mut sat, None, false);
 
         let columns = csv_columns(&rec, &[&entity]);
         let header = build_csv_header(&columns);
@@ -3005,6 +3053,95 @@ attitude = { inertia_diag = [10, 10, 10], mass = 50 }
         assert!(read.next().is_none());
     }
 
+    /// With `record_panel_forces`, the force on each panel is recorded as `orts serve`
+    /// sends it: together they are the model's force, and about the centre of mass its
+    /// torque. Without it, none is.
+    #[test]
+    fn the_force_on_each_panel_is_recorded_when_asked_for() {
+        use orts::record::rerun_export::{load_rrd_data, save_as_rrd};
+        let run = |record: bool| {
+            let toml = format!(
+                r#"
+body = "earth"
+dt = 1.0
+output_interval = 100.0
+duration = 3000.0
+epoch = "2024-03-20T12:00:00Z"
+record_panel_forces = {record}
+
+[[satellites]]
+id = "a"
+orbit = {{ type = "circular", altitude = 300 }}
+attitude = {{ inertia_diag = [10, 10, 10], mass = 50, initial_angular_velocity = [0.0, 0.01, 0.0] }}
+
+[[satellites.panels]]
+normal = [0, 1, 0]
+in_plane_x = [1, 0, 0]
+half_extent = [0.5, 0.5]
+cd = 2.2
+two_sided = true
+cp_offset = [0.3, 0.1, 0.0]
+
+[[satellites.panels]]
+normal = [1, 1, 0]
+in_plane_x = [0, 0, 1]
+half_extent = [0.5, 0.5]
+cd = 2.2
+two_sided = true
+cp_offset = [0.0, 1.5, 0.2]
+"#
+            );
+            let config: crate::config::SimConfig = toml::from_str(&toml).expect("parses");
+            config.validate().expect("valid");
+            let params = SimParams::from_config(&config).expect("builds params");
+            let rec = run_spacecraft_simulation(&params).expect("runs");
+            let path = std::env::temp_dir().join(format!(
+                "orts_panel_forces_{record}_{}.rrd",
+                std::process::id()
+            ));
+            let path = path.to_str().expect("utf-8");
+            save_as_rrd(&rec, "test", path).expect("save");
+            let data = load_rrd_data(path).expect("load");
+            let _ = std::fs::remove_file(path);
+            data
+        };
+
+        let mut most = 0;
+        let mut moved = false;
+        let data = run(true);
+        assert_eq!(data.metadata.panels[0].panels.len(), 4);
+        for row in &data.rows {
+            for load in &row.model_loads {
+                if !load.model.starts_with("panel_") {
+                    assert_eq!(load.panels, [], "{} has no panels", load.model);
+                    continue;
+                }
+                let vector = nalgebra::Vector3::from;
+                let (mut force, mut torque) = (vector([0.0; 3]), vector([0.0; 3]));
+                for on in &load.panels {
+                    force += vector(on.force);
+                    torque += vector(on.point).cross(&vector(on.force));
+                    let centre = data.metadata.panels[0].panels[on.panel].center_m;
+                    moved |= (vector(on.point) - vector(centre)).norm() > 1e-3;
+                }
+                assert!((force - vector(load.force)).norm() < 1e-15, "{load:?}");
+                assert!((torque - vector(load.torque)).norm() < 1e-15);
+                most = most.max(load.panels.len());
+            }
+        }
+        assert_eq!(most, 2, "one side of each of the two");
+        assert!(
+            moved,
+            "one shades the other, which moves where the force acts"
+        );
+
+        let without = run(false);
+        assert!(without.rows.iter().any(|row| !row.model_loads.is_empty()));
+        for load in without.rows.iter().flat_map(|row| &row.model_loads) {
+            assert_eq!(load.panels, []);
+        }
+    }
+
     /// A CubeSat's drag is a few nN and its torque a thousandth of that.
     #[test]
     fn a_small_force_keeps_its_digits_in_the_csv() {
@@ -3124,7 +3261,7 @@ magnetorquers = { type = "three_axis", max_moment = 10.0 }
         let mut rec = Recording::new();
         let entity = EntityPath::parse("/world/sat/sensed");
         let tp = TimePoint::new().with_sim_time(0.0).with_step(0);
-        log_controlled_state(&mut rec, &entity, &tp, 0.0, &mut sat, None);
+        log_controlled_state(&mut rec, &entity, &tp, 0.0, &mut sat, None, false);
 
         let path = std::env::temp_dir().join(format!(
             "orts_magnetometer_{}_{:?}.rrd",

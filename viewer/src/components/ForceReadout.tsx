@@ -19,9 +19,12 @@ import { labelColorCss } from "./labelTexture.js";
 export function ForceReadout({
   forces,
   fullScale,
+  panelForcesMissing = false,
 }: {
   forces: readonly SurfaceForce[];
   fullScale: LargestForces;
+  /** The spacecraft has panels, and the source does not say the force on each. */
+  panelForcesMissing?: boolean;
 }) {
   return (
     <ul className={styles.readout} aria-label="Forces" data-testid="forces">
@@ -50,6 +53,15 @@ export function ForceReadout({
           </li>
         );
       })}
+      {panelForcesMissing && (
+        <li
+          className={styles.note}
+          data-testid="panel-forces-missing"
+          title="Set record_panel_forces = true in the config of orts run to record it"
+        >
+          Force on each panel not recorded
+        </li>
+      )}
     </ul>
   );
 }
