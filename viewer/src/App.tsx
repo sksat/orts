@@ -243,7 +243,9 @@ export function App() {
   // Without data there is only a central body to look at, and it is looked at from
   // outside: a satellite the last source had would leave the camera where it was,
   // inside the body. The request stands, for when that satellite is back.
-  const hasSource = simInfo != null || trailBuffersMap.size > 0;
+  // An emptied history keeps its trail, with no points in it.
+  const hasSamples = [...trailBuffersMap.values()].some((trail) => trail.length > 0);
+  const hasSource = simInfo != null || hasSamples;
   const referenceFrame = hasSource ? requestedFrame : DEFAULT_FRAME;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
@@ -529,10 +531,7 @@ export function App() {
     satelliteNames,
     activePerturbations,
     activeTorqueModels,
-  } = useSimInfoDerived(
-    simInfo,
-    lastSourceBody && trailBuffersMap.size > 0 ? lastSourceBody : chosenBody,
-  );
+  } = useSimInfoDerived(simInfo, lastSourceBody && hasSamples ? lastSourceBody : chosenBody);
 
   useEffect(() => {
     if (simInfo == null) return;

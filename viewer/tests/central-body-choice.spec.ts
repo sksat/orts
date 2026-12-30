@@ -130,6 +130,31 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
   await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
 });
 
+test("a run that ends without data leaves the choice of body", async ({ page }) => {
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "info",
+        mu: EARTH.mu,
+        dt: 10,
+        output_interval: 10,
+        stream_interval: 10,
+        central_body: "earth",
+        central_body_radius: EARTH.radius,
+        epoch_jd: null,
+        satellites: [{ id: "sat", name: "sat", altitude: 400, period: 5554 }],
+      }),
+    );
+    ws.send(state("sat", 0, EARTH.radius + 400));
+    ws.send(JSON.stringify({ type: "history", states: [] }));
+    setTimeout(() => ws.send(JSON.stringify({ type: "status", state: "idle" })), 500);
+  });
+  await page.goto("/?body=moon");
+  await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
+  await openPanel(page, "frame");
+  await expect(page.locator(bodySelect)).toHaveValue("moon");
+});
+
 test("an unknown body warns and shows the Earth", async ({ page }) => {
   const warnings: string[] = [];
   page.on("console", (message) => {
@@ -212,13 +237,15 @@ test("the rotating frame is offered for the Earth only", async ({ page }, testIn
   await expect(frame).toContainText("Inertial");
   await expect(rotating).toBeDisabled();
   // And what the scene was given, which turns any body at the Earth's rate.
-  expect(
-    await page.evaluate(
-      () =>
-        (window as unknown as { __debug_scene_frame?: { orientation: string } }).__debug_scene_frame
-          ?.orientation,
-    ),
-  ).toBe("inertial");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __debug_scene_frame?: { orientation: string } })
+            .__debug_scene_frame?.orientation,
+      ),
+    )
+    .toBe("inertial");
 });
 
 test("a run about the Moon keeps its altitudes after it ends", async ({ page }) => {
