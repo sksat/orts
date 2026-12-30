@@ -278,6 +278,42 @@ impl EntityStore {
     }
 }
 
+/// One flat panel of a satellite, in its body frame from the centre of mass.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PanelGeometry {
+    /// Centre of pressure when the whole panel is exposed [m].
+    pub center_m: [f64; 3],
+    /// Outward unit normal.
+    pub normal: [f64; 3],
+    pub area_m2: f64,
+    /// The corners in order around the edge [m]. `None` for a panel given by its
+    /// area alone, whose outline nobody stated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners_m: Option<Vec<[f64; 3]>>,
+}
+
+impl From<&crate::spacecraft::SurfacePanel> for PanelGeometry {
+    fn from(panel: &crate::spacecraft::SurfacePanel) -> Self {
+        Self {
+            center_m: panel.cp_offset.into(),
+            normal: panel.normal.into(),
+            area_m2: panel.area,
+            corners_m: panel
+                .corners()
+                .map(|corners| corners.into_iter().map(Into::into).collect()),
+        }
+    }
+}
+
+/// The panels drag and radiation pressure are computed on, for one satellite.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SatellitePanels {
+    /// The entity its rows are recorded under.
+    pub entity: String,
+    /// In the order the force models number them.
+    pub panels: Vec<PanelGeometry>,
+}
+
 /// Simulation metadata that can be embedded in a Recording.
 #[derive(Debug, Clone, Default)]
 pub struct SimMetadata {
@@ -294,9 +330,28 @@ pub struct SimMetadata {
     /// `"gcrs"`), so a recording says which Earth-rotation model produced it
     /// rather than leaving "ECI" to be guessed.
     pub frame: Option<String>,
+    /// The panels of each satellite that has any. Both formats write it as one
+    /// JSON text ([`panels_json`](Self::panels_json)).
+    pub panels: Vec<SatellitePanels>,
 }
 
 impl SimMetadata {
+    /// The satellites' panels as the JSON both formats write, or `None` when no
+    /// satellite has any.
+    pub fn panels_json(&self) -> Option<String> {
+        if self.panels.is_empty() {
+            return None;
+        }
+        serde_json::to_string(&self.panels).ok()
+    }
+
+    /// The panels [`panels_json`](Self::panels_json) wrote. A text it cannot have
+    /// written reads as none, so that the rest of the recording still opens.
+    pub(crate) fn panels_from_json(json: Option<&String>) -> Vec<SatellitePanels> {
+        json.and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default()
+    }
+
     /// Write CSV metadata header comments to a writer.
     ///
     /// This is the single source of truth for CSV metadata format,
@@ -323,6 +378,9 @@ impl SimMetadata {
         }
         if let Some(ref desc) = self.orbit_description {
             writeln!(w, "# {}", desc)?;
+        }
+        if let Some(panels) = self.panels_json() {
+            writeln!(w, "# panels = {panels}")?;
         }
         if let Some(period) = self.period {
             writeln!(w, "# Period = {:.1} s ({:.1} min)", period, period / 60.0)?;

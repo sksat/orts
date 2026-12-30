@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -63,15 +63,29 @@ const ORBIT_ONLY_CONFIG = {
 interface Server {
   child: ChildProcess;
   wsUrl: string;
-  configPath: string;
+  files: string[];
 }
 
-async function startServer(config: unknown, tag: string): Promise<Server> {
+const ORTS = process.env.ORTS_BINARY ?? path.resolve(__dirname, "../../target/debug/orts");
+
+/** `orts serve` on a config, or `orts replay` on what `orts run` recorded of it. */
+async function startServer(
+  config: unknown,
+  tag: string,
+  command: "serve" | "replay" = "serve",
+): Promise<Server> {
   const configPath = path.join(os.tmpdir(), `orts-torque-e2e-${tag}-${Date.now()}.json`);
   fs.writeFileSync(configPath, JSON.stringify(config));
 
-  const binary = process.env.ORTS_BINARY ?? path.resolve(__dirname, "../../target/debug/orts");
-  const child = spawn(binary, ["serve", "--port", "0", "--config", configPath], {
+  let args = ["serve", "--port", "0", "--config", configPath];
+  const files = [configPath];
+  if (command === "replay") {
+    const recording = configPath.replace(/json$/, "rrd");
+    execFileSync(ORTS, ["run", "--config", configPath, "--output", recording]);
+    args = ["replay", "--port", "0", recording];
+    files.push(recording);
+  }
+  const child = spawn(ORTS, args, {
     env: { ...process.env, ORTS_DISABLE_TEXTURE_DOWNLOAD: "1" },
   });
 
@@ -99,17 +113,13 @@ async function startServer(config: unknown, tag: string): Promise<Server> {
     });
   });
 
-  return { child, wsUrl: `ws://localhost:${port}/ws`, configPath };
+  return { child, wsUrl: `ws://localhost:${port}/ws`, files };
 }
 
 function stopServer(server: Server | undefined) {
   if (!server) return;
   if (!server.child.killed) server.child.kill("SIGTERM");
-  try {
-    fs.unlinkSync(server.configPath);
-  } catch {
-    // ignore
-  }
+  for (const file of server.files) fs.rmSync(file, { force: true });
 }
 
 /** Point the app at a server through its own connection form. */
@@ -213,6 +223,29 @@ test("no torque chart appears for a run that carries no torque model", async ({ 
     await expect(chartTitled(page, "SRP Torque")).toHaveCount(0);
     await expect(chartTitled(page, "Gravity-gradient Torque")).toHaveCount(0);
     await expect(chartTitled(page, "Aerodynamic Torque")).toHaveCount(0);
+  } finally {
+    stopServer(server);
+  }
+});
+
+test("a replayed recording shows the torque charts and no acceleration chart", async ({ page }) => {
+  const server = await startServer({ ...PANEL_CONFIG, duration: 100 }, "replay", "replay");
+  try {
+    await connectTo(page, server.wsUrl);
+    await expect(chartTitled(page, "Gravity-gradient Torque")).toBeVisible({ timeout: 40000 });
+    await expect(chartTitled(page, "SRP Torque")).toBeVisible();
+    await expect(chartTitled(page, "Aerodynamic Torque")).toBeVisible();
+    for (const title of ["Drag", "SRP", "Total Perturbation"]) {
+      await expect(chartTitled(page, title)).toHaveCount(0);
+    }
+
+    const largest = () =>
+      page.evaluate(() => {
+        const data = (window as unknown as Record<string, any>).__debug_chart_data;
+        const values = Array.from<number>(data?.torque_gravity_gradient_y ?? []);
+        return Math.max(0, ...values.filter(Number.isFinite).map(Math.abs));
+      });
+    await expect.poll(largest, { timeout: 40000 }).toBeGreaterThan(1e-5);
   } finally {
     stopServer(server);
   }

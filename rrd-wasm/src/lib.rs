@@ -26,6 +26,9 @@ pub struct RrdMetadata {
     /// The inertial frame the states are in (`meta/sim/frame`). `None` for a
     /// recording written before it was recorded, which is `simple-eci`.
     pub frame: Option<String>,
+    /// The panels of each satellite (`meta/sim/panels`), in the JSON the recorder
+    /// wrote. Passed on as it is: the reader of a CSV gets the same text.
+    pub panels: Option<String>,
 }
 
 /// The one frame the viewer can draw: it applies the ERA-only Earth rotation
@@ -34,6 +37,15 @@ pub struct RrdMetadata {
 /// refuses those instead of handing them on.
 // TODO: decode the frame into the viewer and let it pick the transform.
 pub const VIEWER_FRAME: &str = "simple-eci";
+
+/// The force one model puts on the satellite, as `orts run` records it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RrdModelForce {
+    /// The `<model>` of its `<model>.force_body_*` columns, spelled as they are.
+    pub model: String,
+    /// In the body frame [N].
+    pub force: [f64; 3],
+}
 
 /// A single row of orbital state data.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -53,6 +65,8 @@ pub struct RrdRow {
     pub torque_gravity_gradient: Option<[f64; 3]>,
     pub torque_panel_srp: Option<[f64; 3]>,
     pub torque_panel_drag: Option<[f64; 3]>,
+    /// The force of each model that has all three axes at this row.
+    pub forces: Vec<RrdModelForce>,
 }
 
 /// Full decoded RRD data.
@@ -409,6 +423,7 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
         period: meta_scalars.get("meta/sim/period").copied(),
         body_name: meta_texts.get("meta/sim/body_name").cloned(),
         frame: meta_texts.get("meta/sim/frame").cloned(),
+        panels: meta_texts.get("meta/sim/panels").cloned(),
     };
     if let Some(frame) = metadata.frame.as_deref()
         && frame != VIEWER_FRAME
@@ -469,6 +484,20 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
         let srp_cols = torque_cols("panel_srp");
         let drag_cols = torque_cols("panel_drag");
 
+        let prefix = format!("{base}/");
+        let force_cols: Vec<(String, [Option<&Column>; 3])> = scalars
+            .range(prefix.clone()..)
+            .map_while(|(path, _)| path.strip_prefix(&prefix))
+            .filter_map(|field| field.strip_suffix(".force_body_x_N"))
+            // Of this entity itself, not of one below it.
+            .filter(|model| !model.contains('/'))
+            .map(|model| {
+                let cols =
+                    ["x", "y", "z"].map(|axis| column(&format!("{model}.force_body_{axis}_N")));
+                (model.to_string(), cols)
+            })
+            .collect();
+
         // A recording with no velocity column at all is position-only; one that
         // has velocity columns must supply all three at a time for the row to be
         // a state vector.
@@ -507,6 +536,7 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
             drag_cols.2,
         ]
         .into_iter()
+        .chain(force_cols.iter().flat_map(|(_, cols)| *cols))
         .flatten()
         .collect();
 
@@ -572,6 +602,16 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
             let torque_panel_srp = triple(srp_cols);
             let torque_panel_drag = triple(drag_cols);
 
+            let forces = force_cols
+                .iter()
+                .filter_map(|(model, [x, y, z])| {
+                    Some(RrdModelForce {
+                        model: model.clone(),
+                        force: triple((*x, *y, *z))?,
+                    })
+                })
+                .collect();
+
             rows.push(RrdRow {
                 t: key.t_secs(),
                 x,
@@ -586,6 +626,7 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
                 torque_gravity_gradient,
                 torque_panel_srp,
                 torque_panel_drag,
+                forces,
             });
         }
     }
@@ -978,6 +1019,65 @@ mod tests {
 
         assert_eq!(data.rows.len(), 2);
         assert_eq!(data.rows[1].torque_panel_srp, None);
+    }
+
+    /// The forces on an entity below another are not the forces on that one.
+    #[test]
+    fn a_force_belongs_to_the_entity_it_is_recorded_on() {
+        let mut fields = state(100.0);
+        fields.extend(state(200.0).iter().map(|(name, v)| match *name {
+            "x" => ("part/x", *v),
+            "y" => ("part/y", *v),
+            "z" => ("part/z", *v),
+            "vx" => ("part/vx", *v),
+            "vy" => ("part/vy", *v),
+            "vz" => ("part/vz", *v),
+            other => panic!("{other}"),
+        }));
+        fields.extend([
+            ("part/panel_drag.force_body_x_N", 1.0),
+            ("part/panel_drag.force_body_y_N", 2.0),
+            ("part/panel_drag.force_body_z_N", 3.0),
+        ]);
+        let data = decode_samples(&[(0.0, fields)]);
+        let models: Vec<Vec<_>> = data
+            .rows
+            .iter()
+            .map(|row| row.forces.iter().map(|f| f.model.as_str()).collect())
+            .collect();
+        assert_eq!(models, [vec![], vec!["panel_drag"]], "{:?}", data.rows);
+    }
+
+    /// A model's force reaches the rows that have all of it.
+    #[test]
+    fn model_forces_reach_the_row() {
+        let mut both = state(100.0);
+        both.extend([
+            ("panel_drag.force_body_x_N", 1.0),
+            ("panel_drag.force_body_y_N", 2.0),
+            ("panel_drag.force_body_z_N", 3.0),
+            ("panel_drag.torque_body_x_Nm", 9.0),
+            ("a_x2Db.2.force_body_x_N", 4.0),
+            ("a_x2Db.2.force_body_y_N", 5.0),
+            ("a_x2Db.2.force_body_z_N", 6.0),
+        ]);
+        let mut partial = state(200.0);
+        partial.push(("panel_drag.force_body_x_N", 1.0));
+        let data = decode_samples(&[(0.0, both), (10.0, partial), (20.0, state(300.0))]);
+        let force = |model: &str, force| RrdModelForce {
+            model: model.to_string(),
+            force,
+        };
+        assert_eq!(data.rows.len(), 3);
+        assert_eq!(
+            data.rows[0].forces,
+            [
+                force("a_x2Db.2", [4.0, 5.0, 6.0]),
+                force("panel_drag", [1.0, 2.0, 3.0])
+            ]
+        );
+        assert_eq!(data.rows[1].forces, []);
+        assert_eq!(data.rows[2].forces, []);
     }
 
     /// Attitude logged at only some steps must attach to those steps.

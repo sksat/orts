@@ -247,6 +247,12 @@ pub struct SatelliteInfo {
     pub period: f64,
     /// Names of active perturbation force models (e.g. "drag", "srp", "third_body_sun").
     pub perturbations: Vec<String>,
+    /// Models whose torque the samples carry without an acceleration: a replayed
+    /// recording has the one and not the other. A run that evaluates its models
+    /// names them all in `perturbations`, and leaves this off the wire.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub torque_models: Vec<String>,
     /// Sim-declared viewer marker shape hint (display only; the viewer may override it).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -274,33 +280,41 @@ pub struct PanelGeometry {
     pub corners_m: Option<Vec<[f64; 3]>>,
 }
 
+impl From<orts::record::recording::PanelGeometry> for PanelGeometry {
+    fn from(panel: orts::record::recording::PanelGeometry) -> Self {
+        Self {
+            center_m: panel.center_m,
+            normal: panel.normal,
+            area_m2: panel.area_m2,
+            corners_m: panel.corners_m,
+        }
+    }
+}
+
 impl SatelliteSpec {
     /// What a client is told about this satellite. `perturbations` are the
     /// models of the system that integrates it.
     pub fn info(&self, body: &KnownBody, mu: f64, perturbations: Vec<String>) -> SatelliteInfo {
-        use orts::spacecraft::SpacecraftShape;
-        let panels = match &self.panels {
-            Some(SpacecraftShape::Panels(panels)) => panels.as_slice(),
-            _ => &[],
-        };
         SatelliteInfo {
             id: self.entity_path().to_string(),
             name: self.name.clone(),
             altitude: self.altitude(body, mu),
             period: self.period,
             perturbations,
+            torque_models: vec![],
             shape: self.shape,
-            panels: panels
-                .iter()
-                .map(|panel| PanelGeometry {
-                    center_m: panel.cp_offset.into(),
-                    normal: panel.normal.into(),
-                    area_m2: panel.area,
-                    corners_m: panel
-                        .corners()
-                        .map(|corners| corners.into_iter().map(Into::into).collect()),
-                })
-                .collect(),
+            panels: self.panel_geometry().into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The panels drag and radiation pressure are computed on, in the order the
+    /// force models number them. Empty for a satellite with no panel model.
+    pub fn panel_geometry(&self) -> Vec<orts::record::recording::PanelGeometry> {
+        match &self.panels {
+            Some(orts::spacecraft::SpacecraftShape::Panels(panels)) => {
+                panels.iter().map(Into::into).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }

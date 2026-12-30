@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::Router;
@@ -10,11 +10,14 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 
 use orts::record::entity_path::EntityPath;
-use orts::record::rerun_export::load_rrd_data;
+use orts::record::recording::SatellitePanels;
+use orts::record::rerun_export::{RrdRow, load_rrd_data};
 
 use crate::commands::serve::protocol::{ClientMessage, WsMessage};
 use crate::satellite::SatelliteInfo;
-use crate::sim::core::{HistoryState, ModelLoads, downsample_states, make_history_state};
+use crate::sim::core::{
+    HistoryState, ModelLoad, ModelLoads, downsample_states, make_history_state,
+};
 
 /// Pre-loaded replay data shared across connections.
 struct ReplayData {
@@ -83,39 +86,10 @@ fn load_replay_data(path: &str) -> ReplayData {
     let mut states_by_entity: BTreeMap<String, Vec<HistoryState>> = BTreeMap::new();
 
     for row in &rrd.rows {
-        let entity_path = row
-            .entity_path
-            .as_deref()
-            .map(EntityPath::parse)
-            .unwrap_or_else(|| EntityPath::parse("/world/sat/default"));
-
-        let pos = nalgebra::Vector3::new(row.x, row.y, row.z);
-        let vel = nalgebra::Vector3::new(row.vx, row.vy, row.vz);
-
-        let attitude = row.quaternion.map(|q| crate::sim::core::AttitudePayload {
-            quaternion_wxyz: q,
-            angular_velocity_body: row.angular_velocity.unwrap_or([0.0; 3]),
-            source: crate::sim::core::AttitudeSource::Propagated,
-            rw_momentum: None,
-        });
-
-        let hs = make_history_state(
-            entity_path.clone(),
-            row.t,
-            &pos,
-            &vel,
-            mu,
-            body_radius,
-            // An `.rrd` carries the per-model torque columns `orts run` writes,
-            // but `RrdRow` does not decode them and the replay advertises no
-            // perturbations, so the charts would stay hidden even if it did.
-            // Tracked separately; a file without them reads as no torque.
-            ModelLoads::accelerations(HashMap::new()),
-            attitude,
-        );
+        let hs = history_state(row, mu, body_radius);
 
         states_by_entity
-            .entry(entity_path.to_string())
+            .entry(hs.entity_path.to_string())
             .or_default()
             .push(hs);
     }
@@ -133,7 +107,7 @@ fn load_replay_data(path: &str) -> ReplayData {
     let entity_count = states_by_entity.len();
     let dt = estimate_dt(&states_by_entity);
 
-    let satellites = satellite_infos(&states_by_entity, body_radius);
+    let satellites = satellite_infos(&states_by_entity, body_radius, &meta.panels);
 
     let info_msg = WsMessage::Info {
         mu,
@@ -163,6 +137,43 @@ fn load_replay_data(path: &str) -> ReplayData {
     }
 }
 
+/// A recorded row as the sample `orts serve` would have sent.
+fn history_state(row: &RrdRow, mu: f64, body_radius: f64) -> HistoryState {
+    let entity_path = row
+        .entity_path
+        .as_deref()
+        .map(EntityPath::parse)
+        .unwrap_or_else(|| EntityPath::parse("/world/sat/default"));
+
+    let pos = nalgebra::Vector3::new(row.x, row.y, row.z);
+    let vel = nalgebra::Vector3::new(row.vx, row.vy, row.vz);
+
+    let attitude = row.quaternion.map(|q| crate::sim::core::AttitudePayload {
+        quaternion_wxyz: q,
+        angular_velocity_body: row.angular_velocity.unwrap_or([0.0; 3]),
+        source: crate::sim::core::AttitudeSource::Propagated,
+        rw_momentum: None,
+    });
+    make_history_state(
+        entity_path,
+        row.t,
+        &pos,
+        &vel,
+        mu,
+        body_radius,
+        ModelLoads {
+            // A recording has no accelerations of its own.
+            accelerations: HashMap::new(),
+            per_model: row
+                .model_loads
+                .iter()
+                .map(|load| ModelLoad::new(load.model.clone(), load.force, load.torque, vec![]))
+                .collect(),
+        },
+        attitude,
+    )
+}
+
 /// One `SatelliteInfo` per satellite, in entity-path order.
 ///
 /// The other entities reach the viewer through their states alone: it draws a
@@ -173,6 +184,7 @@ fn load_replay_data(path: &str) -> ReplayData {
 fn satellite_infos(
     states_by_entity: &BTreeMap<String, Vec<HistoryState>>,
     body_radius: f64,
+    panels: &[SatellitePanels],
 ) -> Vec<SatelliteInfo> {
     states_by_entity
         .iter()
@@ -189,8 +201,19 @@ fn satellite_infos(
                 altitude: r_mag - body_radius,
                 period: 0.0,
                 perturbations: vec![],
+                torque_models: states
+                    .iter()
+                    .flat_map(|state| &state.model_loads)
+                    .map(|load| load.model.clone())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
                 shape: None,
-                panels: vec![],
+                panels: panels
+                    .iter()
+                    .find(|sat| sat.entity == ep.to_string())
+                    .map(|sat| sat.panels.iter().cloned().map(Into::into).collect())
+                    .unwrap_or_default(),
             }
         })
         .collect()
@@ -428,12 +451,45 @@ mod tests {
             by_entity.insert(path.to_string(), vec![make_test_state(path, 0.0)]);
         }
 
-        let ids: Vec<String> = satellite_infos(&by_entity, 6378.137)
+        let ids: Vec<String> = satellite_infos(&by_entity, 6378.137, &[])
             .into_iter()
             .map(|info| info.id)
             .collect();
         assert_eq!(ids, ["/world/sat/artemis1/outbound"]);
         assert_eq!(texture_bodies("earth", &by_entity), ["earth", "moon"]);
+    }
+
+    /// The viewer charts the torque of the models the info names, so the ones a
+    /// recording holds are named. They are not called perturbations: that would
+    /// open acceleration charts, and a recording has no accelerations.
+    #[test]
+    fn satellite_infos_name_the_models_whose_torque_was_recorded() {
+        let with_loads = |path: &str, models: &[&str]| {
+            let mut state = make_test_state(path, 0.0);
+            state.model_loads = models
+                .iter()
+                .map(|model| ModelLoad::new(model.to_string(), [0.0; 3], [0.0; 3], vec![]))
+                .collect();
+            state
+        };
+        let by_entity = BTreeMap::from([
+            (
+                "/world/sat/a".to_string(),
+                vec![
+                    with_loads("/world/sat/a", &["panel_srp"]),
+                    with_loads("/world/sat/a", &["panel_srp", "gravity_gradient"]),
+                ],
+            ),
+            (
+                "/world/sat/b".to_string(),
+                vec![make_test_state("/world/sat/b", 0.0)],
+            ),
+        ]);
+
+        let infos = satellite_infos(&by_entity, 6378.137, &[]);
+        assert_eq!(infos[0].torque_models, ["gravity_gradient", "panel_srp"]);
+        assert!(infos[1].torque_models.is_empty());
+        assert!(infos.iter().all(|info| info.perturbations.is_empty()));
     }
 
     /// Only what the viewer can draw correctly gets past `orts replay`.
@@ -479,7 +535,7 @@ mod tests {
     #[test]
     fn the_info_message_lists_satellites_in_entity_path_order() {
         let by_entity = eight_entities(60.0);
-        let ids: Vec<String> = satellite_infos(&by_entity, 6378.137)
+        let ids: Vec<String> = satellite_infos(&by_entity, 6378.137, &[])
             .into_iter()
             .map(|s| s.id)
             .collect();

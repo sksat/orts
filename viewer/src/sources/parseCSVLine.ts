@@ -7,6 +7,7 @@
 
 import { TORQUE_CHART_MODELS } from "../chartMetrics.js";
 import type { CSVMetadata, OrbitPoint } from "../orbit.js";
+import { recordedForces } from "./recordedForces.js";
 
 /**
  * Try to parse a CSV comment line as metadata.
@@ -42,6 +43,9 @@ export function parseMetadataLine(line: string, metadata: CSVMetadata): boolean 
         .filter((s) => s.length > 0);
       break;
     }
+    case "panels":
+      metadata.panels = value.trim();
+      break;
     case "frame":
       metadata.frame = value.trim();
       break;
@@ -90,6 +94,8 @@ export interface CSVColumns {
   entity?: number;
   /** `OrbitPoint` field to column index. */
   fields: Map<string, number>;
+  /** Column indices of each model's force, by the model's name. */
+  forces: Map<string, { x?: number; y?: number; z?: number }>;
 }
 
 /**
@@ -106,7 +112,7 @@ export function parseHeaderLine(line: string): CSVColumns | null {
     .map((cell) => cell.trim());
   if (!cells.includes("t[s]")) return null;
 
-  const columns: CSVColumns = { fields: new Map() };
+  const columns: CSVColumns = { fields: new Map(), forces: new Map() };
   cells.forEach((cell, index) => {
     // `satellite_id` is what the column was called when it held a bare id.
     if (cell === "entity" || cell === "satellite_id") {
@@ -123,6 +129,11 @@ export function parseHeaderLine(line: string): CSVColumns | null {
     const torque = cell.match(/^(.+)\.torque_body_([xyz])_Nm$/);
     if (torque && (TORQUE_CHART_MODELS as readonly string[]).includes(torque[1])) {
       columns.fields.set(`torque_${torque[1]}_${torque[2]}`, index);
+      return;
+    }
+    const force = cell.match(/^(.+)\.force_body_([xyz])_N$/);
+    if (force) {
+      columns.forces.set(force[1], { ...columns.forces.get(force[1]), [force[2]]: index });
     }
   });
   return columns;
@@ -194,6 +205,15 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     if (id) read.entityPath = id;
   }
 
+  const forces = recordedForces(
+    [...columns.forces].flatMap(([model, at]) => {
+      const [x, y, z] = [cell(cells, at.x), cell(cells, at.y), cell(cells, at.z)];
+      return x === undefined || y === undefined || z === undefined
+        ? []
+        : [{ model, force: [x, y, z] as [number, number, number] }];
+    }),
+  );
+
   // `OrbitPoint` declares the six orbital elements as numbers, and its readers
   // — the DuckDB row, the chart row — use them as such. So an element the
   // header names but the row leaves empty is NaN, which the charts draw as a
@@ -227,6 +247,7 @@ export function parseDataLineWithColumns(line: string, columns: CSVColumns): Orb
     omega: element("omega"),
     nu: element("nu"),
     entityPath: typeof read.entityPath === "string" ? read.entityPath : undefined,
+    ...(forces ? { forces } : {}),
   } as OrbitPoint;
 }
 

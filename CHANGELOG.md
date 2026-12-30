@@ -21,6 +21,11 @@ section is subdivided by package.
   panels by implementing `Model::eval_with_surface_loads`; one that does not
   needs no change. `SurfacePanel::corners` gives the corners of a panel that has
   an outline.
+- `record::components::force_columns` names the columns to record each model's
+  force in, as `torque_columns` does for its torque, and `ModelForceBody3D` gives
+  their values. `record::recording::SimMetadata::panels` keeps the panels of each
+  satellite with a recording. `record::rerun_export::load_rrd_data` reads both
+  back: `RrdRow::model_loads` has the force and the torque of each model.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
@@ -1251,9 +1256,9 @@ section is subdivided by package.
   `{ panel, point_body_m, force_body_n }` for each panel that has a force on it.
   Only a satellite with an attitude has `model_loads`. The `info` message lists
   the panels themselves, in the order `panel` counts them, as
-  `panels: [{ center_m, normal, area_m2, corners_m }]` of each satellite. A list rather than a map because `Model::name` is not unique: two models
-  of one spacecraft can answer the same name, and a map would carry whichever
-  came last. The name is the model's own, where `accelerations` renames a panel
+  `panels: [{ center_m, normal, area_m2, corners_m }]` of each satellite. A list
+  rather than a map because `Model::name` is not unique: two models of one
+  spacecraft can answer the same name, and a map would carry whichever came last. The name is the model's own, where `accelerations` renames a panel
   model to the force it computes — a torque is reported per model, and which
   model produced it is what a reader is checking. `force` is the name
   `accelerations` has.
@@ -1262,10 +1267,16 @@ section is subdivided by package.
   none, and a satellite added at run time reports both breakdowns from its
   first sample rather than from its second — the controlled one from its
   dynamics before it moves into the group, the orbit-only one through the same
-  snapshot every later sample goes through. An `.rrd` played back through `orts replay`
-  carries no torque yet: `RrdRow` does not decode the per-model columns
-  `orts run` writes, and the replay advertises no perturbations, so the charts
-  would stay hidden even if it did. ([#470](https://github.com/sksat/orts/pull/470))
+  snapshot every later sample goes through. ([#470](https://github.com/sksat/orts/pull/470))
+- `orts run` writes the force of every model too, in the body frame [N], as
+  `panel_drag.force_body_x_N` and so on beside the torque columns, and the panels
+  of each satellite in the metadata: `# panels = <JSON>` in a CSV. Forces and
+  torques are in exponent form there (`1.234567891e-9`), so that one of a few nN
+  keeps its digits. The viewer draws the forces and the panels on the spacecraft
+  when it opens the file. `orts replay` sends the forces, the torques and the
+  panels of an `.rrd` as `orts serve` does, except that each force is a whole one,
+  not divided among the panels. The viewer opens the torque charts for the models
+  the `.rrd` has, which `SatelliteInfo::torque_models` names on the wire.
 - `orts run` writes the disturbance torque of every model to the CSV and the
   `.rrd`, one column per model — `gravity_gradient.torque_body_x_Nm` and so on,
   in the body frame [N·m]. Until now nothing torque-related left the library, so
@@ -2294,14 +2305,15 @@ section is subdivided by package.
 
 #### Added
 - The attitude view draws atmospheric drag and solar radiation pressure on the
-  spacecraft while it follows `orts serve`: turn on `Drag` or `SRP` under
-  `Display`. An arrow at each panel shows the force on it, at the point it acts at,
-  and one more the whole force. Their lengths are proportional to the force, and
-  the readout gives its value and what a full arrow stands for. `Panels` draws the
-  panels the simulation uses, over a 3D model or in place of the marker, which
-  shows whether they agree with the model. In the library, `AttitudeViewer` and
-  `AttitudeScene` take `forces`, and `AttitudeBodyState` the `surface`, `forces`
-  and `forceScale` to draw.
+  spacecraft: turn on `Drag` or `SRP` under `Display`. An arrow outside the
+  spacecraft shows the whole force. While the viewer follows `orts serve`, one more
+  at each panel shows the force on it, at the point it acts at; a CSV or an `.rrd`
+  from `orts run`, and `orts replay`, have the whole force only. The arrows'
+  lengths are proportional to the force, and the readout gives its value and what a
+  full arrow stands for. `Panels` draws the panels the simulation uses, over a 3D
+  model or in place of the marker, which shows whether they agree with the model.
+  In the library, `AttitudeViewer` and `AttitudeScene` take `forces`, and
+  `AttitudeBodyState` the `surface`, `forces` and `forceScale` to draw.
 - `SatelliteState` and `AttitudeBodyState` take a `model`, which draws that
   spacecraft with your own glTF / GLB file. Until now only the app could, through
   its `satModel` URL parameter.
@@ -2741,6 +2753,9 @@ section is subdivided by package.
 ### `rrd-wasm` (Rust, crates.io)
 
 #### Added
+- `RrdRow::forces` gives the force each model puts on the satellite
+  (`<model>.force_body_{x,y,z}_N`), where all three axes are there, and
+  `RrdMetadata::panels` the panels of each satellite, as the JSON `orts run` wrote.
 - The decoder reports each model's body torque (`<model>.torque_body_{x,y,z}_Nm`)
   as one triple per model, for the models the viewer charts. A recording that
   logged only part of a triple reports none of it, as an incomplete attitude

@@ -5,7 +5,9 @@
  */
 
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "../chartMetrics.js";
-import type { RrdMetadata } from "../wasm/rrdWasmInit.js";
+import type { SurfaceForce } from "../surfaceForces.js";
+import type { RrdMetadata, RrdModelForce } from "../wasm/rrdWasmInit.js";
+import { recordedForces } from "./recordedForces.js";
 
 /** Messages from main thread → Worker */
 export type RrdWorkerInput = {
@@ -38,6 +40,8 @@ export interface RrdPointOut {
   wz?: number;
   /** `torque_<model>_<axis>` for the models the charts know. */
   [torqueColumn: `torque_${string}`]: number | undefined;
+  /** Absent when the recording has no forces. */
+  forces?: readonly SurfaceForce[];
 }
 
 /** One decoded row as `rowToPoint` accepts it.
@@ -64,6 +68,7 @@ export interface RrdRowIn {
   torque_gravity_gradient?: readonly [number, number, number] | null;
   torque_panel_srp?: readonly [number, number, number] | null;
   torque_panel_drag?: readonly [number, number, number] | null;
+  forces?: readonly RrdModelForce[] | null;
 }
 
 /**
@@ -114,5 +119,7 @@ export function rowToPoint(row: RrdRowIn): RrdPointOut {
       point[`torque_${model}_${axis}` as `torque_${string}`] = triple[i];
     });
   }
+  const forces = recordedForces(row.forces ?? []);
+  if (forces) point.forces = forces;
   return point;
 }

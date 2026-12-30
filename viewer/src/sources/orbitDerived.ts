@@ -125,6 +125,7 @@ export function toOrbitPoints(
           ([, v]) => v !== undefined,
         ),
       ),
+      forces: p.forces,
     };
   });
 }

@@ -260,6 +260,36 @@ impl Component for ModelTorqueBody3D {
     }
 }
 
+/// The force one model puts on the spacecraft, in the body frame [N].
+///
+/// Beside the model's torque ([`ModelTorqueBody3D`]), under the names
+/// [`force_columns`] builds; the values come from
+/// `SpacecraftDynamics::load_breakdown`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelForceBody3D(pub Vector3<f64>);
+
+impl Component for ModelForceBody3D {
+    fn component_name() -> ComponentName {
+        "orts.ModelForceBody3D".into()
+    }
+    fn num_scalars() -> usize {
+        3
+    }
+    fn to_scalars(&self) -> Vec<f64> {
+        vec![self.0.x, self.0.y, self.0.z]
+    }
+    fn from_scalars(data: &[f64]) -> Option<Self> {
+        if data.len() == 3 {
+            Some(ModelForceBody3D(Vector3::new(data[0], data[1], data[2])))
+        } else {
+            None
+        }
+    }
+    fn field_names() -> Vec<&'static str> {
+        vec!["force_body_x_N", "force_body_y_N", "force_body_z_N"]
+    }
+}
+
 /// Encode a model name into the part of a column name that carries it, using
 /// only `[A-Za-z0-9_]`.
 ///
@@ -312,6 +342,32 @@ fn encoded(model: &str) -> String {
     }
 }
 
+/// The name that [`encoded`] wrote as `column`, or `None` for a column it
+/// cannot have written.
+fn decoded(column: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(column.len());
+    let mut rest = column.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let escape = tail
+            .strip_prefix(b"x")
+            .and_then(|hex| hex.get(..2))
+            .filter(|hex| first == b'_' && hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        match escape {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &tail[3..];
+            }
+            None => {
+                bytes.push(first);
+                rest = tail;
+            }
+        }
+    }
+    let name = String::from_utf8(bytes).ok()?;
+    (encoded(&name) == column).then_some(name)
+}
+
 /// The component name and column names to log each model's torque under, in
 /// the order the names arrive.
 ///
@@ -323,6 +379,21 @@ fn encoded(model: &str) -> String {
 /// not depend on how many other models there are. The mark is a `.` because
 /// [`encoded`] never produces one and a file returns it, which `#` does not.
 pub fn torque_columns<'a>(
+    models: impl IntoIterator<Item = &'a str>,
+) -> Vec<(ComponentName, Vec<String>)> {
+    model_columns::<ModelTorqueBody3D>(models)
+}
+
+/// The component name and column names to log each model's force under, marked as
+/// [`torque_columns`] marks them: the force and the torque of one model share
+/// what comes before `force_body_` and `torque_body_`.
+pub fn force_columns<'a>(
+    models: impl IntoIterator<Item = &'a str>,
+) -> Vec<(ComponentName, Vec<String>)> {
+    model_columns::<ModelForceBody3D>(models)
+}
+
+fn model_columns<'a, C: Component>(
     models: impl IntoIterator<Item = &'a str>,
 ) -> Vec<(ComponentName, Vec<String>)> {
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -337,15 +408,36 @@ pub fn torque_columns<'a>(
             } else {
                 format!("{base}.{count}")
             };
-            let name: ComponentName =
-                format!("{}:{key}", ModelTorqueBody3D::component_name()).into();
-            let fields = ModelTorqueBody3D::field_names()
+            let name: ComponentName = format!("{}:{key}", C::component_name()).into();
+            let fields = C::field_names()
                 .into_iter()
                 .map(|field| format!("{key}.{field}"))
                 .collect();
             (name, fields)
         })
         .collect()
+}
+
+/// The model whose force the column called `<key>.force_body_x_N` holds, with the
+/// `<key>` its other columns start with too. `None` for any other column.
+pub(crate) fn model_of_force_column(column: &str) -> Option<(String, &str)> {
+    let key = column.strip_suffix(".force_body_x_N")?;
+    let (model, repeat) = match key.split_once('.') {
+        Some((model, repeat)) => (model, Some(repeat)),
+        None => (key, None),
+    };
+    // What `model_columns` marks a repeat with: 2 and up, written one way.
+    if let Some(repeat) = repeat {
+        let count: usize = repeat.parse().ok().filter(|count| *count >= 2)?;
+        (count.to_string() == repeat).then_some(())?;
+    }
+    // The empty name is written `_`.
+    let model = if model == "_" {
+        String::new()
+    } else {
+        decoded(model)?
+    };
+    Some((model, key))
 }
 
 /// The field one magnetometer read [T, body frame].
@@ -564,6 +656,31 @@ mod tests {
             }
         }
         assert!(magnetometer_columns(0).is_empty());
+    }
+
+    #[test]
+    fn a_force_column_names_its_model_and_shares_the_key_of_its_torque() {
+        let models = ["panel_drag", "panel_drag", "", "a-b", "_x5F", "a.2"];
+        let columns = force_columns(models)
+            .into_iter()
+            .zip(torque_columns(models));
+        for (model, ((force_name, force), (torque_name, torque))) in models.iter().zip(columns) {
+            let (read, key) = model_of_force_column(&force[0]).expect("a force column");
+            assert_eq!(read, *model);
+            assert_eq!(torque[1], format!("{key}.torque_body_y_Nm"));
+            assert_ne!(force_name, torque_name);
+        }
+        for column in [
+            "panel_drag.force_body_y_N",
+            "panel_drag.torque_body_x_Nm",
+            "panel_drag.1.force_body_x_N",
+            "panel_drag.02.force_body_x_N",
+            "a-b.force_body_x_N",
+            "force_body_x_N",
+        ] {
+            assert_eq!(model_of_force_column(column), None, "{column}");
+        }
+        assert_roundtrip(&ModelForceBody3D(Vector3::new(1.0, -2.0, 3.0)));
     }
 
     #[test]

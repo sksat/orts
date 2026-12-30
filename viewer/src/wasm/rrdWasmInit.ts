@@ -16,6 +16,15 @@ export interface RrdMetadata {
    * it was recorded (`simple-eci`). The wasm decoder refuses any other frame,
    * so a decoded recording is always one the viewer can draw. */
   frame?: string | null;
+  /** The satellites' panels, in the JSON the recorder wrote. */
+  panels?: string | null;
+}
+
+/** The force of one model at one sample [N], in body axes. */
+export interface RrdModelForce {
+  /** The model's name as its columns spell it. */
+  model: string;
+  force: [number, number, number];
 }
 
 export interface RrdRow {
@@ -35,6 +44,8 @@ export interface RrdRow {
   torque_gravity_gradient: [number, number, number] | null;
   torque_panel_srp: [number, number, number] | null;
   torque_panel_drag: [number, number, number] | null;
+  /** The models with all three axes at this sample. */
+  forces: RrdModelForce[];
 }
 
 export interface ParsedRrd {

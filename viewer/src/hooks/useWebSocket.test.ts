@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deriveSimInfo } from "../simInfoDerived.js";
 import { dispatchServerMessage, type ServerMessage } from "./useWebSocket.js";
 
 describe("dispatchServerMessage", () => {
@@ -276,6 +277,29 @@ describe("dispatchServerMessage", () => {
 
     dispatchServerMessage(infoWith({}), { onState: vi.fn(), onInfo });
     expect("pacing" in onInfo.mock.calls[1][0]).toBe(false);
+  });
+
+  it("reports the torque models of a replayed recording apart from its perturbations", () => {
+    const satellite = { altitude: 400, period: 0, perturbations: [] };
+    const onInfo = vi.fn();
+    const message = {
+      type: "info",
+      mu: 398600.4418,
+      dt: 1,
+      output_interval: 1,
+      stream_interval: 1,
+      central_body: "earth",
+      central_body_radius: 6378.137,
+      satellites: [
+        { ...satellite, id: "a", torque_models: ["panel_srp"] },
+        { ...satellite, id: "b" },
+      ],
+    } as ServerMessage;
+    dispatchServerMessage(message, { onState: vi.fn(), onInfo });
+    const info = onInfo.mock.calls[0][0];
+    expect(info.torqueModels).toEqual({ a: ["panel_srp"] });
+    expect(deriveSimInfo(info).activeTorqueModels).toEqual(["panel_srp"]);
+    expect(deriveSimInfo(info).activePerturbations).toEqual([]);
   });
 
   it("passes the idle status's default pacing to onStatus", () => {

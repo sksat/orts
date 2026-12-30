@@ -11,6 +11,12 @@ export type SatelliteInfo = { id: string, name?: string, altitude: number, perio
  */
 perturbations: Array<string>, 
 /**
+ * Models whose torque the samples carry without an acceleration: a replayed
+ * recording has the one and not the other. A run that evaluates its models
+ * names them all in `perturbations`, and leaves this off the wire.
+ */
+torque_models?: Array<string>, 
+/**
  * Sim-declared viewer marker shape hint (display only; the viewer may override it).
  */
 shape?: MarkerShape, 

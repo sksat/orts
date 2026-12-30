@@ -95,6 +95,8 @@ export interface CSVMetadata {
   /** The inertial frame the states are in, from `# frame = ...`; `null` for
    * a file written before it was recorded, which is `simple-eci`. */
   frame?: string | null;
+  /** The satellites' panels, in the JSON of `# panels = ...`. */
+  panels?: string | null;
 }
 
 /**
