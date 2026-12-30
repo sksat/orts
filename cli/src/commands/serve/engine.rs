@@ -1268,14 +1268,7 @@ impl ServeEngine {
         self.group
             .push_orbit_satellite(spec.id.as_str(), initial.clone(), self.current_t, system);
 
-        let sat_info = SatelliteInfo {
-            id: spec.entity_path().to_string(),
-            name: spec.name.clone(),
-            altitude: spec.altitude(&self.params.body, self.params.mu),
-            period: spec.period,
-            perturbations,
-            shape: spec.shape,
-        };
+        let sat_info = spec.info(&self.params.body, self.params.mu, perturbations);
         self.remember_satellite(sat_info.clone());
         let t = self.current_t;
         let sat_entity_path = spec.entity_path();
@@ -1385,14 +1378,7 @@ impl ServeEngine {
             .collect();
         self.group.push_controlled_satellite(new_sat);
 
-        let sat_info = SatelliteInfo {
-            id: spec.entity_path().to_string(),
-            name: spec.name.clone(),
-            altitude: spec.altitude(&self.params.body, self.params.mu),
-            period: spec.period,
-            perturbations,
-            shape: spec.shape,
-        };
+        let sat_info = spec.info(&self.params.body, self.params.mu, perturbations);
         self.remember_satellite(sat_info.clone());
         let t = self.current_t;
         let sat_entity_path = spec.entity_path();
@@ -1475,14 +1461,7 @@ fn build_info_message(params: &SimParams, pacing: Pacing) -> Result<WsMessage, S
                 .map(String::from)
                 .collect(),
             };
-            Ok(SatelliteInfo {
-                id: s.entity_path().to_string(),
-                name: s.name.clone(),
-                altitude: s.altitude(&params.body, params.mu),
-                period: s.period,
-                perturbations,
-                shape: s.shape,
-            })
+            Ok(s.info(&params.body, params.mu, perturbations))
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(WsMessage::Info {
@@ -2774,6 +2753,19 @@ cp_offset = [0.0, 0.0, 1.5]
             "an off-centre panel fleet should produce some torque: {:?}",
             snap.loads.per_model
         );
+        // The panels the loads count are the ones a client is told of.
+        let WsMessage::Info { satellites, .. } =
+            build_info_message(&init.engine.params, Pacing::default()).expect("info")
+        else {
+            panic!("expected an info message");
+        };
+        let info = &satellites[0];
+        assert_eq!(info.panels.len(), 2);
+        assert_eq!(info.panels[1].normal, [0.0, 1.0, 0.0]);
+        assert_eq!(info.panels[1].center_m, [0.0, 0.0, 1.5]);
+        assert_eq!(info.panels[1].area_m2, 2.0);
+        assert_eq!(info.panels[1].corners_m, None, "given by its area alone");
+
         // Only the panel turned into the motion has drag on it. It acts at that
         // panel, and is the whole of what the model reports.
         let drag = snap

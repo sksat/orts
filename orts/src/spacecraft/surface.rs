@@ -307,6 +307,13 @@ impl SurfacePanel {
         Some((u, self.normal.cross(&u)))
     }
 
+    /// The outline's corners in order, from the centre of mass [m, body frame],
+    /// or `None` for a panel given by its area alone.
+    pub fn corners(&self) -> Option<Vec<Vector3<f64>>> {
+        let mut buf = [Vector3::zeros(); MAX_PANEL_CORNERS];
+        self.corners_into(&mut buf).map(<[_]>::to_vec)
+    }
+
     /// Write the outline's corners in order into `buf`, or `None` without one.
     ///
     /// Corner-count varies by shape, so the filled prefix is returned rather
@@ -1712,6 +1719,30 @@ mod tests {
             })
             .sum();
         assert_eq!(loads.torque_body.into_inner(), torque);
+    }
+
+    /// A plate of 2 m × 4 m turned to face +Y, in the order around its edge.
+    #[test]
+    fn corners_go_around_the_outline() {
+        let plate = SurfacePanel::rectangle(
+            [1.0, 2.0],
+            Vector3::z(),
+            Vector3::y(),
+            2.2,
+            PanelOptics::absorber(),
+        )
+        .with_cp_offset(Vector3::new(0.0, 3.0, 0.5));
+        // normal × in_plane_x = +X
+        let want = [
+            Vector3::new(2.0, 3.0, 1.5),
+            Vector3::new(-2.0, 3.0, 1.5),
+            Vector3::new(-2.0, 3.0, -0.5),
+            Vector3::new(2.0, 3.0, -0.5),
+        ];
+        assert_eq!(plate.corners().unwrap(), want);
+
+        let bare = SurfacePanel::at_com(1.0, Vector3::y(), 2.2, PanelOptics::absorber());
+        assert_eq!(bare.corners(), None);
     }
 
     #[test]

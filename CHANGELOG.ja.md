@@ -14,7 +14,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `SpacecraftDynamics::load_breakdown` が、各モデルが機体をどこでどの向きに押しているかも返すように
   なった。`LoadBreakdown::forces` はモデルごとの力 (body frame, N)、`LoadBreakdown::surface_loads` は
   `PanelDrag` と `PanelSrp` のパネルごとの力と作用点である。自作の `Model` は、
-  `Model::eval_with_surface_loads` を実装するとパネルごとの力を返せる。実装しない場合の変更は要らない
+  `Model::eval_with_surface_loads` を実装するとパネルごとの力を返せる。実装しない場合の変更は要らない。
+  `SurfacePanel::corners` は、輪郭を持つパネルの頂点を返す
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
@@ -891,7 +892,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   として送り、history segment にも保存するので、再生した区間も live と同じものが読める。`panels` は、
   `[[satellites.panels]]` の上で足し合わせるモデルについて、力のかかっているパネルごとに
   `{ panel, point_body_m, force_body_n }` を並べたもので、どのパネルのどこに力がかかっているかを表す。
-  `model_loads` があるのは姿勢を持つ衛星だけである。map ではなく list なのは `Model::name` が一意でない
+  `model_loads` があるのは姿勢を持つ衛星だけである。パネルそのものは `info` メッセージの衛星ごとの
+  `panels: [{ center_m, normal, area_m2, corners_m }]` に、`panel` の番号の順で入る。map ではなく list なのは `Model::name` が一意でない
   ためで、同名を答えるモデルが 2 つあると map は後のものだけを残す。名前はモデル自身のもので、
   `accelerations` がパネルモデルを力の名前に読み替えるのとは違う。トルクはモデルごとに報告する
   値で、どのモデルが出したかが読み手の確認したいことである。`accelerations` での名前は `force` に入る。

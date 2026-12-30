@@ -251,6 +251,58 @@ pub struct SatelliteInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shape: Option<crate::sim::core::MarkerShape>,
+    /// The flat panels its drag and SRP are computed on. `PanelLoad::panel`
+    /// counts them. Omitted from the wire for a satellite without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub panels: Vec<PanelGeometry>,
+}
+
+/// One flat panel of a satellite, in its body frame from the centre of mass.
+#[derive(Serialize, Clone, Debug, PartialEq, ts_rs::TS)]
+#[ts(export)]
+pub struct PanelGeometry {
+    /// Centre of pressure when the whole panel is exposed [m].
+    pub center_m: [f64; 3],
+    /// Outward unit normal.
+    pub normal: [f64; 3],
+    pub area_m2: f64,
+    /// The corners in order around the edge [m]. Absent for a panel given by its
+    /// area alone, whose outline nobody stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub corners_m: Option<Vec<[f64; 3]>>,
+}
+
+impl SatelliteSpec {
+    /// What a client is told about this satellite. `perturbations` are the
+    /// models of the system that integrates it.
+    pub fn info(&self, body: &KnownBody, mu: f64, perturbations: Vec<String>) -> SatelliteInfo {
+        use orts::spacecraft::SpacecraftShape;
+        let panels = match &self.panels {
+            Some(SpacecraftShape::Panels(panels)) => panels.as_slice(),
+            _ => &[],
+        };
+        SatelliteInfo {
+            id: self.entity_path().to_string(),
+            name: self.name.clone(),
+            altitude: self.altitude(body, mu),
+            period: self.period,
+            perturbations,
+            shape: self.shape,
+            panels: panels
+                .iter()
+                .map(|panel| PanelGeometry {
+                    center_m: panel.cp_offset.into(),
+                    normal: panel.normal.into(),
+                    area_m2: panel.area,
+                    corners_m: panel
+                        .corners()
+                        .map(|corners| corners.into_iter().map(Into::into).collect()),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Parse a satellite specification string (key=value,key=value).

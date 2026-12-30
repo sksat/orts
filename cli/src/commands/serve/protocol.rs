@@ -392,6 +392,7 @@ mod tests {
                     period: 6052.5,
                     perturbations: vec![],
                     shape: None,
+                    panels: vec![],
                 },
                 SatelliteInfo {
                     id: "iss".to_string(),
@@ -400,6 +401,7 @@ mod tests {
                     period: 5560.0,
                     perturbations: vec![],
                     shape: None,
+                    panels: vec![],
                 },
             ],
             pacing: None,
@@ -434,6 +436,7 @@ mod tests {
                 period: 5554.0,
                 perturbations: vec![],
                 shape: None,
+                panels: vec![],
             }],
             pacing: None,
         };
@@ -480,6 +483,7 @@ mod tests {
                 period: 5560.0,
                 perturbations: vec![],
                 shape: None,
+                panels: vec![],
             }],
             pacing: None,
         };

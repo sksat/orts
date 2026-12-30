@@ -19,7 +19,8 @@ section is subdivided by package.
   [N], and `LoadBreakdown::surface_loads` the force on each panel and the point
   it acts at, for `PanelDrag` and `PanelSrp`. A `Model` of your own reports its
   panels by implementing `Model::eval_with_surface_loads`; one that does not
-  needs no change.
+  needs no change. `SurfacePanel::corners` gives the corners of a panel that has
+  an outline.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
@@ -1248,7 +1249,9 @@ section is subdivided by package.
   a replayed window reads the same as a live one. `panels` says which panels the
   force acts on and where, for the models that sum over `[[satellites.panels]]`:
   `{ panel, point_body_m, force_body_n }` for each panel that has a force on it.
-  Only a satellite with an attitude has `model_loads`. A list rather than a map because `Model::name` is not unique: two models
+  Only a satellite with an attitude has `model_loads`. The `info` message lists
+  the panels themselves, in the order `panel` counts them, as
+  `panels: [{ center_m, normal, area_m2, corners_m }]` of each satellite. A list rather than a map because `Model::name` is not unique: two models
   of one spacecraft can answer the same name, and a map would carry whichever
   came last. The name is the model's own, where `accelerations` renames a panel
   model to the force it computes — a torque is reported per model, and which

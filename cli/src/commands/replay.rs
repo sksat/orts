@@ -190,6 +190,7 @@ fn satellite_infos(
                 period: 0.0,
                 perturbations: vec![],
                 shape: None,
+                panels: vec![],
             }
         })
         .collect()
