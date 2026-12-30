@@ -66,8 +66,8 @@ const STRAIGHT = [UP, -UP, 0, Math.PI];
  * same depth, so its size on the screen does not change.
  *
  * Where that side has no room on the screen, or another name is there, the nearest
- * one that is free is taken. A spacecraft that leaves room on none keeps the name
- * at the tip.
+ * one that is free is taken, and then a corner of the view. A spacecraft that leaves
+ * room on none keeps the name at the tip.
  */
 export function placeArrowLabels(
   labels: readonly ArrowLabel[],
@@ -82,8 +82,7 @@ export function placeArrowLabels(
   const rects = labels.map((label) => rectOf(label, view));
   const covering = rects.map((rect) => {
     if (rect == null) return false;
-    const [ux, uy] = unit(leanOf(rect, cx, cy));
-    return ux * rect.x + uy * rect.y < clearReach(rect, body, ux, uy, view);
+    return !isClear(rect, body, cx, cy, view);
   });
   // The names that stay are in the way of the ones that move.
   const taken = rects.filter((rect, i): rect is Rect => rect != null && !covering[i]);
@@ -97,6 +96,7 @@ export function placeArrowLabels(
         const reach = clearReach(rect, body, ux, uy, view) - (ux * cx + uy * cy);
         return { ...rect, x: cx + ux * reach, y: cy + uy * reach };
       })
+      .concat(cornersOf(rect, view).filter((corner) => isClear(corner, body, cx, cy, view)))
       .filter((candidate) => isInView(candidate, view));
     const to = inView.find((candidate) => !taken.some((r) => overlap(r, candidate))) ?? inView[0];
     if (to == null) continue;
@@ -150,12 +150,27 @@ function clearReach(rect: Rect, body: LabelledBody, ux: number, uy: number, view
   );
 }
 
+/** Whether a line across the way from the spacecraft to a name parts the two. */
+function isClear(rect: Rect, body: LabelledBody, cx: number, cy: number, view: ViewExtent) {
+  const [ux, uy] = unit(leanOf(rect, cx, cy));
+  return ux * rect.x + uy * rect.y >= clearReach(rect, body, ux, uy, view);
+}
+
+/** The name in each corner of the view. */
+function cornersOf(rect: Rect, view: ViewExtent): Rect[] {
+  return [view.right - rect.halfWidth, view.left + rect.halfWidth].flatMap((x) =>
+    [view.top - rect.halfHeight, view.bottom + rect.halfHeight].map((y) => ({ ...rect, x, y })),
+  );
+}
+
 function isInView({ x, y, halfWidth, halfHeight }: Rect, view: ViewExtent): boolean {
+  // A name in a corner touches two edges, to within rounding.
+  const slack = 1e-9 * (view.right - view.left);
   return (
-    x - halfWidth >= view.left &&
-    x + halfWidth <= view.right &&
-    y - halfHeight >= view.bottom &&
-    y + halfHeight <= view.top
+    x - halfWidth >= view.left - slack &&
+    x + halfWidth <= view.right + slack &&
+    y - halfHeight >= view.bottom - slack &&
+    y + halfHeight <= view.top + slack
   );
 }
 

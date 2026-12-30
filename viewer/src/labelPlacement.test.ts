@@ -120,6 +120,14 @@ describe("placeArrowLabels", () => {
     expect(coversBody(at, AHEAD, slim)).toBe(false);
   });
 
+  it("takes a corner of the view when the body fills it from edge to edge", () => {
+    const close = centredView(0.13, 0.12);
+    const { at } = placeOne(arrow(AHEAD, 0, 0), close);
+    expect(coversBody(at, AHEAD, close)).toBe(false);
+    expect((Math.abs(at[0]) + WIDTH / 2) / -at[2]).toBeLessThanOrEqual(close.right + 1e-9);
+    expect((Math.abs(at[1]) + HEIGHT / 2) / -at[2]).toBeLessThanOrEqual(close.top + 1e-9);
+  });
+
   it("uses the side the view reaches further on", () => {
     const low: ViewExtent = { ...PERSPECTIVE, left: -0.05, right: 0.05, top: 0.1 };
     const { at } = placeOne(arrow(AHEAD, 0, 0), low);
@@ -151,7 +159,7 @@ describe("placeArrowLabels", () => {
 
   it("keeps the name at the tip when the body leaves room on no side", () => {
     const label = arrow(AHEAD, 0.1, 0);
-    const filled = centredView(0.1, 0.1);
+    const filled = centredView(0.08, 0.08);
     expect(placeOne(label, filled)).toEqual({ at: label.name, leaderEnd: null });
   });
 
