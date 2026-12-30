@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { transformToLvlh } from "./coordTransform.js";
-import { computeSceneAmplification, getDisplayScaleProfile } from "./displayScale.js";
-import { computeTrueModelScale, getSatelliteModelConfig } from "./satelliteModels.js";
+import {
+  cameraFarPlane,
+  computeSceneAmplification,
+  getDisplayScaleProfile,
+} from "./displayScale.js";
+import {
+  computeTrueModelScale,
+  DEFAULT_MODEL_DISPLAY_SPAN,
+  getSatelliteModelConfig,
+  resolveModelSpec,
+} from "./satelliteModels.js";
 import type { LvlhAxes } from "./sceneFrame.js";
 
 const EARTH_RADIUS_KM = 6378.137;
@@ -35,6 +44,28 @@ describe("getDisplayScaleProfile", () => {
   it("body-centered profile has no default camera direction", () => {
     const profile = getDisplayScaleProfile({ type: "central_body" });
     expect(profile.defaultCameraDirection).toBeNull();
+  });
+});
+
+describe("cameraFarPlane", () => {
+  const satellite = getDisplayScaleProfile({ type: "satellite", id: "sat" });
+
+  it.each([
+    ["10 cm", 0.0001],
+    ["30 cm", 0.0003],
+    ["10 m", 0.01],
+    ["109 m", 0.109],
+  ])("reaches past the Earth from a %s spacecraft in geostationary orbit", (_, spanKm) => {
+    const config = resolveModelSpec({ url: "model.glb", nativeSpan: 1, spanKm });
+    // The enlarged model is DEFAULT_MODEL_DISPLAY_SPAN across, so everything is
+    // drawn at that many scene units per spanKm.
+    const farSideOfEarth = ((42164 + EARTH_RADIUS_KM) * DEFAULT_MODEL_DISPLAY_SPAN) / spanKm;
+    const far = cameraFarPlane(satellite, computeSceneAmplification(config, EARTH_RADIUS_KM));
+    expect(far).toBeGreaterThan(farSideOfEarth);
+  });
+
+  it("leaves the profile's plane where nothing is enlarged", () => {
+    expect(cameraFarPlane(satellite, 1)).toBe(satellite.cameraFar);
   });
 });
 
