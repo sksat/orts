@@ -5,9 +5,12 @@
  */
 
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "../chartMetrics.js";
+import type { JointState } from "../protocol/generated/JointState.js";
+import type { MechanismState } from "../protocol/generated/MechanismState.js";
 import type { SurfaceForce } from "../surfaceForces.js";
-import type { RrdMetadata, RrdModelForce } from "../wasm/rrdWasmInit.js";
+import type { RrdJoint, RrdMechanism, RrdMetadata, RrdModelForce } from "../wasm/rrdWasmInit.js";
 import { recordedForces } from "./recordedForces.js";
+import { recordedName } from "./recordedJoints.js";
 
 /** Messages from main thread → Worker */
 export type RrdWorkerInput = {
@@ -42,6 +45,9 @@ export interface RrdPointOut {
   [torqueColumn: `torque_${string}`]: number | undefined;
   /** Absent when the recording has no forces. */
   forces?: readonly SurfaceForce[];
+  /** Absent when the satellite has none at this sample, as `mechanisms` is. */
+  joints?: readonly JointState[];
+  mechanisms?: readonly MechanismState[];
 }
 
 /** One decoded row as `rowToPoint` accepts it.
@@ -69,6 +75,8 @@ export interface RrdRowIn {
   torque_panel_srp?: readonly [number, number, number] | null;
   torque_panel_drag?: readonly [number, number, number] | null;
   forces?: readonly RrdModelForce[] | null;
+  joints?: readonly RrdJoint[] | null;
+  mechanisms?: readonly RrdMechanism[] | null;
 }
 
 /**
@@ -121,5 +129,17 @@ export function rowToPoint(row: RrdRowIn): RrdPointOut {
   }
   const forces = recordedForces(row.forces ?? []);
   if (forces) point.forces = forces;
+  if (row.joints?.length) {
+    point.joints = row.joints.map(({ column, rotation_rad }) => ({
+      name: recordedName(column),
+      rotation_rad,
+    }));
+  }
+  if (row.mechanisms?.length) {
+    point.mechanisms = row.mechanisms.map(({ column, faulted }) => ({
+      name: recordedName(column),
+      faulted,
+    }));
+  }
   return point;
 }

@@ -440,6 +440,10 @@ fn encoded(model: &str) -> String {
 /// The name that [`encoded`] wrote as `column`, or `None` for a column it
 /// cannot have written.
 fn decoded(column: &str) -> Option<String> {
+    // The empty name.
+    if column == "_" {
+        return Some(String::new());
+    }
     let mut bytes = Vec::with_capacity(column.len());
     let mut rest = column.as_bytes();
     while let Some((&first, tail)) = rest.split_first() {
@@ -565,13 +569,7 @@ pub(crate) fn model_of_force_column(column: &str) -> Option<(String, &str)> {
         let count: usize = repeat.parse().ok().filter(|count| *count >= 2)?;
         (count.to_string() == repeat).then_some(())?;
     }
-    // The empty name is written `_`.
-    let model = if model == "_" {
-        String::new()
-    } else {
-        decoded(model)?
-    };
-    Some((model, key))
+    Some((decoded(model)?, key))
 }
 
 /// The field one magnetometer read [T, body frame].
@@ -643,6 +641,26 @@ pub fn joint_columns(joint: &str) -> (ComponentName, Vec<String>) {
 /// gives.
 pub fn mechanism_columns(mechanism: &str) -> (ComponentName, Vec<String>) {
     columns_of::<MechanismFault>(&format!("mechanism.{}", encoded(mechanism)))
+}
+
+/// The joint that `column` holds the angle of, the inverse of [`joint_columns`].
+/// `None` for any other column.
+pub fn joint_of_column(column: &str) -> Option<String> {
+    decoded(
+        column
+            .strip_prefix("joint.")?
+            .strip_suffix(".rotation_rad")?,
+    )
+}
+
+/// The mechanism that `column` holds the failure of, the inverse of
+/// [`mechanism_columns`]. `None` for any other column.
+pub fn mechanism_of_column(column: &str) -> Option<String> {
+    decoded(
+        column
+            .strip_prefix("mechanism.")?
+            .strip_suffix(".faulted")?,
+    )
 }
 
 /// The geomagnetic field at the spacecraft [T, body frame], with no sensor in
@@ -781,6 +799,17 @@ mod tests {
             joint_columns("+Y.hinge").1,
             ["joint._x2BY_x2Ehinge.rotation_rad"]
         );
+        for name in ["+Y.hinge", "_sap", "a_x2B", "太陽電池", "a_", "_", ""] {
+            let ([joint], [mechanism]) =
+                (&joint_columns(name).1[..], &mechanism_columns(name).1[..])
+            else {
+                panic!("one column each");
+            };
+            assert_eq!(joint_of_column(joint).as_deref(), Some(name));
+            assert_eq!(mechanism_of_column(mechanism).as_deref(), Some(name));
+            assert_eq!(joint_of_column(mechanism), None);
+            assert_eq!(mechanism_of_column(joint), None);
+        }
         assert_roundtrip(&JointRotation(-0.25));
         assert_roundtrip(&MechanismFault(true));
         assert_roundtrip(&MechanismFault(false));

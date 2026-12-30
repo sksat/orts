@@ -60,6 +60,23 @@ pub struct RrdPanelForce {
     pub point: [f64; 3],
 }
 
+/// The angle of one joint at one sample.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RrdJoint {
+    /// The `<name>` of its `joint.<name>.rotation_rad` column, spelled as it is: the
+    /// reader of the row turns it back into the configured name.
+    pub column: String,
+    pub rotation_rad: f64,
+}
+
+/// One mechanism at one sample.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RrdMechanism {
+    /// The `<name>` of its `mechanism.<name>.faulted` column, as [`RrdJoint::column`].
+    pub column: String,
+    pub faulted: bool,
+}
+
 /// A single row of orbital state data.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RrdRow {
@@ -80,6 +97,10 @@ pub struct RrdRow {
     pub torque_panel_drag: Option<[f64; 3]>,
     /// The force of each model that has all three axes at this row.
     pub forces: Vec<RrdModelForce>,
+    /// The joints that have a finite angle at this row.
+    pub joints: Vec<RrdJoint>,
+    /// The mechanisms that the recording says have failed, or have not, at this row.
+    pub mechanisms: Vec<RrdMechanism>,
 }
 
 /// Full decoded RRD data.
@@ -547,6 +568,20 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
                 panels
             })
             .collect();
+        // `<kind><name><suffix>`, by the name. The recorder escapes a `.` or a `/` in a
+        // name, so one that has either is of another column.
+        let named_columns = |kind: &str, suffix: &str| -> Vec<(String, &Column)> {
+            let prefix = format!("{base}/{kind}");
+            scalars
+                .range(prefix.clone()..)
+                .map_while(|(path, col)| Some((path.strip_prefix(&prefix)?, col)))
+                .filter_map(|(field, col)| Some((field.strip_suffix(suffix)?, col)))
+                .filter(|(name, _)| !name.is_empty() && !name.contains(['.', '/']))
+                .map(|(name, col)| (name.to_string(), col))
+                .collect()
+        };
+        let joint_cols = named_columns("joint.", ".rotation_rad");
+        let mechanism_cols = named_columns("mechanism.", ".faulted");
 
         // A recording with no velocity column at all is position-only; one that
         // has velocity columns must supply all three at a time for the row to be
@@ -588,6 +623,12 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
         .into_iter()
         .chain(force_cols.iter().flat_map(|(_, cols)| *cols))
         .flatten()
+        .chain(
+            joint_cols
+                .iter()
+                .chain(&mechanism_cols)
+                .map(|(_, col)| *col),
+        )
         .collect();
 
         // Counted once per moment, not once per repeat: a `Scalars` batch puts
@@ -692,6 +733,26 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
                 })
                 .collect();
 
+            let joints = joint_cols
+                .iter()
+                .filter_map(|(name, col)| {
+                    Some(RrdJoint {
+                        column: name.clone(),
+                        rotation_rad: at(Some(col), key).filter(|v| v.is_finite())?,
+                    })
+                })
+                .collect();
+            let mechanisms = mechanism_cols
+                .iter()
+                .filter_map(|(name, col)| {
+                    let value = at(Some(col), key)?;
+                    (value == 0.0 || value == 1.0).then(|| RrdMechanism {
+                        column: name.clone(),
+                        faulted: value == 1.0,
+                    })
+                })
+                .collect();
+
             rows.push(RrdRow {
                 t: key.t_secs(),
                 x,
@@ -707,6 +768,8 @@ pub fn decode_rrd(reader: impl Read) -> Result<ParsedRrd, Box<dyn std::error::Er
                 torque_panel_srp,
                 torque_panel_drag,
                 forces,
+                joints,
+                mechanisms,
             });
         }
     }
@@ -1136,6 +1199,58 @@ mod tests {
             .map(|row| (row.t, row.forces[0].panels.len()))
             .collect();
         assert_eq!(panels, [(0.0, 0), (0.0, 0), (10.0, 1), (10.0, 1)]);
+    }
+
+    /// The angle of each joint and the state of each mechanism reach the rows that
+    /// have them.
+    #[test]
+    fn joints_and_mechanisms_reach_the_row() {
+        let with = |more: &[(&'static str, f64)]| {
+            let mut fields = state(100.0);
+            fields.extend_from_slice(more);
+            fields
+        };
+        let data = decode_samples(&[
+            (
+                0.0,
+                with(&[
+                    ("joint.sap_x2By.rotation_rad", 0.5),
+                    ("joint.boom.rotation_rad", -1.5),
+                    ("mechanism.sap_x2By.faulted", 1.0),
+                    ("mechanism.boom.faulted", 0.0),
+                    // Of something below the satellite, and not a name it was given.
+                    ("joint.boom/tip.rotation_rad", 9.0),
+                    ("joint.boom.tip.rotation_rad", 9.0),
+                ]),
+            ),
+            (10.0, state(200.0)),
+            (
+                20.0,
+                with(&[
+                    ("joint.boom.rotation_rad", f64::NAN),
+                    ("mechanism.boom.faulted", 0.5),
+                ]),
+            ),
+        ]);
+        let joint = |column: &str, rotation_rad| RrdJoint {
+            column: column.to_string(),
+            rotation_rad,
+        };
+        let mechanism = |column: &str, faulted| RrdMechanism {
+            column: column.to_string(),
+            faulted,
+        };
+        assert_eq!(
+            data.rows[0].joints,
+            [joint("boom", -1.5), joint("sap_x2By", 0.5)]
+        );
+        assert_eq!(
+            data.rows[0].mechanisms,
+            [mechanism("boom", false), mechanism("sap_x2By", true)]
+        );
+        for row in &data.rows[1..] {
+            assert_eq!((&row.joints[..], &row.mechanisms[..]), (&[][..], &[][..]));
+        }
     }
 
     /// Only `.panel.<index>` marks the force on a panel, wherever else a model's

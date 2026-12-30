@@ -126,6 +126,8 @@ export function toOrbitPoints(
         ),
       ),
       forces: p.forces,
+      joints: p.joints,
+      mechanisms: p.mechanisms,
     };
   });
 }

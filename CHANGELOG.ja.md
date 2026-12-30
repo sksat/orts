@@ -26,7 +26,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `spacecraft::OneShotRamp` を追加した。太陽電池パドルのヒンジのように、関節を一度だけ動かす機構を模擬する。
   始動しても外れない、途中の角度で止まる、という故障も扱える。`spacecraft::LimitSwitch` は、関節が決めた
   位置に届くと閉じるスイッチである。この動きはまだ機体に作用しない。
-  `record::components::joint_columns` と `mechanism_columns` は、関節の角度と機構の故障を記録する列の名前を作る
+  `record::components::joint_columns` と `mechanism_columns` は、関節の角度と機構の故障を記録する列の名前を作る。
+  `load_rrd_data` は、これを `RrdRow::joints` と `RrdRow::mechanisms` に読み戻す
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
@@ -1796,7 +1797,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - `[[satellites.mechanisms]]` の関節の動きを、衛星の 3D モデルに表示できるようにした。URL に
   `satModelJoint=Deploy,sap_hinge,0,90` と書くと、clip `Deploy` が関節 `sap_hinge` の 0° から 90° までの
   角度に合わせて動く。太陽電池パドルは、FSW が解放したときに開き始め、途中で止まればその角度で描かれる。
-  見ている衛星の関節の角度と、故障した機構の一覧も出る。ライブラリでは `jointClipProgress` で同じ換算ができる
+  見ている衛星の関節の角度と、故障した機構の一覧も出る。`orts serve` に接続したときも、`orts run` の CSV か
+  `.rrd` を開いたときも、`orts replay` でも同じ表示になる。ライブラリでは `jointClipProgress` で同じ換算ができる
 - viewer を開いたときの中心天体に、地球のほか月・火星・太陽も選べるようにした。URL の
   `?body=moon` か、frame panel の Body で選ぶ。これまでは、simulation かファイルを読み込むまで
   地球が描かれていた。simulation の設定 dialog でも中心天体を選べ、4 天体のどれについても

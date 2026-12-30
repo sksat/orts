@@ -31,6 +31,20 @@ export interface RrdModelForce {
   panels: PanelForce[];
 }
 
+/** The angle of one joint at one sample. */
+export interface RrdJoint {
+  /** The joint's name as its column spells it. */
+  column: string;
+  rotation_rad: number;
+}
+
+/** Whether one mechanism has failed at one sample. */
+export interface RrdMechanism {
+  /** The mechanism's name as its column spells it. */
+  column: string;
+  faulted: boolean;
+}
+
 export interface RrdRow {
   t: number;
   x: number;
@@ -50,6 +64,9 @@ export interface RrdRow {
   torque_panel_drag: [number, number, number] | null;
   /** The models with all three axes at this sample. */
   forces: RrdModelForce[];
+  /** The joints and the mechanisms that have a value at this sample. */
+  joints: RrdJoint[];
+  mechanisms: RrdMechanism[];
 }
 
 export interface ParsedRrd {
