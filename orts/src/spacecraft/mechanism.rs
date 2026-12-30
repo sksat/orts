@@ -154,7 +154,9 @@ impl OneShotRamp {
             // A few roundings of the times that `elapsed` is the difference of, but never
             // a good part of the motion: at t = 1e9 s they come to more than a microsecond.
             let slack = (8.0 * f64::EPSILON * t.abs().max(travel)).min(1e-3 * travel);
-            elapsed + slack >= travel
+            // The nearest time to the end is the end, however far off it is.
+            let due = self.triggered_at.is_some_and(|start| t >= start + travel);
+            elapsed + slack >= travel || (elapsed > 0.0 && due)
         })
     }
 
@@ -331,7 +333,18 @@ mod tests {
         wing.trigger(1e9);
         assert_deg(wing.position_at(1e9), 0.0);
         assert!(!end_switch().is_closed(wing.position_at(1e9 + 5e-7)));
-        assert!(end_switch().is_closed(wing.position_at(1e9 + 1.1e-6)));
+        // The nearest time to the end is 0.95 of the way there.
+        assert!(end_switch().is_closed(wing.position_at(1e9 + 1e-6)));
+
+        let mut stuck = OneShotRamp::new(OneShotRampSpec {
+            duration_s: 2e-6,
+            fault: Some(OneShotFault::StuckAtRad(45f64.to_radians())),
+            ..wing_spec()
+        })
+        .unwrap();
+        stuck.trigger(1e9);
+        assert!(!stuck.is_faulted_at(1e9 + 5e-7));
+        assert!(stuck.is_faulted_at(1e9 + 1e-6));
     }
 
     /// The rate alone would have it at 0.19999999999999996 rad just before 8 s.
