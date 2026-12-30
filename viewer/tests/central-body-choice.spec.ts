@@ -17,6 +17,28 @@ const textureOf = (page: Page, body: string) =>
 const EARTH = { id: "earth", mu: 398600.4418, radius: 6378.137 };
 const MOON = { id: "moon", mu: 4902.800066, radius: 1737.4 };
 
+/** How many body images have reached the GPU, which is some time after they are fetched. */
+async function countTextureUploads(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __uploads: number };
+    w.__uploads = 0;
+    const gl = WebGL2RenderingContext.prototype;
+    for (const name of ["texImage2D", "texSubImage2D"] as const) {
+      const upload = gl[name] as (...args: unknown[]) => void;
+      (gl as unknown as Record<string, unknown>)[name] = function (
+        this: WebGL2RenderingContext,
+        ...args: unknown[]
+      ) {
+        const image = args.at(-1);
+        const isImage = image instanceof ImageBitmap || image instanceof HTMLImageElement;
+        if (isImage && image.width >= 1024) w.__uploads++;
+        upload.apply(this, args);
+      };
+    }
+  });
+  return () => page.evaluate(() => (window as unknown as { __uploads: number }).__uploads);
+}
+
 /** CSV of a circular orbit about `body`, 1000 km above it. */
 function orbitCsv(body: typeof EARTH): string {
   const { mu } = body;
@@ -104,7 +126,9 @@ test("the chosen body is back once the file's data is gone", async ({ page }, te
 test("the chosen body is seen from outside after a close-up of a satellite", async ({
   page,
 }, testInfo) => {
+  let server!: WebSocketRoute;
   await page.routeWebSocket(/\/ws$/, (ws) => {
+    server = ws;
     ws.send(JSON.stringify({ type: "status", state: "idle" }));
   });
   await page.goto("/?noAutoConnect=1&body=moon");
@@ -128,6 +152,25 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
   await expect(page.locator(bodySelect)).toHaveValue("moon");
   await expect.poll(distance).toBeGreaterThan(1.5);
   await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
+
+  // The next run has another satellite, so there is still nothing to close up on.
+  server.send(
+    JSON.stringify({
+      type: "info",
+      mu: EARTH.mu,
+      dt: 10,
+      output_interval: 10,
+      stream_interval: 10,
+      central_body: "earth",
+      central_body_radius: EARTH.radius,
+      epoch_jd: null,
+      satellites: [{ id: "other", name: "other", altitude: 400, period: 5554 }],
+    }),
+  );
+  server.send(state("other", 0, EARTH.radius + 400));
+  await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Earth");
+  await expect(page.getByTestId("frame-selector-select")).toHaveValue("central_body");
+  await expect.poll(distance).toBeGreaterThan(1.5);
 });
 
 test("a run that ends without data leaves the choice of body", async ({ page }) => {
@@ -193,25 +236,10 @@ test("a body whose texture does not load is not drawn with the last one's", asyn
   };
   await page.route(/\/textures\/mars/, (route) => route.abort());
   // Without its texture the Moon is plain grey, so its colour cannot tell that the
-  // texture is on it: wait for the image to reach the GPU.
-  await page.addInitScript(() => {
-    const gl = WebGL2RenderingContext.prototype;
-    for (const name of ["texImage2D", "texSubImage2D"] as const) {
-      const upload = gl[name] as (...args: unknown[]) => void;
-      (gl as unknown as Record<string, unknown>)[name] = function (
-        this: WebGL2RenderingContext,
-        ...args: unknown[]
-      ) {
-        const image = args.at(-1);
-        if (image instanceof ImageBitmap || image instanceof HTMLImageElement) {
-          if (image.width >= 1024) document.documentElement.dataset.textured = "";
-        }
-        upload.apply(this, args);
-      };
-    }
-  });
+  // texture is on it.
+  const uploads = await countTextureUploads(page);
   await page.goto("/?noAutoConnect=1&body=moon");
-  await expect(page.locator("html")).toHaveAttribute("data-textured");
+  await expect.poll(uploads).toBe(1);
   await expect.poll(redOverBlue).toBeLessThan(1.3); // grey
   await openPanel(page, "frame");
   await page.locator(bodySelect).selectOption("mars");
@@ -303,17 +331,20 @@ test("a body switched away from gives its textures back", async ({ page }) => {
   });
   const live = () =>
     page.evaluate(() => (window as unknown as { __liveTextures: number }).__liveTextures);
-  const moon = page.waitForResponse(/\/textures\/moon/);
+  const uploads = await countTextureUploads(page);
   await page.goto("/?noAutoConnect=1&body=moon");
-  await moon;
+  await expect.poll(uploads).toBe(1);
   await openPanel(page, "frame");
-  await page.waitForTimeout(500);
   const before = await live();
-  // The Earth holds a day and a night texture while it is drawn.
+  let uploaded = 1;
   for (let i = 0; i < 2; i++) {
     await page.locator(bodySelect).selectOption("earth");
-    await expect.poll(live).toBeGreaterThan(before);
+    // Its day and night images.
+    await expect.poll(uploads).toBeGreaterThanOrEqual(uploaded + 2);
+    uploaded = await uploads();
     await page.locator(bodySelect).selectOption("moon");
+    await expect.poll(uploads).toBeGreaterThan(uploaded);
+    uploaded = await uploads();
     await expect.poll(live).toBe(before);
   }
 });

@@ -240,13 +240,20 @@ export function App() {
     resetBuffers,
   } = runtime;
 
-  // Without data there is only a central body to look at, and it is looked at from
-  // outside: a satellite the last source had would leave the camera where it was,
-  // inside the body. The request stands, for when that satellite is back.
   // An emptied history keeps its trail, with no points in it.
   const hasSamples = [...trailBuffersMap.values()].some((trail) => trail.length > 0);
   const hasSource = simInfo != null || hasSamples;
-  const referenceFrame = hasSource ? requestedFrame : DEFAULT_FRAME;
+
+  // A centre the source does not have leaves the central body, seen from outside:
+  // a close-up of a satellite that is gone puts the camera inside the body. The
+  // request stands, for when that satellite is back. A satellite the source has
+  // declared counts before its first sample, so a reconnection keeps the camera.
+  const requestedId = requestedFrame.center.type === "satellite" ? requestedFrame.center.id : null;
+  const centreIsHere =
+    requestedId == null ||
+    simInfo?.satellites.some(({ id }) => id === requestedId) === true ||
+    (trailBuffersMap.get(requestedId)?.length ?? 0) > 0;
+  const referenceFrame = centreIsHere ? requestedFrame : DEFAULT_FRAME;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
   // never followed live (viewer/DESIGN.md, the file source policy).
