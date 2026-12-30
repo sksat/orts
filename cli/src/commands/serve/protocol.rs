@@ -135,15 +135,15 @@ pub enum WsMessage {
         #[serde(default, skip_serializing_if = "HashMap::is_empty")]
         #[ts(as = "Option<_>", optional)]
         accelerations: HashMap<String, f64>,
-        /// Per-model body torque [N·m], one entry per model.
+        /// Each model's force and torque in the body frame, one entry per model.
         ///
         /// Every model appears, including one that only produces an
-        /// acceleration: its entry is a measured zero. A list rather than a map,
+        /// acceleration: its torque is a measured zero. A list rather than a map,
         /// because `Model::name` is not unique. Omitted from the wire when the
         /// satellite has no models at all.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(as = "Option<_>", optional)]
-        torques: Vec<crate::sim::core::ModelTorque>,
+        model_loads: Vec<crate::sim::core::ModelLoad>,
         /// Attitude telemetry (present only when SpacecraftDynamics is used).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -230,7 +230,7 @@ impl From<HistoryState> for WsMessage {
             angular_momentum,
             velocity_mag,
             accelerations,
-            torques,
+            model_loads,
             attitude,
         } = sample;
         WsMessage::State {
@@ -249,7 +249,7 @@ impl From<HistoryState> for WsMessage {
             angular_momentum,
             velocity_mag,
             accelerations,
-            torques,
+            model_loads,
             attitude,
         }
     }
@@ -602,7 +602,7 @@ mod tests {
             angular_momentum: 51988.882,
             velocity_mag: 7.669,
             accelerations: HashMap::new(),
-            torques: Vec::new(),
+            model_loads: Vec::new(),
             attitude: None,
         };
         let json = serde_json::to_string(&msg).unwrap();
@@ -643,7 +643,7 @@ mod tests {
             angular_momentum: 51988.882,
             velocity_mag: 7.669,
             accelerations: HashMap::new(),
-            torques: Vec::new(),
+            model_loads: Vec::new(),
             attitude: Some(AttitudePayload {
                 quaternion_wxyz: [0.707, 0.0, 0.707, 0.0],
                 angular_velocity_body: [0.0, 0.01, 0.0],

@@ -4,7 +4,7 @@ import type { OrbitPoint } from "../orbit.js";
 import type { AttitudePayload } from "../protocol/generated/AttitudePayload.js";
 import type { ClientMessage } from "../protocol/generated/ClientMessage.js";
 import type { HistoryState } from "../protocol/generated/HistoryState.js";
-import type { ModelTorque } from "../protocol/generated/ModelTorque.js";
+import type { ModelLoad } from "../protocol/generated/ModelLoad.js";
 import type { Pacing } from "../protocol/generated/Pacing.js";
 import type { SatelliteInfo as WireSatelliteInfo } from "../protocol/generated/SatelliteInfo.js";
 import type { WsMessage } from "../protocol/generated/WsMessage.js";
@@ -136,7 +136,7 @@ function parseAccelerations(accels?: Record<string, number>) {
   };
 }
 
-/** Flatten the per-model torque list into the columns the charts name.
+/** Flatten the torques of the per-model loads into the columns the charts name.
  *
  * The wire carries a list because `Model::name` is not unique on the Rust
  * side. The viewer charts the models it knows, so a repeated name resolves to
@@ -144,11 +144,11 @@ function parseAccelerations(accels?: Record<string, number>) {
  * absent stays `undefined` rather than becoming 0, which is what tells "this
  * run has no such model" from "its torque is zero right now".
  */
-function parseTorques(torques?: ModelTorque[]) {
-  if (!torques || torques.length === 0) return {};
+function parseTorques(loads?: ModelLoad[]) {
+  if (!loads || loads.length === 0) return {};
   const flat: Record<string, number> = {};
   for (const model of TORQUE_CHART_MODELS) {
-    const entry = torques.find((t) => t.model === model);
+    const entry = loads.find((t) => t.model === model);
     if (!entry) continue;
     TORQUE_AXES.forEach((axis, i) => {
       flat[`torque_${model}_${axis}`] = entry.torque_body_nm[i];
@@ -185,7 +185,7 @@ function parseHistoryPoints(states: HistoryState[]): OrbitPoint[] {
     angular_momentum: s.angular_momentum,
     velocity_mag: s.velocity_mag,
     ...parseAccelerations(s.accelerations),
-    ...parseTorques(s.torques),
+    ...parseTorques(s.model_loads),
     ...parseAttitude(s.attitude),
   }));
 }
@@ -227,7 +227,7 @@ export function dispatchServerMessage(
       angular_momentum: msg.angular_momentum,
       velocity_mag: msg.velocity_mag,
       ...parseAccelerations(msg.accelerations),
-      ...parseTorques(msg.torques),
+      ...parseTorques(msg.model_loads),
       ...parseAttitude(msg.attitude),
     });
   } else if (msg.type === "info") {

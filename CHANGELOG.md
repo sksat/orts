@@ -1242,14 +1242,18 @@ section is subdivided by package.
   no error to the client. ([#351](https://github.com/sksat/orts/pull/351))
 
 #### Added
-- `orts serve` sends the body torque of every model on the wire, as
-  `torques: [{ model, torque_body_nm }]` beside `accelerations`, and keeps it
-  through the history segments so a replayed window reads the same as a live
-  one. A list rather than a map because `Model::name` is not unique: two models
+- `orts serve` sends the force and the torque of every model on the wire, in the
+  body frame, as `model_loads: [{ model, force, force_body_n, torque_body_nm,
+  panels }]` beside `accelerations`, and keeps it through the history segments so
+  a replayed window reads the same as a live one. `panels` says which panels the
+  force acts on and where, for the models that sum over `[[satellites.panels]]`:
+  `{ panel, point_body_m, force_body_n }` for each panel that has a force on it.
+  Only a satellite with an attitude has `model_loads`. A list rather than a map because `Model::name` is not unique: two models
   of one spacecraft can answer the same name, and a map would carry whichever
   came last. The name is the model's own, where `accelerations` renames a panel
   model to the force it computes — a torque is reported per model, and which
-  model produced it is what a reader is checking.
+  model produced it is what a reader is checking. `force` is the name
+  `accelerations` has.
 
   A controlled satellite now reports its accelerations too, where it reported
   none, and a satellite added at run time reports both breakdowns from its

@@ -8,7 +8,8 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::sim::core::{
-    AttitudePayload, AttitudeSource, HistoryState, ModelLoads, ModelTorque, make_history_state,
+    AttitudePayload, AttitudeSource, HistoryState, ModelLoad, ModelLoads, PanelLoad,
+    make_history_state,
 };
 
 /// Maximum number of overview points retained per satellite (entity path).
@@ -464,17 +465,27 @@ struct SegmentRecord {
     /// rest of this record uses it: these files keep non-finite values as they
     /// were measured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    torques: Vec<SegmentTorque>,
+    model_loads: Vec<SegmentModelLoad>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attitude: Option<SegmentAttitude>,
 }
 
-/// One model's torque as stored: `F64` like the rest of this record, so a
+/// One model's load as stored: `F64` like the rest of this record, so a
 /// non-finite value comes back as it was measured.
 #[derive(Serialize, Deserialize)]
-struct SegmentTorque {
+struct SegmentModelLoad {
     model: String,
+    force_body_n: [F64; 3],
     torque_body_nm: [F64; 3],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    panels: Vec<SegmentPanelLoad>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SegmentPanelLoad {
+    panel: usize,
+    point_body_m: [F64; 3],
+    force_body_n: [F64; 3],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -498,12 +509,22 @@ impl SegmentRecord {
                 .iter()
                 .map(|(k, v)| (k.clone(), F64(*v)))
                 .collect(),
-            torques: hs
-                .torques
+            model_loads: hs
+                .model_loads
                 .iter()
-                .map(|t| SegmentTorque {
-                    model: t.model.clone(),
-                    torque_body_nm: t.torque_body_nm.map(F64),
+                .map(|l| SegmentModelLoad {
+                    model: l.model.clone(),
+                    force_body_n: l.force_body_n.map(F64),
+                    torque_body_nm: l.torque_body_nm.map(F64),
+                    panels: l
+                        .panels
+                        .iter()
+                        .map(|p| SegmentPanelLoad {
+                            panel: p.panel,
+                            point_body_m: p.point_body_m.map(F64),
+                            force_body_n: p.force_body_n.map(F64),
+                        })
+                        .collect(),
                 })
                 .collect(),
             attitude: hs.attitude.as_ref().map(|att| SegmentAttitude {
@@ -534,12 +555,23 @@ impl SegmentRecord {
                     .into_iter()
                     .map(|(k, v)| (k, v.0))
                     .collect(),
-                torques: self
-                    .torques
+                per_model: self
+                    .model_loads
                     .into_iter()
-                    .map(|t| ModelTorque {
-                        model: t.model,
-                        torque_body_nm: t.torque_body_nm.map(|f| f.0),
+                    .map(|l| {
+                        ModelLoad::new(
+                            l.model,
+                            l.force_body_n.map(|f| f.0),
+                            l.torque_body_nm.map(|f| f.0),
+                            l.panels
+                                .into_iter()
+                                .map(|p| PanelLoad {
+                                    panel: p.panel,
+                                    point_body_m: p.point_body_m.map(|f| f.0),
+                                    force_body_n: p.force_body_n.map(|f| f.0),
+                                })
+                                .collect(),
+                        )
                     })
                     .collect(),
             },
@@ -2205,20 +2237,28 @@ mod tests {
         std::fs::remove_file(&dir).ok();
     }
 
-    /// A segment carries the per-model torques, non-finite values included, and
+    /// A segment carries each model's loads, non-finite values included, and
     /// a segment written before the field existed still loads.
     #[test]
-    fn a_segment_round_trips_the_per_model_torques() {
+    fn a_segment_round_trips_each_models_loads() {
         let hs = HistoryState {
-            torques: vec![
-                ModelTorque {
-                    model: "gravity_gradient".to_string(),
-                    torque_body_nm: [1.5e-5, -2.0e-6, 0.0],
-                },
-                ModelTorque {
-                    model: "panel_srp".to_string(),
-                    torque_body_nm: [f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
-                },
+            model_loads: vec![
+                ModelLoad::new(
+                    "gravity_gradient".to_string(),
+                    [0.0; 3],
+                    [1.5e-5, -2.0e-6, 0.0],
+                    vec![],
+                ),
+                ModelLoad::new(
+                    "panel_srp".to_string(),
+                    [1.0e-6, 0.0, -3.0e-6],
+                    [f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
+                    vec![PanelLoad {
+                        panel: 4,
+                        point_body_m: [0.5, 0.0, 1.5],
+                        force_body_n: [1.0e-6, 0.0, -3.0e-6],
+                    }],
+                ),
             ],
             ..make_history_state(
                 EntityPath::parse("/world/sat/seg"),
@@ -2235,12 +2275,15 @@ mod tests {
         let line = serde_json::to_string(&SegmentRecord::from_state(&hs)).expect("write");
         let back: SegmentRecord = serde_json::from_str(&line).expect("read");
         let back = back.into_state(TEST_MU, TEST_BODY_RADIUS);
-        assert_eq!(back.torques.len(), 2);
-        assert_eq!(back.torques[0].model, "gravity_gradient");
-        assert_eq!(back.torques[0].torque_body_nm[0], 1.5e-5);
-        assert!(back.torques[1].torque_body_nm[0].is_nan());
-        assert_eq!(back.torques[1].torque_body_nm[1], f64::INFINITY);
-        assert_eq!(back.torques[1].torque_body_nm[2], f64::NEG_INFINITY);
+        assert_eq!(back.model_loads.len(), 2);
+        assert_eq!(back.model_loads[0], hs.model_loads[0]);
+        let srp = &back.model_loads[1];
+        assert_eq!(srp.force, "srp");
+        assert_eq!(srp.force_body_n, hs.model_loads[1].force_body_n);
+        assert_eq!(srp.panels, hs.model_loads[1].panels);
+        assert!(srp.torque_body_nm[0].is_nan());
+        assert_eq!(srp.torque_body_nm[1], f64::INFINITY);
+        assert_eq!(srp.torque_body_nm[2], f64::NEG_INFINITY);
 
         // A record from before the field existed: take this one's line and
         // drop the key, which is what such a file holds. Built from a real
@@ -2250,14 +2293,14 @@ mod tests {
         older
             .as_object_mut()
             .expect("an object")
-            .remove("torques")
-            .expect("the line carried torques");
+            .remove("model_loads")
+            .expect("the line carried loads");
         let record: SegmentRecord =
             serde_json::from_str(&older.to_string()).expect("an older record still reads");
         assert!(
             record
                 .into_state(TEST_MU, TEST_BODY_RADIUS)
-                .torques
+                .model_loads
                 .is_empty()
         );
     }

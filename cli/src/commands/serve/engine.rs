@@ -97,7 +97,7 @@ struct SatSnapshot {
     orbit: OrbitalState,
     attitude: Option<AttitudePayload>,
     /// What every model is doing to this satellite: accelerations per force,
-    /// torques per model.
+    /// force and torque per model.
     loads: ModelLoads,
 }
 
@@ -226,7 +226,7 @@ impl SimGroup {
                 SatSnapshot {
                     orbit: entry.state.clone(),
                     attitude: None,
-                    // No attitude to disturb, so no torque to report.
+                    // No attitude, so no body frame to report a model's load in.
                     loads: ModelLoads::accelerations(accel_breakdown(dyn_sys, t, &entry.state)),
                 }
             }
@@ -2720,7 +2720,7 @@ cp_offset = [0.0, 1.5, 0.0]
     /// Both go through `snapshot`, so this is what decides whether the viewer
     /// can see an attitude disturbance at all.
     #[test]
-    fn a_snapshot_carries_a_torque_per_model() {
+    fn a_snapshot_carries_each_models_load() {
         // `diag(10, 40, 45)` turned 45 degrees about y in a 400 km orbit, the
         // arrangement `run`'s own test derives `|tau_y| = 6.7e-5 N.m` for. The
         // panel fixture starts aligned with the orbital frame, where the
@@ -2743,13 +2743,20 @@ area = 2.0
 normal = [1.0, 0.0, 0.0]
 cd = 2.2
 cp_offset = [0.0, 0.0, 1.5]
+
+# Turned into the motion, which starts along the axis the body is tilted about.
+[[satellites.panels]]
+area = 2.0
+normal = [0.0, 1.0, 0.0]
+cd = 2.2
+cp_offset = [0.0, 0.0, 1.5]
 "#;
         let init = engine_from_toml(TILTED).expect("engine builds");
         let snap = init.engine.group.snapshot(0, 0.0);
 
         let models: Vec<&str> = snap
             .loads
-            .torques
+            .per_model
             .iter()
             .map(|t| t.model.as_str())
             .collect();
@@ -2761,12 +2768,36 @@ cp_offset = [0.0, 0.0, 1.5]
         }
         assert!(
             snap.loads
-                .torques
+                .per_model
                 .iter()
                 .any(|t| t.torque_body_nm.iter().any(|c| *c != 0.0)),
             "an off-centre panel fleet should produce some torque: {:?}",
-            snap.loads.torques
+            snap.loads.per_model
         );
+        // Only the panel turned into the motion has drag on it. It acts at that
+        // panel, and is the whole of what the model reports.
+        let drag = snap
+            .loads
+            .per_model
+            .iter()
+            .find(|l| l.model == "panel_drag")
+            .expect("checked above");
+        assert_eq!(drag.force, "drag");
+        let [panel] = drag.panels.as_slice() else {
+            panic!("one panel has drag on it: {drag:?}");
+        };
+        assert_eq!(panel.panel, 1);
+        assert_eq!(panel.point_body_m, [0.0, 0.0, 1.5]);
+        assert!(
+            panel.force_body_n[1] < 0.0,
+            "drag opposes the motion: {drag:?}"
+        );
+        let mass_times_accel = 500.0 * snap.loads.accelerations["drag"] * 1e3;
+        let norm = |v: [f64; 3]| nalgebra::Vector3::from(v).magnitude();
+        assert!((norm(panel.force_body_n) / mass_times_accel - 1.0).abs() < 1e-12);
+        for (part, whole) in panel.force_body_n.iter().zip(drag.force_body_n) {
+            assert!((part - whole).abs() < 1e-12 * mass_times_accel, "{drag:?}");
+        }
         // The accelerations keep their force-channel names beside it.
         assert!(snap.loads.accelerations.contains_key("srp"));
     }
@@ -2849,7 +2880,7 @@ cp_offset = [0.0, 0.0, 1.5]
             loads.accelerations.keys()
         );
         let gg = loads
-            .torques
+            .per_model
             .iter()
             .find(|t| t.model == "gravity_gradient")
             .expect("the gravity-gradient torque is reported");

@@ -886,12 +886,15 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   client への error も無い状態になっていた。([#351](https://github.com/sksat/orts/pull/351))
 
 #### Added
-- `orts serve` が、モデルごとの body torque を wire に載せるようになった。`accelerations` の
-  隣に `torques: [{ model, torque_body_nm }]` として送り、history segment にも保存するので、
-  再生した区間も live と同じものが読める。map ではなく list なのは `Model::name` が一意でない
+- `orts serve` が、モデルごとの力とトルクを body frame で wire に載せるようになった。
+  `accelerations` の隣に `model_loads: [{ model, force, force_body_n, torque_body_nm, panels }]`
+  として送り、history segment にも保存するので、再生した区間も live と同じものが読める。`panels` は、
+  `[[satellites.panels]]` の上で足し合わせるモデルについて、力のかかっているパネルごとに
+  `{ panel, point_body_m, force_body_n }` を並べたもので、どのパネルのどこに力がかかっているかを表す。
+  `model_loads` があるのは姿勢を持つ衛星だけである。map ではなく list なのは `Model::name` が一意でない
   ためで、同名を答えるモデルが 2 つあると map は後のものだけを残す。名前はモデル自身のもので、
   `accelerations` がパネルモデルを力の名前に読み替えるのとは違う。トルクはモデルごとに報告する
-  値で、どのモデルが出したかが読み手の確認したいことである。
+  値で、どのモデルが出したかが読み手の確認したいことである。`accelerations` での名前は `force` に入る。
 
   controlled の衛星は加速度も報告するようになった (これまでは何も報告していなかった)。実行中に
   追加した衛星も、2 つ目のサンプルからではなく最初のサンプルから両方を報告する。controlled は

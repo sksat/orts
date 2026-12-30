@@ -408,18 +408,18 @@ async fn serve_dynamic_controlled_add_succeeds() {
 
         // The new satellite's first state message — the one the add itself
         // broadcast — carries what every later one does: the acceleration
-        // breakdown and a torque per model.
+        // breakdown and each model's force and torque.
         let first_state = add_time_state
             .expect("should receive state messages for the dynamically added controlled satellite");
         assert!(
             first_state["accelerations"]["gravity"].as_f64().is_some(),
             "the first sample should carry the acceleration breakdown: {first_state}"
         );
-        let torques = first_state["torques"]
-            .as_array()
-            .unwrap_or_else(|| panic!("the first sample should carry torques: {first_state}"));
+        let model_loads = first_state["model_loads"].as_array().unwrap_or_else(|| {
+            panic!("the first sample should carry each model's load: {first_state}")
+        });
         assert!(
-            torques
+            model_loads
                 .iter()
                 .any(|t| t["model"] == "gravity_gradient" && t["torque_body_nm"].is_array()),
             "a torque per model, the gravity gradient among them: {first_state}"

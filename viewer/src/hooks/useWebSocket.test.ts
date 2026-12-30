@@ -331,9 +331,9 @@ describe("torques on a state message", () => {
     velocity_mag: 7.669,
   };
 
-  function stateFrom(torques: { model: string; torque_body_nm: [number, number, number] }[]) {
+  function stateFrom(model_loads: { model: string; torque_body_nm: [number, number, number] }[]) {
     const onState = vi.fn();
-    dispatchServerMessage({ ...baseState, torques } as ServerMessage, {
+    dispatchServerMessage({ ...baseState, model_loads } as ServerMessage, {
       ...baseCallbacks,
       onState,
     });
