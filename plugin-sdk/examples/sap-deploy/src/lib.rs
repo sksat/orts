@@ -69,19 +69,16 @@ impl bindings::Guest for Component {
         let mut waiting = cfg.open_inputs;
         while let Some(input) = wait_tick() {
             let elapsed = input.t - start.t;
-            // 期限を過ぎて初めて見えた線は、展開が間に合わなかったものとして扱う。
-            let in_time = elapsed <= cfg.timeout;
             waiting.retain(|name| {
                 let is_open = input
                     .discrete_inputs
                     .iter()
                     .any(|line| line.name == *name && line.value);
-                if is_open && in_time {
-                    report(name, "deployed", elapsed);
-                } else if elapsed >= cfg.timeout {
-                    report(name, "timed-out", elapsed);
+                let outcome = outcome(is_open, elapsed, cfg.timeout);
+                if let Some(status) = outcome {
+                    report(name, status, elapsed);
                 }
-                !is_open && elapsed < cfg.timeout
+                outcome.is_none()
             });
         }
         Ok(())
@@ -89,6 +86,22 @@ impl bindings::Guest for Component {
 }
 
 bindings::export!(Component with_types_in bindings);
+
+/// 解放から `elapsed` [s] たった時点での 1 本の線の結果。まだ待つなら `None`。
+///
+/// 期限ちょうどに見えた線は間に合ったものとし、期限を過ぎて初めて見えた線は
+/// 時間切れとする。
+fn outcome(is_open: bool, elapsed: f64, timeout: f64) -> Option<&'static str> {
+    // `elapsed` は時刻の差なので、期限ちょうどの周期でも丸め誤差で前後にずれる。
+    const ROUNDING_S: f64 = 1e-6;
+    if is_open && elapsed <= timeout + ROUNDING_S {
+        Some("deployed")
+    } else if elapsed >= timeout - ROUNDING_S {
+        Some("timed-out")
+    } else {
+        None
+    }
+}
 
 fn read(value: Option<[f64; 3]>) -> Option<Vector3<f64>> {
     value.map(Vector3::from)
@@ -164,6 +177,25 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_counts_up_to_the_very_tick_of_the_deadline() {
+        for (is_open, elapsed, expected) in [
+            (false, 59.0, None),
+            (true, 59.0, Some("deployed")),
+            (true, 60.0, Some("deployed")),
+            (false, 60.0, Some("timed-out")),
+            (true, 61.0, Some("timed-out")),
+        ] {
+            assert_eq!(outcome(is_open, elapsed, 60.0), expected, "{elapsed} s");
+        }
+        // 0.1 s ごとの周期。差は 0.2 より大きくも小さくもなる。
+        for elapsed in [(0.1 + 0.2) - 0.1, 0.8 - 0.6] {
+            assert_ne!(elapsed, 0.2);
+            assert_eq!(outcome(true, elapsed, 0.2), Some("deployed"));
+            assert_eq!(outcome(false, elapsed, 0.2), Some("timed-out"));
+        }
+    }
 
     #[test]
     fn a_negative_moment_limit_is_a_config_error() {
