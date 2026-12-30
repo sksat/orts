@@ -17,6 +17,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { drawnExtentForSpan, NOMINAL_SPACECRAFT_SPAN } from "../src/spacecraftScale.js";
 import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 
+test.describe.configure({ mode: "parallel" });
+
 /** The fixture's own id, which is what the debug registries are keyed by. */
 const SAT = "fixture-sat";
 

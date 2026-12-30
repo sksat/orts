@@ -11,11 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
+test.describe.configure({ mode: "parallel" });
+
 const ROW = "6778,0,0,0,7.669,0,6778,0,0.9,0,0,0";
 const HEAD = ["# mu = 398600.4418 km^3/s^2", "# epoch_jd = 2451545.0"];
 
 async function loadCsv(page: Page, name: string, lines: string[]): Promise<void> {
-  const path = join(tmpdir(), `orts-${name}-${Date.now()}.csv`);
+  const path = join(tmpdir(), `orts-${name}-${Date.now()}-${Math.random()}.csv`);
   writeFileSync(path, lines.join("\n"));
   await page.goto("/?noAutoConnect=1");
   await page.locator('input[type="file"]').setInputFiles(path);
