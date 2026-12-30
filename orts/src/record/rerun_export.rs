@@ -442,9 +442,9 @@ impl RowKey {
 /// chunk indexed only by some other axis has no place among the rest and is
 /// left out.
 ///
-/// `log_time` and `log_tick`, which rerun adds to every log call, say when a
-/// value was logged rather than when it happened: two fields of one state carry
-/// different ones and could never pair.
+/// `log_time` and `log_tick`, which rerun adds to a log call (`log_tick` by
+/// default only before 0.34), say when a value was logged rather than when it
+/// happened: two fields of one state carry different ones and could never pair.
 ///
 /// The axis is settled by the first chunk of the file to carry one, so a
 /// recording whose earlier chunks have none keys those without it and they no
@@ -3123,7 +3123,8 @@ mod tests {
 
     /// The columnar writer carries its index columns explicitly, so the .rrd holds
     /// exactly the timelines the `Recording` had. `rec.log()` also injects
-    /// `log_time` and `log_tick`, which nothing in this repository reads.
+    /// `log_time`, and `log_tick` where that is enabled, which nothing in this
+    /// repository reads.
     #[test]
     fn export_writes_only_the_recording_timelines() {
         use std::collections::BTreeSet;
