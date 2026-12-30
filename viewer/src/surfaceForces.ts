@@ -194,6 +194,9 @@ export function lerpForces(
   return a.map((from) => {
     const to = b.find((f) => f.kind === from.kind);
     if (to == null) return from;
+    const force = mix(turnA(from.force), turnB(to.force), frac);
+    // How it is spread is not known between two samples when one of them does not say.
+    if (panelForcesAreMissing(true, [from, to])) return { kind: from.kind, force, panels: [] };
     const kept = from.panels.map((p) => {
       const q = counterpart(p, to.panels);
       return {
@@ -205,11 +208,7 @@ export function lerpForces(
     const added = to.panels
       .filter((q) => !counterpart(q, from.panels))
       .map((q) => ({ ...q, force: mix(NO_FORCE, turnB(q.force), frac) }));
-    return {
-      kind: from.kind,
-      force: mix(turnA(from.force), turnB(to.force), frac),
-      panels: [...kept, ...added],
-    };
+    return { kind: from.kind, force, panels: [...kept, ...added] };
   });
 }
 

@@ -128,6 +128,16 @@ describe("lerpForces", () => {
     ]);
   });
 
+  it("does not spread a force that one sample does not spread", () => {
+    const spread = [drag(4, [{ panel: 0, point: [0, 1, 0], force: [-4, 0, 0] }])];
+    expect(lerpForces(spread, [drag(8)], 0.25)).toEqual([drag(5)]);
+    expect(lerpForces([drag(8)], spread, 0.25)).toEqual([drag(7)]);
+    // Without any force there is nothing to spread, and the panel's fades out.
+    expect(lerpForces(spread, [drag(0)], 0.25)).toEqual([
+      drag(3, [{ panel: 0, point: [0, 1, 0], force: [-3, 0, 0] }]),
+    ]);
+  });
+
   it("answers with a sample's own forces at that sample", () => {
     const [a, b] = [[drag(1)], [drag(2)]];
     expect(lerpForces(a, b, 0)).toBe(a);
