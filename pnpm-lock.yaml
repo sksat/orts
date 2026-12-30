@@ -63,13 +63,13 @@ importers:
         version: link:../starlight-rustdoc
       starlight-typedoc:
         specifier: ^0.23.0
-        version: 0.23.3(@astrojs/starlight@0.42.11(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)(typescript@6.0.3))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(typedoc-plugin-markdown@4.13.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3))
+        version: 0.23.3(@astrojs/starlight@0.42.11(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)(typescript@6.0.3))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3))
       typedoc:
         specifier: ^0.28.17
         version: 0.28.20(typescript@6.0.3)
       typedoc-plugin-markdown:
         specifier: ^4.10.0
-        version: 4.13.1(typedoc@0.28.20(typescript@6.0.3))
+        version: 4.14.1(typedoc@0.28.20(typescript@6.0.3))
     devDependencies:
       '@astrojs/check':
         specifier: ^0.9.9
@@ -3916,8 +3916,8 @@ packages:
   tunnel-rat@0.1.2:
     resolution: {integrity: sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==}
 
-  typedoc-plugin-markdown@4.13.1:
-    resolution: {integrity: sha512-d3jchJ4CyIrV9w9uozTSkfMYG8IEM1RvvGOaybJ/3rRporzoX7p0lprffo95GOGUviQqP0phjHJE3bY8PQbilA==}
+  typedoc-plugin-markdown@4.14.1:
+    resolution: {integrity: sha512-24XX0oqyBsjBIBNoSH4wbgQkouci/CmgmO1ZBSaVkrcflqXFL2PQ5zFOpkz+Ewow5xQ3q2You+wrcmilNepRKg==}
     engines: {node: '>= 18'}
     peerDependencies:
       typedoc: 0.28.x
@@ -8604,13 +8604,13 @@ snapshots:
       - '@astrojs/markdown-satteri'
       - supports-color
 
-  starlight-typedoc@0.23.3(@astrojs/starlight@0.42.11(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)(typescript@6.0.3))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(typedoc-plugin-markdown@4.13.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3)):
+  starlight-typedoc@0.23.3(@astrojs/starlight@0.42.11(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)(typescript@6.0.3))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3)):
     dependencies:
       '@astrojs/starlight': 0.42.11(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)(typescript@6.0.3)
       astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       github-slugger: 2.0.0
       typedoc: 0.28.20(typescript@6.0.3)
-      typedoc-plugin-markdown: 4.13.1(typedoc@0.28.20(typescript@6.0.3))
+      typedoc-plugin-markdown: 4.14.1(typedoc@0.28.20(typescript@6.0.3))
 
   stats-gl@2.4.2(@types/three@0.188.0)(three@0.188.0):
     dependencies:
@@ -8751,7 +8751,7 @@ snapshots:
       - immer
       - react
 
-  typedoc-plugin-markdown@4.13.1(typedoc@0.28.20(typescript@6.0.3)):
+  typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)):
     dependencies:
       typedoc: 0.28.20(typescript@6.0.3)
 
