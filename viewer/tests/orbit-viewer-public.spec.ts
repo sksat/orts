@@ -10,9 +10,11 @@
  * Assertions read the rendered scene through the dev hooks rather than pixels.
  * See .claude/skills/playwright-viewer-testing.
  */
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { DEFAULT_MODEL_DISPLAY_SPAN } from "../src/satelliteModels.js";
 
 /** Epoch used wherever the Sun has to be computable (UTC JD). */
 const EPOCH = 2460000.5;
@@ -768,6 +770,216 @@ test("a model gives up its rotation when the attitude stops being usable", async
       { timeout: 15000 },
     )
     .toBe(true);
+});
+
+/**
+ * The world scale of every node named `name`, found from the arrows at the centred
+ * satellite. A model's drawn size is this times its native span.
+ */
+async function worldScales(page: Page, name: string): Promise<number[]> {
+  return await page.evaluate((wanted) => {
+    type Node = {
+      name: string;
+      parent: Node | null;
+      children: Node[];
+      matrixWorld: { elements: number[] };
+    };
+    const w = window as unknown as {
+      __debug_direction_vector_registry?: Map<string, () => { origin: Node | null }[]>;
+    };
+    let root = w.__debug_direction_vector_registry?.get("fixture-sat-0")?.()?.[0]?.origin;
+    if (root == null) return [];
+    while (root.parent != null) root = root.parent;
+    const scales: number[] = [];
+    const walk = (node: Node) => {
+      if (node.name === wanted) scales.push(Math.hypot(...node.matrixWorld.elements.slice(0, 3)));
+      node.children.forEach(walk);
+    };
+    walk(root);
+    return scales;
+  }, name);
+}
+
+test("each satellite is drawn with the model it was given", async ({ page }) => {
+  // The stand-in under two names, so that the scene says which model is where.
+  const gltf = readFileSync(STAND_IN_MODEL, "utf8");
+  for (const name of ["model-a", "model-b"]) {
+    await page.route(`**/${name}.gltf`, (route) =>
+      route.fulfill({
+        body: gltf.replace('"test-spacecraft"', `"${name}"`),
+        contentType: "model/gltf+json",
+      }),
+    );
+  }
+  await open(page, `sats=0:${SAT_A}&centre=0&arrows=nadir`);
+  await page.evaluate(() => {
+    const at = { velocity: [0, 7.5, 0] as [number, number, number] };
+    window.__fixture_set_props?.({
+      satellites: [
+        {
+          ...at,
+          id: "fixture-sat-0",
+          position: [7000, 0, 0],
+          model: { url: "/model-a.gltf", nativeSpan: 200, scale: 0.0004 },
+        },
+        {
+          ...at,
+          id: "fixture-sat-1",
+          position: [7000, 100, 0],
+          // Named for a built-in model, which the given one replaces.
+          name: "ISS",
+          model: { url: "/model-b.gltf", nativeSpan: 0.5 },
+        },
+        { ...at, id: "fixture-sat-2", position: [7000, 200, 0] },
+      ],
+    });
+  });
+
+  const scaleOf = async (name: string) => {
+    const scales = await worldScales(page, name);
+    return scales.length === 1 ? scales[0] : Number.NaN;
+  };
+  await expect.poll(() => scaleOf("model-a"), { timeout: 20000 }).toBeCloseTo(0.0004, 9);
+  // Half a unit across, drawn at the default display span.
+  await expect
+    .poll(() => scaleOf("model-b"), { timeout: 20000 })
+    .toBeCloseTo(DEFAULT_MODEL_DISPLAY_SPAN / 0.5, 6);
+  const visuals = await page.evaluate(() => [
+    ...(window as unknown as { __debug_spacecraft_visual: Map<string, string> })
+      .__debug_spacecraft_visual,
+  ]);
+  expect(Object.fromEntries(visuals)).toEqual({
+    "fixture-sat-0": "model",
+    "fixture-sat-1": "model",
+    "fixture-sat-2": "marker",
+  });
+});
+
+const SKINNED_MODEL = path.join(path.dirname(STAND_IN_MODEL), "test-skinned.gltf");
+
+/**
+ * Where the skin draws the first vertex of each `skinned-panel`, and where the
+ * panel's own node would put it, in world coordinates. Apart when the skin
+ * follows bones other than the ones beside it.
+ */
+async function skinnedVertices(page: Page): Promise<{ drawn: number[]; expected: number[] }[]> {
+  return await page.evaluate(() => {
+    type Vec = {
+      x: number;
+      y: number;
+      z: number;
+      applyMatrix4(m: unknown): Vec;
+      fromBufferAttribute(a: unknown, i: number): Vec;
+    };
+    type Node = {
+      name: string;
+      parent: Node | null;
+      children: Node[];
+      position: { constructor: new () => Vec };
+      matrixWorld: unknown;
+      geometry: { attributes: { position: unknown } };
+      getVertexPosition(i: number, target: Vec): Vec;
+    };
+    const w = window as unknown as {
+      __debug_direction_vector_registry?: Map<string, () => { origin: Node | null }[]>;
+    };
+    let root = w.__debug_direction_vector_registry?.get("fixture-sat-0")?.()?.[0]?.origin;
+    if (root == null) return [];
+    while (root.parent != null) root = root.parent;
+    const found: { drawn: number[]; expected: number[] }[] = [];
+    const walk = (node: Node) => {
+      if (node.name === "skinned-panel") {
+        const vec = () => new node.position.constructor();
+        const drawn = node.getVertexPosition(0, vec()).applyMatrix4(node.matrixWorld);
+        const expected = vec()
+          .fromBufferAttribute(node.geometry.attributes.position, 0)
+          .applyMatrix4(node.matrixWorld);
+        found.push({
+          drawn: [drawn.x, drawn.y, drawn.z],
+          expected: [expected.x, expected.y, expected.z],
+        });
+      }
+      node.children.forEach(walk);
+    };
+    walk(root);
+    return found;
+  });
+}
+
+test("a skinned model is drawn at each satellite that uses it", async ({ page }) => {
+  await page.route("**/skinned.gltf", (route) =>
+    route.fulfill({ path: SKINNED_MODEL, contentType: "model/gltf+json" }),
+  );
+  await open(page, `sats=0:${SAT_A}&centre=0&arrows=nadir`);
+  await page.evaluate(() => {
+    const model = { url: "/skinned.gltf", nativeSpan: 1 };
+    const velocity: [number, number, number] = [0, 7.5, 0];
+    const h = Math.SQRT1_2;
+    window.__fixture_set_props?.({
+      satellites: [
+        { id: "fixture-sat-0", position: [7000, 0, 0], velocity, model },
+        {
+          id: "fixture-sat-1",
+          position: [7000, 100, 0],
+          velocity,
+          model,
+          attitude: [h, 0, 0, h],
+        },
+      ],
+    });
+  });
+
+  const distance = (a: number[], b: number[]) => Math.hypot(...a.map((c, i) => c - b[i]));
+  await expect
+    .poll(
+      async () => {
+        const panels = await skinnedVertices(page);
+        return {
+          onItsSatellite: panels.map((p) => distance(p.drawn, p.expected) < 1e-6),
+          // Before the first frame both are still at the origin.
+          apart: panels.length === 2 && distance(panels[0].drawn, panels[1].drawn) > 1e-3,
+        };
+      },
+      { timeout: 20000 },
+    )
+    .toEqual({ onItsSatellite: [true, true], apart: true });
+
+  // Rendering a skin uploads its bones as a texture, freed with the satellite.
+  const boneTextures = await page.evaluateHandle(() => {
+    type Node = {
+      name: string;
+      parent: Node | null;
+      children: Node[];
+      skeleton: { boneTexture: unknown };
+    };
+    const w = window as unknown as {
+      __debug_direction_vector_registry: Map<string, () => { origin: Node }[]>;
+    };
+    let root = w.__debug_direction_vector_registry.get("fixture-sat-0")?.()[0].origin as Node;
+    while (root.parent != null) root = root.parent;
+    const skeletons: Node["skeleton"][] = [];
+    const walk = (node: Node) => {
+      if (node.name === "skinned-panel") skeletons.push(node.skeleton);
+      node.children.forEach(walk);
+    };
+    walk(root);
+    return () => skeletons.filter((s) => s.boneTexture != null).length;
+  });
+  const held = () => boneTextures.evaluate((count) => count());
+  await expect.poll(held).toBe(2);
+  await page.evaluate(() => {
+    window.__fixture_set_props?.({
+      satellites: [
+        {
+          id: "fixture-sat-0",
+          position: [7000, 0, 0],
+          velocity: [0, 7.5, 0],
+          model: { url: "/skinned.gltf", nativeSpan: 1 },
+        },
+      ],
+    });
+  });
+  await expect.poll(held).toBe(1);
 });
 
 /** The unit direction from the scene centre to the camera, or null before there is one. */

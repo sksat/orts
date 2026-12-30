@@ -1738,6 +1738,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `viewer`
 
 #### Added
+- `SatelliteState` と `AttitudeBodyState` に `model` を渡すと、その機体を手持ちの glTF / GLB モデルで
+  描けるようにした。これまでは、アプリの URL parameter `satModel` でしか指定できなかった
 - 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
   - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
     記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は

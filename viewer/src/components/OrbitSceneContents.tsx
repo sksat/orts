@@ -22,7 +22,11 @@ import {
   isLegacyEcef,
   type ReferenceFrame,
 } from "../referenceFrame.js";
-import { getSatelliteModelConfig, useSatelliteModelFailures } from "../satelliteModels.js";
+import {
+  getSatelliteModelConfig,
+  type SatelliteModelConfig,
+  useSatelliteModelFailures,
+} from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import { computeCameraUp, computeLvlhAxes, type LvlhAxes, SCENE_UP } from "../sceneFrame.js";
 import {
@@ -421,6 +425,8 @@ export interface OrbitSceneContentsProps {
   referenceFrame?: ReferenceFrame;
   /** Per-satellite metadata for model lookup. */
   satelliteNames?: Map<string, string | null>;
+  /** Models the caller supplied, by satellite id. */
+  satelliteModels?: Map<string, SatelliteModelConfig>;
   /** Per-satellite marker/trail colour override (0xRRGGBB); falls back to the palette. */
   satelliteColors?: Map<string, number | undefined>;
   /** Per-satellite marker shape override; falls back to {@link defaultMarkerShape} then auto. */
@@ -489,6 +495,7 @@ export function OrbitSceneContents({
   epochJd,
   referenceFrame = DEFAULT_FRAME,
   satelliteNames,
+  satelliteModels,
   satelliteColors,
   satelliteShapes,
   satelliteSimShapes,
@@ -561,13 +568,18 @@ export function OrbitSceneContents({
     // proportions belonging to a spacecraft that is not on screen.
     const modelConfig = centredAttitudeRefused
       ? null
-      : getSatelliteModelConfig(centeredSatId, satelliteNames?.get(centeredSatId));
+      : getSatelliteModelConfig(
+          centeredSatId,
+          satelliteNames?.get(centeredSatId),
+          satelliteModels?.get(centeredSatId),
+        );
     return computeSceneAmplification(modelConfig, centralBodyRadius);
   }, [
     isSatCentered,
     centeredSatId,
     centeredBodyId,
     satelliteNames,
+    satelliteModels,
     centralBodyRadius,
     centredAttitudeRefused,
     modelFailures,
@@ -890,7 +902,7 @@ export function OrbitSceneContents({
           // size of the ISS, well outside it.
           const centredModel = attitudeRefused
             ? null
-            : getSatelliteModelConfig(centeredSatId, satName);
+            : getSatelliteModelConfig(centeredSatId, satName, satelliteModels?.get(centeredSatId));
           const visualSpan = resolveVisualSpan({
             modelConfig: centredModel,
             markerSize: defaultMarkerSize(shape),
@@ -906,6 +918,7 @@ export function OrbitSceneContents({
                 sceneTime={simTime}
                 satId={centeredSatId}
                 satName={satName}
+                model={satelliteModels?.get(centeredSatId)}
                 originPosition={originPosition}
                 lvlhAxes={lvlhAxes}
                 markerShape={shape}
@@ -1011,6 +1024,7 @@ export function OrbitSceneContents({
                   sceneTime={simTime}
                   satId={satId}
                   satName={satelliteNames?.get(satId)}
+                  model={satelliteModels?.get(satId)}
                   originPosition={lvlhActive ? originPosition : null}
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                   markerShape={resolveMarkerShape({

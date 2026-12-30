@@ -1,7 +1,7 @@
 import type { TimeRange } from "@sksat/uneri";
 import type { CameraFrom } from "../cameraFrom.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
-import { DEFAULT_MODEL_DISPLAY_SPAN, type SatelliteModelOverride } from "../satelliteModels.js";
+import { resolveModelSpec, type SatelliteModelSpec } from "../satelliteModels.js";
 
 /**
  * Read the `timeRange` query parameter from the current URL.
@@ -187,9 +187,24 @@ function positiveNumber(raw: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** The model given in the URL, and the satellite it is for. */
+export interface SatModelParam {
+  /** The satellite it draws; null draws it for every satellite. */
+  satId: string | null;
+  model: SatelliteModelSpec;
+}
+
+/** The URL's model for this satellite, or undefined when it is not for it. */
+export function satModelFor(
+  param: SatModelParam | null,
+  satId: string,
+): SatelliteModelSpec | undefined {
+  return param != null && (param.satId == null || param.satId === satId) ? param.model : undefined;
+}
+
 /**
- * Read the satellite model given in the URL, which draws a model the registry
- * does not hold (an asset kept outside this repository) for one satellite or all:
+ * Read the satellite model given in the URL, which draws a model that is not
+ * built in (an asset kept outside this repository) for one satellite or all:
  *
  * - `satModel=<url>` — glTF / GLB to load; another origin works if it sends CORS
  *   headers
@@ -199,8 +214,7 @@ function positiveNumber(raw: string): number | null {
  * - `satModelSpanKm=<km>` — the real spacecraft's largest extent, for the true
  *   proportions of a satellite-centred view (default 10 m)
  * - `satModelScale=<s>` — scene units (central-body radii) per model unit for
- *   the exaggerated display (default: drawn {@link DEFAULT_MODEL_DISPLAY_SPAN}
- *   radii across)
+ *   the enlarged display (default: drawn about 0.034 radii across)
  * - `satModelRotation=rx,ry,rz` — degrees, XYZ Euler order, from the model's
  *   axes to the body axes (default 0,0,0)
  *
@@ -210,10 +224,10 @@ function positiveNumber(raw: string): number | null {
  * visual it would have had, rather than a model drawn at a size or orientation
  * nobody asked for.
  */
-export function readSatModelParam(): SatelliteModelOverride | null {
+export function readSatModelParam(): SatModelParam | null {
   const params = new URLSearchParams(window.location.search);
-  const modelUrl = params.get("satModel");
-  if (modelUrl == null || modelUrl === "") return null;
+  const url = params.get("satModel");
+  if (url == null || url === "") return null;
   const reject = (why: string): null => {
     console.warn(`[satModel] ignoring the model URL parameters: ${why}`);
     return null;
@@ -241,19 +255,23 @@ export function readSatModelParam(): SatelliteModelOverride | null {
     if (parts.length !== 3 || !parts.every(Number.isFinite)) {
       return reject("satModelRotation must be three numbers in degrees, rx,ry,rz");
     }
-    const rad = parts.map((d) => (d * Math.PI) / 180);
+    const rad = parts.map((d) => d * (Math.PI / 180));
     rotation = [rad[0], rad[1], rad[2]];
   }
 
-  const satId = params.get("satModelFor");
-  return {
-    satId: satId == null || satId === "" ? null : satId,
-    config: {
-      modelUrl,
-      scale: scale ?? DEFAULT_MODEL_DISPLAY_SPAN / nativeSpan,
-      rotation,
-      nativeSpanUnits: nativeSpan,
-      ...(spanKm != null ? { physicalSpanKm: spanKm } : {}),
-    },
+  const model: SatelliteModelSpec = {
+    url,
+    nativeSpan,
+    rotation,
+    ...(spanKm != null ? { spanKm } : {}),
+    ...(scale != null ? { scale } : {}),
   };
+  try {
+    resolveModelSpec(model);
+  } catch (error) {
+    return reject((error as Error).message);
+  }
+
+  const satId = params.get("satModelFor");
+  return { satId: satId == null || satId === "" ? null : satId, model };
 }

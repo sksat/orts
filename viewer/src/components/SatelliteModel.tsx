@@ -1,6 +1,7 @@
 import { useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { IS_DEV } from "../env.js";
 import type { SatelliteModelConfig } from "../satelliteModels.js";
 
@@ -25,7 +26,12 @@ export function SatelliteModel({
   scale = config.scale,
 }: SatelliteModelProps) {
   const { scene } = useGLTF(config.modelUrl);
-  const cloned = useMemo(() => scene.clone(true), [scene]);
+  // `Object3D.clone` would leave a skinned mesh bound to the bones of the loaded
+  // scene, which stay where they are.
+  const cloned = useMemo(() => cloneSkinned(scene), [scene]);
+  // The copy has skeletons of its own, whose bone textures nothing else frees. Its
+  // geometries and materials are the loaded scene's.
+  useEffect(() => () => disposeSkeletons(cloned), [cloned]);
   const groupRef = useRef<THREE.Group>(null);
 
   // Dev-time measurement: log the model's native bounding box span
@@ -68,4 +74,10 @@ export function SatelliteModel({
       <primitive object={cloned} scale={scale} rotation={config.rotation} />
     </group>
   );
+}
+
+function disposeSkeletons(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
+  });
 }

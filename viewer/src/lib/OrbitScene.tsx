@@ -4,6 +4,7 @@ import { getBodyRadius, resolveBodyDefinitions } from "../bodies.js";
 import { OrbitSceneContents } from "../components/OrbitSceneContents.js";
 import { IS_DEV } from "../env.js";
 import type { OrbitPoint } from "../orbit.js";
+import { resolveModelSpec, type SatelliteModelConfig } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { useArikaReady } from "../wasm/useArikaReady.js";
@@ -120,6 +121,15 @@ export function OrbitScene({
     return map;
   }, [satellites]);
 
+  // The models callers supplied; the renderer looks up a built-in one for the rest.
+  const satelliteModels = useMemo(() => {
+    const map = new Map<string, SatelliteModelConfig>();
+    for (const sat of satellites) {
+      if (sat.model != null) map.set(sat.id, resolveModelSpec(sat.model));
+    }
+    return map;
+  }, [satellites]);
+
   // Per-satellite colour overrides from the public SatelliteState.color.
   const satelliteColors = useMemo(() => {
     const map = new Map<string, number | undefined>();
@@ -211,6 +221,7 @@ export function OrbitScene({
       satellitePositions={satellitePositions}
       satelliteAttitudes={satelliteAttitudes}
       satelliteNames={satelliteNames}
+      satelliteModels={satelliteModels}
       satelliteColors={satelliteColors}
       satelliteShapes={satelliteShapes}
       defaultMarkerShape={defaultMarkerShape}

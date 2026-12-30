@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MODEL_DISPLAY_SPAN } from "../satelliteModels.js";
+import { DEFAULT_MODEL_DISPLAY_SPAN, resolveModelSpec } from "../satelliteModels.js";
 import {
   readCameraFromParam,
   readCenterParam,
@@ -7,6 +7,7 @@ import {
   readSatModelParam,
   readTimeRangeParam,
   readViewParam,
+  satModelFor,
   writeCenterParam,
   writeFrameParam,
   writeTimeRangeParam,
@@ -337,23 +338,23 @@ describe("readSatModelParam", () => {
 
   it("sizes a model by its native span, drawn at the default display span", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=1200&satModelSpanKm=0.0012"));
-    const override = readSatModelParam();
-    expect(override).not.toBeNull();
-    expect(override?.satId).toBeNull();
-    expect(override?.config.modelUrl).toBe(url);
-    expect(override?.config.nativeSpanUnits).toBe(1200);
-    expect(override?.config.physicalSpanKm).toBe(0.0012);
-    expect(override?.config.rotation).toEqual([0, 0, 0]);
+    const param = readSatModelParam();
+    expect(param).not.toBeNull();
+    expect(param?.satId).toBeNull();
+    expect(param?.model.url).toBe(url);
+    expect(param?.model.nativeSpan).toBe(1200);
+    expect(param?.model.spanKm).toBe(0.0012);
+    expect(param?.model.rotation).toEqual([0, 0, 0]);
     // Drawn span = scale × native span.
-    expect((override?.config.scale ?? 0) * 1200).toBeCloseTo(DEFAULT_MODEL_DISPLAY_SPAN, 12);
+    expect(resolveModelSpec(param!.model).scale * 1200).toBeCloseTo(DEFAULT_MODEL_DISPLAY_SPAN, 12);
   });
 
   it("takes an explicit scale", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=500&satModelScale=0.00002"));
-    const override = readSatModelParam();
-    expect(override?.config.scale).toBe(0.00002);
-    expect(override?.config.nativeSpanUnits).toBe(500);
-    expect(override?.config).not.toHaveProperty("physicalSpanKm");
+    const param = readSatModelParam();
+    expect(param?.model.scale).toBe(0.00002);
+    expect(param?.model.nativeSpan).toBe(500);
+    expect(param?.model).not.toHaveProperty("spanKm");
   });
 
   it("names the satellite it draws", () => {
@@ -361,12 +362,31 @@ describe("readSatModelParam", () => {
     expect(readSatModelParam()?.satId).toBe("leo");
   });
 
+  it("draws the model for every satellite when it names none", () => {
+    const model = { url, nativeSpan: 1 };
+    expect(satModelFor({ satId: null, model }, "leo")).toBe(model);
+    expect(satModelFor({ satId: null, model }, "iss")).toBe(model);
+  });
+
+  it("leaves the other satellites alone when it names one", () => {
+    const model = { url, nativeSpan: 1 };
+    expect(satModelFor({ satId: "leo", model }, "leo")).toBe(model);
+    expect(satModelFor({ satId: "leo", model }, "iss")).toBeUndefined();
+    expect(satModelFor(null, "leo")).toBeUndefined();
+  });
+
   it("reads the rotation in degrees", () => {
     history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=-90,0,180"));
-    const rotation = readSatModelParam()?.config.rotation ?? [];
+    const rotation = readSatModelParam()?.model.rotation ?? [];
+    expect(rotation).toHaveLength(3);
     expect(rotation[0]).toBeCloseTo(-Math.PI / 2, 12);
     expect(rotation[1]).toBe(0);
     expect(rotation[2]).toBeCloseTo(Math.PI, 12);
+  });
+
+  it("gives a model that can be drawn for every rotation it accepts", () => {
+    history.replaceState(null, "", q("&satModelNativeSpan=1&satModelRotation=1e308,0,0"));
+    expect(() => resolveModelSpec(readSatModelParam()!.model)).not.toThrow();
   });
 
   it("refuses values it cannot use, rather than guessing a size or orientation", () => {
@@ -376,6 +396,7 @@ describe("readSatModelParam", () => {
       "&satModelScale=0.00002", // a scale alone leaves the attitude view nothing to size by
       "&satModelNativeSpan=0",
       "&satModelNativeSpan=abc",
+      "&satModelNativeSpan=1e-320", // nothing finite scales it to a drawn size
       "&satModelNativeSpan=",
       "&satModelNativeSpan=1&satModelScale=-1",
       "&satModelNativeSpan=1&satModelSpanKm=Infinity",

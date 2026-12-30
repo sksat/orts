@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   computeTrueModelScale,
+  DEFAULT_MODEL_DISPLAY_SPAN,
   getSatelliteModelConfig,
   reportSatelliteModelFailure,
+  resolveModelSpec,
   type SatelliteModelConfig,
-  setSatelliteModelOverride,
 } from "./satelliteModels.js";
 
 const EARTH_RADIUS_KM = 6378.137;
@@ -95,7 +96,7 @@ describe("computeTrueModelScale", () => {
   });
 });
 
-describe("setSatelliteModelOverride", () => {
+describe("a model the caller supplies", () => {
   const config: SatelliteModelConfig = {
     modelUrl: "http://127.0.0.1:8772/model.glb",
     scale: 0.00003,
@@ -103,39 +104,63 @@ describe("setSatelliteModelOverride", () => {
     nativeSpanUnits: 1000,
   };
 
-  afterEach(() => setSatelliteModelOverride(null));
-
-  it("draws the model for every satellite when it names none", () => {
-    setSatelliteModelOverride({ satId: null, config });
-    expect(getSatelliteModelConfig("leo")).toBe(config);
-    expect(getSatelliteModelConfig("12345", "NOAA 19")).toBe(config);
+  it("draws a satellite the viewer has no model of", () => {
+    expect(getSatelliteModelConfig("leo", null, config)).toBe(config);
+    expect(getSatelliteModelConfig("12345", "NOAA 19", config)).toBe(config);
   });
 
-  it("takes precedence over the registry and the name patterns", () => {
-    setSatelliteModelOverride({ satId: null, config });
-    expect(getSatelliteModelConfig("iss")).toBe(config);
-    expect(getSatelliteModelConfig("25544", "ISS (ZARYA)")).toBe(config);
+  it("takes precedence over the built-in models, found by id or by name", () => {
+    expect(getSatelliteModelConfig("iss", null, config)).toBe(config);
+    expect(getSatelliteModelConfig("25544", "ISS (ZARYA)", config)).toBe(config);
   });
 
-  it("leaves other satellites to the registry when it names one", () => {
-    setSatelliteModelOverride({ satId: "leo", config });
-    expect(getSatelliteModelConfig("leo")).toBe(config);
-    expect(getSatelliteModelConfig("other")).toBeNull();
-    expect(getSatelliteModelConfig("iss")?.physicalSpanKm).toBe(0.109);
+  it("leaves the built-in lookup as it is when there is none", () => {
+    expect(getSatelliteModelConfig("leo", null, null)).toBeNull();
+    expect(getSatelliteModelConfig("iss", null, null)?.physicalSpanKm).toBe(0.109);
+    expect(getSatelliteModelConfig("iss", null, undefined)?.physicalSpanKm).toBe(0.109);
+  });
+});
+
+describe("resolveModelSpec", () => {
+  const url = "model.glb";
+
+  it("draws a model of any units at the default display span", () => {
+    for (const nativeSpan of [0.0012, 1.2, 1200]) {
+      const config = resolveModelSpec({ url, nativeSpan });
+      expect(config.scale * nativeSpan).toBeCloseTo(DEFAULT_MODEL_DISPLAY_SPAN, 12);
+      expect(config.rotation).toEqual([0, 0, 0]);
+    }
   });
 
-  it("is removed with null", () => {
-    setSatelliteModelOverride({ satId: null, config });
-    setSatelliteModelOverride(null);
-    expect(getSatelliteModelConfig("leo")).toBeNull();
+  it("passes what is given through", () => {
+    const rotation: [number, number, number] = [0.1, 0.2, 0.3];
+    expect(resolveModelSpec({ url, nativeSpan: 5, spanKm: 0.002, scale: 0.01, rotation })).toEqual({
+      modelUrl: url,
+      nativeSpanUnits: 5,
+      physicalSpanKm: 0.002,
+      scale: 0.01,
+      rotation,
+    });
+  });
+
+  it.each([
+    ["nativeSpan", { nativeSpan: 0 }],
+    ["nativeSpan", { nativeSpan: Number.NaN }],
+    ["nativeSpan", { nativeSpan: undefined as unknown as number }],
+    ["spanKm", { nativeSpan: 1, spanKm: -1 }],
+    ["scale", { nativeSpan: 1, scale: Number.POSITIVE_INFINITY }],
+    ["nativeSpan", { nativeSpan: 1e-310 }],
+    ["nativeSpan", { nativeSpan: 1e200, scale: 1e200 }],
+    ["rotation", { nativeSpan: 1, rotation: [0, Number.NaN, 0] as [number, number, number] }],
+    // biome-ignore lint/suspicious/noSparseArray: the hole is the input under test.
+    ["rotation", { nativeSpan: 1, rotation: [0, , 0] as unknown as [number, number, number] }],
+  ])("throws naming %s for %o", (name, rest) => {
+    expect(() => resolveModelSpec({ url, ...rest })).toThrow(name);
   });
 });
 
 describe("reportSatelliteModelFailure", () => {
-  afterEach(() => {
-    setSatelliteModelOverride(null);
-    vi.restoreAllMocks();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("makes the lookup answer no model, and reports each URL once", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -145,12 +170,11 @@ describe("reportSatelliteModelFailure", () => {
       rotation: [0, 0, 0],
       nativeSpanUnits: 1000,
     };
-    setSatelliteModelOverride({ satId: "leo", config });
-    expect(getSatelliteModelConfig("leo")).toBe(config);
+    expect(getSatelliteModelConfig("leo", null, config)).toBe(config);
 
     reportSatelliteModelFailure(config.modelUrl, new Error("404"));
     reportSatelliteModelFailure(config.modelUrl, new Error("404"));
-    expect(getSatelliteModelConfig("leo")).toBeNull();
+    expect(getSatelliteModelConfig("leo", null, config)).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     // Other models are unaffected.
     expect(getSatelliteModelConfig("iss")?.physicalSpanKm).toBe(0.109);
