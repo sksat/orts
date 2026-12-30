@@ -39,6 +39,9 @@ interface FrameSelectorProps {
   lvlhUnavailable?: string;
   /** Central body identifier (e.g. "earth"). Used for display labels. */
   centralBody?: string;
+  /** The central bodies to choose from, while no source has one of its own. */
+  centralBodyOptions?: { id: string; name: string }[];
+  onCentralBodyChange?: (id: string) => void;
 }
 
 /** Body-specific orientation labels. Falls back to generic Inertial / Body-Fixed. */
@@ -80,6 +83,8 @@ export function FrameSelector({
   drawnOrientation,
   lvlhUnavailable,
   centralBody,
+  centralBodyOptions,
+  onCentralBodyChange,
 }: FrameSelectorProps) {
   const centerKey = encodeCenterKey(referenceFrame.center);
   const isSatCentered = referenceFrame.center.type === "satellite";
@@ -117,6 +122,26 @@ export function FrameSelector({
 
   return (
     <div className={styles.frameSelector}>
+      {centralBodyOptions && (
+        <div className={styles.row}>
+          <label className={styles.label} htmlFor="frame-body">
+            Body
+          </label>
+          <select
+            id="frame-body"
+            className={styles.select}
+            data-testid="central-body-select"
+            value={centralBody}
+            onChange={(e) => onCentralBodyChange?.(e.target.value)}
+          >
+            {centralBodyOptions.map((body) => (
+              <option key={body.id} value={body.id}>
+                {body.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className={styles.row}>
         <label className={styles.label} htmlFor="frame-center">
           Center

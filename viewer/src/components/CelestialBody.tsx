@@ -104,6 +104,9 @@ function TexturedBody({
   // never overlap, not just within a single effect execution.
   const inFlightRef = useRef(false);
 
+  // Neither the material nor React frees a texture's GPU copy.
+  useEffect(() => () => texture?.dispose(), [texture]);
+
   // Load base texture
   useEffect(() => {
     let cancelled = false;
@@ -157,10 +160,7 @@ function TexturedBody({
             return;
           }
           if (newTex) {
-            setTexture((old) => {
-              old?.dispose();
-              return newTex;
-            });
+            setTexture(newTex);
             setUpgraded(true);
             return;
           }
@@ -297,7 +297,9 @@ export function CelestialBody({
     );
   } else if (renderInfo.texturePath) {
     body = (
+      // Keyed so that another body does not show this one's texture until its own loads.
       <TexturedBody
+        key={bodyId}
         renderInfo={renderInfo}
         radius={radius}
         targetResolution={targetResolution}

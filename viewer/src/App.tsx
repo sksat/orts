@@ -8,7 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import { unitAttitude } from "./attitude.js";
 import { autoConnectDelay, isReconnecting } from "./autoConnect.js";
-import { resolveBodyDefinitions } from "./bodies.js";
+import { type CentralBodyChoice, resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
 import { NADIR_NEEDS_LENGTH } from "./components/DirectionVectorControls.js";
@@ -67,12 +67,14 @@ import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
 import { planInitialRangeQuery } from "./utils/initialRangeQuery.js";
 import {
+  readBodyParam,
   readCameraFromParam,
   readSatelliteFrameParam,
   readSatModelParam,
   readTimeRangeParam,
   readViewParam,
   satModelFor,
+  writeBodyParam,
   writeCenterParam,
   writeFrameParam,
   writeTimeRangeParam,
@@ -114,6 +116,10 @@ const ATTITUDE_CAMERA_POSITION: [number, number, number] = [4.3, 0, 2.15];
 
 /** The bodies the scene draws: the app adds none of its own. */
 const APP_BODIES = resolveBodyDefinitions();
+const APP_BODY_OPTIONS = Object.entries(APP_BODIES).map(([id, { name }]) => ({
+  id,
+  name: name ?? id,
+}));
 
 /** The name of a centred satellite or recorded body, or its id when it has none. */
 function centreDisplayName(
@@ -161,6 +167,15 @@ export function App() {
   // when a frame is entered and leaves it to the reader from then on.
   const [cameraFrom] = useState(readCameraFromParam);
   const [satModel] = useState(readSatModelParam);
+
+  // The central body to show while there is no data, from the URL or the reader.
+  const [chosenBody, setChosenBody] = useState(readBodyParam);
+  // The last source's, which its data keeps on screen after the source is gone.
+  const [lastSourceBody, setLastSourceBody] = useState<CentralBodyChoice | null>(null);
+  const handleChosenBodyChange = useCallback((id: string) => {
+    setChosenBody({ id, radiusKm: APP_BODIES[id].radiusKm });
+    writeBodyParam(id);
+  }, []);
 
   // Which presentation is showing, persisted to the URL. Each view keeps its own
   // display state: the orbit view's frame pairs a centre with an orientation, the
@@ -507,7 +522,15 @@ export function App() {
     satelliteNames,
     activePerturbations,
     activeTorqueModels,
-  } = useSimInfoDerived(simInfo);
+  } = useSimInfoDerived(
+    simInfo,
+    lastSourceBody && trailBuffersMap.size > 0 ? lastSourceBody : chosenBody,
+  );
+
+  useEffect(() => {
+    if (simInfo == null) return;
+    setLastSourceBody({ id: simInfo.central_body, radiusKm: simInfo.central_body_radius });
+  }, [simInfo]);
 
   // A source can hand over an epoch that is not a number: the CSV header parser
   // runs `Number()` over `# epoch_jd` and forwards whatever comes out, so a
@@ -1121,6 +1144,10 @@ export function App() {
               satellites={simInfo?.satellites}
               bodies={centreBodies}
               centralBody={centralBody}
+              centralBodyOptions={
+                simInfo == null && satellites.length === 0 ? APP_BODY_OPTIONS : undefined
+              }
+              onCentralBodyChange={handleChosenBodyChange}
               epochJd={epoch ?? undefined}
               centreName={centreName}
               openPanel={panels.overlay}
@@ -1220,6 +1247,7 @@ export function App() {
       <SimConfigModal
         isOpen={simConfigOpen && wsSource.isAnswered && serverState === "idle"}
         onStart={wsSource.handleStartSimulation}
+        initialBody={centralBody}
         serverDefaultPacing={wsSource.serverDefaultPacing}
         onClose={handleCloseSimConfig}
       />

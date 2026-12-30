@@ -35,6 +35,18 @@ describe("deriveSimInfo", () => {
     });
   });
 
+  it("shows the idle body until a source names its own", () => {
+    const mars = { id: "mars", radiusKm: 3396.19 };
+    const idle = deriveSimInfo(null, mars);
+    expect(idle.centralBody).toBe("mars");
+    expect(idle.centralBodyRadius).toBe(3396.19);
+
+    const info = simInfo({ central_body: "moon", central_body_radius: 1737.4 });
+    const live = deriveSimInfo(info, mars);
+    expect(live.centralBody).toBe("moon");
+    expect(live.centralBodyRadius).toBe(1737.4);
+  });
+
   // A live run evaluates every model it names, so its torques are available
   // too. A file source reports the torques it decoded separately, because it
   // has no accelerations to go with them — reporting them as perturbations

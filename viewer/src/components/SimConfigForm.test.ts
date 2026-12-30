@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSimConfig,
   defaultStepsFor,
+  orbitModeAbout,
   PRESETS,
   pacingChoices,
   pacingOfChoice,
@@ -11,6 +12,7 @@ import {
 describe("buildSimConfig", () => {
   it("builds config from ISS preset with NORAD orbit and attitude", () => {
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "preset",
       presetIndex: 0, // ISS
       altitude: 400,
@@ -23,6 +25,7 @@ describe("buildSimConfig", () => {
       atmosphere: "exponential",
     });
 
+    expect(config.body).toBe("earth");
     expect(config.dt).toBe(1);
     expect(config.output_interval).toBe(10);
     expect(config.atmosphere).toBe("exponential");
@@ -40,6 +43,7 @@ describe("buildSimConfig", () => {
 
   it("builds config from SSO preset", () => {
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "preset",
       presetIndex: 1, // SSO
       altitude: 400,
@@ -64,6 +68,7 @@ describe("buildSimConfig", () => {
 
   it("builds config from GEO preset", () => {
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "preset",
       presetIndex: 2, // GEO
       altitude: 400,
@@ -87,6 +92,7 @@ describe("buildSimConfig", () => {
 
   it("builds config from custom circular orbit", () => {
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "circular",
       presetIndex: 0,
       altitude: 600,
@@ -119,6 +125,7 @@ describe("buildSimConfig", () => {
     const line2 = "2 25544  51.6400 208.6520 0007417  35.3910 324.7580 15.49561654480000";
 
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "tle",
       presetIndex: 0,
       altitude: 400,
@@ -139,6 +146,7 @@ describe("buildSimConfig", () => {
 
   it("uses custom dt and atmosphere", () => {
     const config = buildSimConfig({
+      body: "earth",
       orbitMode: "preset",
       presetIndex: 0,
       altitude: 400,
@@ -222,5 +230,14 @@ describe("dt and output interval follow the speed", () => {
       outputInterval: 0.5,
     });
     expect(resolveSteps(typedOutput, "realtime", null)).toEqual({ dt: 0.1, outputInterval: 0.5 });
+  });
+});
+
+describe("orbitModeAbout", () => {
+  it("offers every mode about the Earth and only the custom orbit elsewhere", () => {
+    expect(orbitModeAbout("earth", "preset")).toBe("preset");
+    expect(orbitModeAbout("earth", "tle")).toBe("tle");
+    expect(orbitModeAbout("moon", "preset")).toBe("circular");
+    expect(orbitModeAbout("mars", "tle")).toBe("circular");
   });
 });

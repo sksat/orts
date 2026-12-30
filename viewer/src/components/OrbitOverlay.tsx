@@ -16,6 +16,9 @@ export interface OrbitOverlayProps {
   /** Recorded celestial bodies the view can be centred on. */
   bodies: { id: string; name: string }[];
   centralBody: string;
+  /** The central bodies to choose from, while no source has one of its own. */
+  centralBodyOptions?: { id: string; name: string }[];
+  onCentralBodyChange?: (id: string) => void;
   epochJd: number | undefined;
   /** The name of what the view is centred on. */
   centreName: string;
@@ -81,6 +84,8 @@ export function OrbitOverlay({
   satellites,
   bodies,
   centralBody,
+  centralBodyOptions,
+  onCentralBodyChange,
   epochJd,
   centreName,
   openPanel,
@@ -153,6 +158,8 @@ export function OrbitOverlay({
               drawnOrientation={drawnOrientation}
               lvlhUnavailable={lvlhUnavailable}
               centralBody={centralBody}
+              centralBodyOptions={centralBodyOptions}
+              onCentralBodyChange={onCentralBodyChange}
             />
           ),
         },

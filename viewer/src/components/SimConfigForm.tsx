@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "../bodies.js";
 import type { Pacing } from "../protocol/generated/Pacing.js";
 import type { SatelliteConfig } from "../protocol/generated/SatelliteConfig.js";
 import type { SimConfig } from "../protocol/generated/SimConfig.js";
@@ -45,6 +46,8 @@ export const PRESETS: PresetDef[] = [
 ];
 
 export interface FormState {
+  /** Central body id, as the server spells it. */
+  body: string;
   orbitMode: OrbitMode;
   presetIndex: number;
   altitude: number;
@@ -80,11 +83,20 @@ export function buildSimConfig(state: FormState): FormSimConfig {
   }
 
   return {
+    body: state.body,
     dt: state.dt,
     output_interval: state.outputInterval,
     atmosphere: state.atmosphere,
     satellites: [satellite],
   };
+}
+
+/**
+ * The orbit mode in effect about `body`: the presets are Earth orbits and a TLE
+ * describes one, so about another body only the custom orbit is left.
+ */
+export function orbitModeAbout(body: string, chosen: OrbitMode): OrbitMode {
+  return body === "earth" ? chosen : "circular";
 }
 
 /** The speed choice: a pacing to ask for, or "" to leave it to the server. */
@@ -166,6 +178,8 @@ export interface SimConfigFormProps {
   onStart: (config: SimConfig, pacing?: Pacing) => void;
   /** Leaves the form without starting a run. */
   onCancel?: () => void;
+  /** The central body to open with (default Earth, also for one the form does not offer). */
+  initialBody?: string;
   /** The server's default pacing, or null while it is not known. */
   serverDefaultPacing?: Pacing | null;
 }
@@ -173,9 +187,17 @@ export interface SimConfigFormProps {
 export function SimConfigForm({
   onStart,
   onCancel,
+  initialBody = DEFAULT_CENTRAL_BODY.id,
   serverDefaultPacing = null,
 }: SimConfigFormProps) {
-  const [orbitMode, setOrbitMode] = useState<OrbitMode>("preset");
+  // A recording can be about a body the server has no model of.
+  const [body, setBody] = useState(
+    Object.keys(DEFAULT_BODIES).includes(initialBody) ? initialBody : DEFAULT_CENTRAL_BODY.id,
+  );
+  // Kept while another body is chosen, so that going back to the Earth restores it.
+  const [chosenOrbitMode, setOrbitMode] = useState<OrbitMode>("preset");
+  const orbitMode = orbitModeAbout(body, chosenOrbitMode);
+  const earthOnly = body === "earth" ? undefined : "Only for orbits about the Earth";
   const [presetIndex, setPresetIndex] = useState(0);
   const [altitude, setAltitude] = useState(400);
   const [inclination, setInclination] = useState(0);
@@ -197,6 +219,7 @@ export function SimConfigForm({
 
   const handleStart = useCallback(() => {
     const config = buildSimConfig({
+      body,
       orbitMode,
       presetIndex,
       altitude,
@@ -210,6 +233,7 @@ export function SimConfigForm({
     });
     onStart(config, pacingOfChoice(pacingChoice));
   }, [
+    body,
     orbitMode,
     presetIndex,
     altitude,
@@ -226,10 +250,30 @@ export function SimConfigForm({
 
   return (
     <div className={styles.form} data-testid="sim-config-form">
+      <div className={styles.inputs}>
+        <label className={styles.label}>
+          Central body
+          <select
+            className={styles.select}
+            data-testid="sim-config-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          >
+            {Object.entries(DEFAULT_BODIES).map(([id, { name }]) => (
+              <option key={id} value={id}>
+                {name ?? id}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <div className={styles.section}>
         <div className={controlStyles.modeToggle}>
           <button
             className={`${controlStyles.modeToggleBtn} ${orbitMode === "preset" ? controlStyles.active : ""}`}
+            disabled={earthOnly != null}
+            title={earthOnly}
             onClick={() => setOrbitMode("preset")}
           >
             Preset
@@ -242,6 +286,8 @@ export function SimConfigForm({
           </button>
           <button
             className={`${controlStyles.modeToggleBtn} ${orbitMode === "tle" ? controlStyles.active : ""}`}
+            disabled={earthOnly != null}
+            title={earthOnly}
             onClick={() => setOrbitMode("tle")}
           >
             TLE
@@ -371,18 +417,21 @@ export function SimConfigForm({
               step="any"
             />
           </label>
-          <label className={styles.label}>
-            Atmosphere
-            <select
-              className={styles.select}
-              value={atmosphere}
-              onChange={(e) => setAtmosphere(e.target.value)}
-            >
-              <option value="exponential">Exponential</option>
-              <option value="harris-priester">Harris-Priester</option>
-              <option value="nrlmsise00">NRLMSISE-00</option>
-            </select>
-          </label>
+          {/* Drag is modelled for the Earth only. */}
+          {body === "earth" && (
+            <label className={styles.label}>
+              Atmosphere
+              <select
+                className={styles.select}
+                value={atmosphere}
+                onChange={(e) => setAtmosphere(e.target.value)}
+              >
+                <option value="exponential">Exponential</option>
+                <option value="harris-priester">Harris-Priester</option>
+                <option value="nrlmsise00">NRLMSISE-00</option>
+              </select>
+            </label>
+          )}
         </div>
       )}
 
