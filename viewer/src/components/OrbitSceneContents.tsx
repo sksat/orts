@@ -230,14 +230,17 @@ interface CameraAim {
 }
 
 /**
- * Use up the motion a drag left for damping to play out, which would carry a
- * camera placed now away again. The controls clear it in an undamped update.
+ * Drop the motion a drag left for damping to play out, which would carry a
+ * camera placed now away again. The controls clear it in an undamped update,
+ * which also moves the camera: by that motion, and out to their distance limits.
  */
 function stopDamping(controls: OrbitControlsHandle): void {
-  const { enableDamping } = controls;
+  const { enableDamping, object: camera } = controls;
+  const position = camera.position.clone();
   controls.enableDamping = false;
   controls.update();
   controls.enableDamping = enableDamping;
+  camera.position.copy(position);
 }
 
 /**

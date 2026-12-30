@@ -137,8 +137,8 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
   await page.locator('input[type="file"]').setInputFiles(csv);
   await openPanel(page, "frame");
   await page.getByTestId("frame-selector-select").selectOption("satellite:default");
-  /** Distance of the camera from the scene's centre in radii of the central body, and the
-   * angle between that centre and where the camera looks [deg]. */
+  /** Distance of the camera from the scene's centre in radii of the central body, the
+   * direction it is in, and the angle between that centre and where it looks [deg]. */
   const view = () =>
     page.evaluate(() => {
       const w = window as unknown as {
@@ -150,7 +150,11 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
       };
       const distance = Math.hypot(...position);
       const along = position.reduce((sum, x, i) => sum - x * forward[i], 0) / distance;
-      return { distance, off: (Math.acos(Math.min(along, 1)) * 180) / Math.PI };
+      return {
+        distance,
+        side: position.map((x) => x / distance),
+        off: (Math.acos(Math.min(along, 1)) * 180) / Math.PI,
+      };
     });
   const distance = async () => (await view()).distance;
   const off = async () => (await view()).off;
@@ -162,12 +166,31 @@ test("the chosen body is seen from outside after a close-up of a satellite", asy
   await page.mouse.move(width / 2 - 200, height / 2 + 100, { steps: 5 });
   await page.mouse.up({ button: "right" });
   await expect.poll(off).toBeGreaterThan(5);
+  // Damping plays the drag out after the button is up, a tenth of the rest per frame.
+  await page.evaluate(async () => {
+    const at = () =>
+      (
+        window as unknown as { __debug_get_camera_view: () => { position: number[] } }
+      ).__debug_get_camera_view().position;
+    let last = at();
+    let step = Number.POSITIVE_INFINITY;
+    while (step > 1e-6) {
+      await new Promise(requestAnimationFrame);
+      const now = at();
+      step = Math.hypot(...now.map((x, i) => x - last[i]));
+      last = now;
+    }
+  });
+  const settled = await view();
 
   await page.locator('[data-testid="ws-connect-btn"]').click();
   await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
   await expect(page.locator(bodySelect)).toHaveValue("moon");
   await expect.poll(distance).toBeGreaterThan(1.5);
   await expect.poll(off).toBeLessThan(0.1);
+  // From the side the camera was on.
+  const { side } = await view();
+  expect(Math.hypot(...side.map((x, i) => x - settled.side[i]))).toBeLessThan(1e-3);
   await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
 
   // The next run has another satellite, so there is still nothing to close up on.
