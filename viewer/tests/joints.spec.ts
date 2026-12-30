@@ -126,7 +126,7 @@ test("the angles of the clip are the ones the URL gives", async ({ page }) => {
 test("a joint the URL does not name moves nothing, and is still listed", async ({ page }) => {
   await open(page, "");
   await expect(page.getByTestId("joint-hinge")).toHaveText("hinge36.0°", { timeout: 20000 });
-  await expect.poll(() => paddle(page)).toBeCloseTo(0, 3);
+  await expect.poll(() => paddle(page), { timeout: 20000 }).toBeCloseTo(0, 3);
 });
 
 test("a long name leaves the failure in view", async ({ page }) => {
@@ -156,11 +156,11 @@ test("seeking shows the joints and the failures as they were", async ({ page }) 
   await slider.fill("250");
   await expect(row).toHaveText("hinge0.0°");
   await expect(failure).toHaveCount(0);
-  await expect.poll(() => paddle(page)).toBeCloseTo(0, 3);
+  await expect.poll(() => paddle(page), { timeout: 20000 }).toBeCloseTo(0, 3);
   await slider.fill("650");
   await expect(row).toHaveText("hinge27.0°");
   await expect(failure).toHaveCount(0);
-  await expect.poll(() => paddle(page)).toBeCloseTo(27, 3);
+  await expect.poll(() => paddle(page), { timeout: 20000 }).toBeCloseTo(27, 3);
 
   // The attitude view draws the same spacecraft.
   await page.getByTestId("view-attitude").click();

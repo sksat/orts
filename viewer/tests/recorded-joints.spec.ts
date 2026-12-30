@@ -43,19 +43,21 @@ for (const format of ["rrd", "csv"]) {
     // The run is 300 s long. The paddles are released at 137 s.
     const slider = page.getByTestId("time-slider");
     await expect(slider).toBeEnabled({ timeout: 60000 });
+    // Read off the last frame drawn, and one can take seconds without a GPU.
+    const drawn = { timeout: 20000 };
     const paddle = async () => (await paddleAngles(page, SAT))[0] ?? Number.NaN;
     await slider.fill("1000");
     await expect(page.getByTestId("joint-sap_py_hinge")).toHaveText("sap_py_hinge90.0°");
     await expect(page.getByTestId("joint-sap_my_hinge")).toHaveText("sap_my_hinge35.0°");
     await expect(page.getByTestId("mechanism-sap_my")).toHaveText("⚠ sap_myFailed");
     await expect(page.getByTestId("mechanism-sap_py")).toHaveCount(0);
-    await expect.poll(paddle, { timeout: 20000 }).toBeCloseTo(35, 3);
+    await expect.poll(paddle, drawn).toBeCloseTo(35, 3);
 
     await slider.fill("300");
     await expect(page.getByTestId("joint-sap_py_hinge")).toHaveText("sap_py_hinge0.0°");
     await expect(page.getByTestId("joint-sap_my_hinge")).toHaveText("sap_my_hinge0.0°");
     await expect(page.getByTestId("mechanism-sap_my")).toHaveCount(0);
-    await expect.poll(paddle).toBeCloseTo(0, 3);
+    await expect.poll(paddle, drawn).toBeCloseTo(0, 3);
   });
 }
 
