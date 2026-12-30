@@ -138,7 +138,7 @@ importers:
         version: 0.188.0
       '@vitejs/plugin-react':
         specifier: ^6.0.0
-        version: 6.1.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
+        version: 6.4.0(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       typescript:
         specifier: ^6.0.0
         version: 6.0.3
@@ -172,7 +172,7 @@ importers:
         version: 8.18.2
       '@vitejs/plugin-react':
         specifier: ^6.0.0
-        version: 6.1.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
+        version: 6.4.0(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       happy-dom:
         specifier: ^21.0.0
         version: 21.0.4
@@ -229,7 +229,7 @@ importers:
         version: 8.18.2
       '@vitejs/plugin-react':
         specifier: ^6.0.0
-        version: 6.1.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
+        version: 6.4.0(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       arika-wasm:
         specifier: workspace:*
         version: link:../arika/wasm/pkg
@@ -299,7 +299,7 @@ importers:
         version: 0.188.0
       '@vitejs/plugin-react':
         specifier: ^6.0.0
-        version: 6.1.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
+        version: 6.4.0(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))
       typescript:
         specifier: ^6.0.0
         version: 6.0.3
@@ -1493,6 +1493,9 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
+  '@rolldown/pluginutils@1.1.2':
+    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
+
   '@rollup/rollup-android-arm-eabi@4.62.2':
     resolution: {integrity: sha512-6o7ZLZK+BeenkZCFNDXqpbjw9bD6nuWonvS/lwQJp7NoVVxm6p3qE7qQ5jGuBjiFsgvqjD8mZAU5oWxTmbOeOg==}
     cpu: [arm]
@@ -1951,13 +1954,13 @@ packages:
     peerDependencies:
       vite: ^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
 
-  '@vitejs/plugin-react@6.1.1':
-    resolution: {integrity: sha512-yxLaQV9gkhS8ezJqCM6+ndU7mDY6gqAg75NQ+0IjwEI8IYOmQCgkRwHKVSfWXW076DsqMo0Dk+0FK1U+M5RgFw==}
+  '@vitejs/plugin-react@6.4.0':
+    resolution: {integrity: sha512-U2On1kEbvl6L9okr8m5FMTwYmw/FWRStnoiDDJ0LrQFX7MlwliwaauD8xlBwCRGc+GcqqNdymcKd0fdDpAnbfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0
+      '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0 || ^0.3.0
       babel-plugin-react-compiler: ^1.0.0
-      oxc-transform-react: ^0.145.0
+      oxc-transform-react: '>=0.152.0 <0.165.0'
       vite: ^8.0.0
     peerDependenciesMeta:
       '@rolldown/plugin-babel':
@@ -5597,6 +5600,8 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
+  '@rolldown/pluginutils@1.1.2': {}
+
   '@rollup/rollup-android-arm-eabi@4.62.2':
     optional: true
 
@@ -6057,9 +6062,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-react@6.1.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))':
+  '@vitejs/plugin-react@6.4.0(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))':
     dependencies:
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
       vite: 8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0)
 
   '@vitest/mocker@5.0.1(vite@8.3.7(@types/node@24.19.5)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.0))':
