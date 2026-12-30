@@ -70,6 +70,21 @@ describe("createModelInstance", () => {
     }
   });
 
+  it("starts at the first keyframe of a clip that has none at time zero", () => {
+    const clip = hingeClip("Deploy", "left");
+    clip.tracks[0].shift(2);
+    clip.resetDuration();
+    const model = createModelInstance(spacecraft(), [clip]);
+    for (const [progress, deg] of [
+      [0, 0],
+      [0.5, 45],
+      [1, 90],
+    ]) {
+      model.setClipProgress({ Deploy: progress });
+      expect(hingeDeg(model.object, LEFT)).toBeCloseTo(deg, 4);
+    }
+  });
+
   it("poses each copy on its own and leaves the loaded scene alone", () => {
     const scene = spacecraft();
     const clips = [hingeClip("Deploy", "left")];
@@ -137,6 +152,16 @@ describe("createModelInstance", () => {
     expect(hingeDeg(model.object, LEFT)).toBeCloseTo(90, 4);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('"Track"');
+  });
+
+  it("shows neither of two clips with one name", () => {
+    const warnings: string[] = [];
+    const clips = [hingeClip("Deploy", "left"), hingeClip("Deploy", "right")];
+    const model = createModelInstance(spacecraft(), clips, (m) => warnings.push(m));
+    model.setClipProgress({ Deploy: 1 });
+    expect(hingeDeg(model.object, LEFT)).toBeCloseTo(30, 4);
+    expect(hingeDeg(model.object, RIGHT)).toBeCloseTo(0, 4);
+    expect(warnings).toHaveLength(1);
   });
 
   it("chooses between clips on one node by their order in the glTF, not in the request", () => {

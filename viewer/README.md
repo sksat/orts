@@ -167,8 +167,8 @@ const modelClipProgress = clipProgressAt(schedule, time);
 ```
 
 Clips that move different parts can be given together. When two move the same
-part, the later one in the glTF is not shown, with a warning; so is one the file does not
-have. Take `nativeSpan` and `spanKm` in the same pose, deployed or stowed.
+part, the later one in the glTF is not shown, with a warning. Nor is a name the
+file does not have, or gives to several clips. Take `nativeSpan` and `spanKm` in the same pose, deployed or stowed.
 
 ### Trails
 

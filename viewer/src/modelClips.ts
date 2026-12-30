@@ -44,8 +44,8 @@ export interface ModelInstance {
   /**
    * Put every clip where `progress` says. A clip it does not name, or gives no
    * finite number for, leaves its nodes where the glTF put them. A clip that
-   * cannot be shown — the model has none of that name, or it moves what a clip
-   * before it in the glTF already moves — is left out, and reported through
+   * cannot be shown — the model has none of that name or several, or it moves what
+   * a clip before it in the glTF already moves — is left out, and reported through
    * `warn` when it is first asked for.
    */
   setClipProgress(progress: ModelClipProgress): void;
@@ -85,7 +85,14 @@ export function createModelInstance(
     actions = [];
     const movedBy = new Map<string, string>();
     for (const name of names) {
-      if (animations.some((clip) => clip.name === name)) continue;
+      const count = animations.filter((clip) => clip.name === name).length;
+      if (count === 1) continue;
+      if (count > 1) {
+        warn(
+          `[SatelliteModel] not showing the animation "${name}": the model has ${count} of them`,
+        );
+        continue;
+      }
       const known = animations.map((clip) => `"${clip.name}"`).join(", ") || "none";
       warn(`[SatelliteModel] the model has no animation "${name}" (it has: ${known})`);
     }
@@ -94,6 +101,7 @@ export function createModelInstance(
     for (const clip of animations) {
       const name = clip.name;
       if (!names.includes(name)) continue;
+      if (animations.some((other) => other !== clip && other.name === name)) continue;
       // Two clips on one property would be averaged into a pose neither describes.
       const contested = clip.tracks.find((track) => movedBy.has(track.name));
       if (contested != null) {
@@ -124,7 +132,9 @@ export function createModelInstance(
       }
       for (const action of actions) {
         const clip = action.getClip();
-        action.time = THREE.MathUtils.clamp(progress[clip.name], 0, 1) * clip.duration;
+        const [first, last] = keyframeSpan(clip);
+        const t = THREE.MathUtils.clamp(progress[clip.name], 0, 1);
+        action.time = THREE.MathUtils.lerp(first, last, t);
       }
       mixer.update(0);
     },
@@ -133,6 +143,15 @@ export function createModelInstance(
       for (const mesh of skinned) mesh.skeleton.dispose();
     },
   };
+}
+
+/**
+ * The times of a clip's first and last keyframes. A clip's time starts at 0, but
+ * exporters write keyframes from where they are on the timeline.
+ */
+function keyframeSpan(clip: THREE.AnimationClip): [first: number, last: number] {
+  const first = Math.min(...clip.tracks.map((track) => track.times[0]));
+  return [Number.isFinite(first) ? first : 0, clip.duration];
 }
 
 function nameByOriginalUuid(original: THREE.Object3D, copy: THREE.Object3D): void {
