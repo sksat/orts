@@ -4,7 +4,7 @@
  * own central body replaces either.
  */
 import { writeFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { state } from "./liveStream.js";
 import { openPanel } from "./panels.js";
 
@@ -168,7 +168,9 @@ test("the rotating frame is offered for the Earth only", async ({ page }, testIn
 });
 
 test("a run about the Moon keeps its altitudes after it ends", async ({ page }) => {
+  let server!: WebSocketRoute;
   await page.routeWebSocket(/\/ws$/, (ws) => {
+    server = ws;
     ws.send(
       JSON.stringify({
         type: "info",
@@ -183,9 +185,10 @@ test("a run about the Moon keeps its altitudes after it ends", async ({ page }) 
       }),
     );
     for (let t = 0; t <= 300; t += 10) ws.send(state("sat", t, MOON.radius + 400));
-    ws.send(JSON.stringify({ type: "status", state: "idle" }));
   });
   await page.goto("/");
+  await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
+  server.send(JSON.stringify({ type: "status", state: "idle" }));
   await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
   await page.getByTestId("play-pause-btn").click();
   // Paused, the chart is drawn from DuckDB, which works the altitude out itself.
@@ -200,4 +203,36 @@ test("a run about the Moon keeps its altitudes after it ends", async ({ page }) 
       { timeout: 15_000 },
     )
     .toEqual([400]);
+});
+
+test("a body switched away from gives its textures back", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __liveTextures: number };
+    w.__liveTextures = 0;
+    const gl = WebGL2RenderingContext.prototype;
+    const { createTexture, deleteTexture } = gl;
+    gl.createTexture = function () {
+      w.__liveTextures++;
+      return createTexture.call(this);
+    };
+    gl.deleteTexture = function (texture) {
+      if (texture) w.__liveTextures--;
+      deleteTexture.call(this, texture);
+    };
+  });
+  const live = () =>
+    page.evaluate(() => (window as unknown as { __liveTextures: number }).__liveTextures);
+  const moon = page.waitForResponse(/\/textures\/moon/);
+  await page.goto("/?noAutoConnect=1&body=moon");
+  await moon;
+  await openPanel(page, "frame");
+  await page.waitForTimeout(500);
+  const before = await live();
+  // The Earth holds a day and a night texture while it is drawn.
+  for (let i = 0; i < 2; i++) {
+    await page.locator(bodySelect).selectOption("earth");
+    await expect.poll(live).toBeGreaterThan(before);
+    await page.locator(bodySelect).selectOption("moon");
+    await expect.poll(live).toBe(before);
+  }
 });
