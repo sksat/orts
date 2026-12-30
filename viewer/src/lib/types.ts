@@ -105,7 +105,7 @@ export interface SatelliteBaseState {
   name?: string;
   /**
    * What to draw this satellite with: your own glTF, a built-in model by name
-   * (`"iss"`), or `"marker"`. Omitted, a satellite whose `id` or `name` is that of
+   * (`"hubble"`), or `"marker"`. Omitted, a satellite whose `id` or `name` is that of
    * a built-in model gets it, and the others a marker — as does one whose model
    * cannot be loaded.
    */

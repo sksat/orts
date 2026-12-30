@@ -244,7 +244,7 @@ export function satModelFor(param: SatModelParam | null, satId: string): SatMode
 /**
  * Read the satellite model given in the URL, for one satellite or all:
  *
- * - `satModel=<name>` — a built-in model, e.g. `iss`
+ * - `satModel=<name>` — a built-in model, e.g. `hubble`
  * - `satModel=<url>` — glTF / GLB to load; another origin works if it sends CORS
  *   headers. A file with a built-in model's name is `./<name>`
  * - `satModelFor=<satId>` — the satellite it draws (default: every satellite)

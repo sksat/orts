@@ -153,14 +153,35 @@ loaded is drawn with its marker. `AttitudeViewer`'s `body` takes the same `model
 
 | `model` | Drawn with |
 |---------|------------|
-| `"iss"` | The built-in ISS model |
-| `{ builtIn: "iss", rotation: [0, Math.PI / 2, 0] }` | The same, turned onto your body axes |
+| `"hubble"` | The built-in model of that name, from the list below |
+| `{ builtIn: "hubble", rotation: [0, Math.PI / 2, 0] }` | The same, turned onto your body axes |
 | `"marker"` | The marker, even where a built-in model has the satellite's name |
 | omitted | The built-in model whose name is the satellite's `id` or `name` (`ISS (ZARYA)` counts as `ISS`), else the marker |
 
+The built-in models, and the satellite names that select them:
+
+| `model` | Spacecraft | Satellite name |
+|---------|------------|----------------|
+| `iss` | International Space Station | `ISS` |
+| `hubble` | Hubble Space Telescope | `HST`, `HUBBLE` |
+| `aqua` | Aqua | `AQUA` |
+| `gpm` | GPM Core Observatory | `GPM-CORE`, `GPM` |
+| `icesat-2` | ICESat-2 | `ICESAT-2` |
+| `chandra` | Chandra X-ray Observatory | `CXO`, `CHANDRA` |
+| `jwst` | James Webb Space Telescope | `JWST` |
+| `dawn` | Dawn | `DAWN` |
+| `juno` | Juno | `JUNO` |
+| `new-horizons` | New Horizons | `NEW HORIZONS` |
+| `osiris-rex` | OSIRIS-REx | `OSIRIS-REX`, `OSIRIS-APEX` |
+| `europa-clipper` | Europa Clipper | `EUROPA CLIPPER` |
+| `mro` | Mars Reconnaissance Orbiter | `MRO` |
+| `maven` | MAVEN | `MAVEN` |
+
 Built-in models are drawn in the axes of their files, which have not been matched to
 the spacecraft's body axes. They are not part of the package: the browser loads one
-from NASA's server when it is drawn.
+from NASA's server when it is drawn, 1 to 44 MB depending on the spacecraft. NASA's
+[usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) ask that
+NASA be named as the source, and that nothing suggest it endorses a product.
 
 `OrbitViewer` and `AttitudeViewer` name the built-in models they draw and who made
 them in the lower right corner. `modelCredits={false}` hides that. `OrbitScene` and

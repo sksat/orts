@@ -44,7 +44,11 @@ interface BuiltInModel {
   url: string;
   /** Largest extent of the glTF scene's bounding box, in its own units. */
   nativeSpan: number;
-  /** The real spacecraft's extent along the same axis, in km. */
+  /**
+   * The real spacecraft's extent along the same axis, in km. Where no published
+   * size is of the parts the model shows, this is the model's own: a file whose
+   * other parts have their published sizes in metres is in metres.
+   */
   spanKm: number;
   credit: string;
   /** The page that distributes the model. */
@@ -53,15 +57,136 @@ interface BuiltInModel {
   names: readonly string[];
 }
 
+const VTAD = "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09";
+const CDS = "https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model";
+const PAGES = "https://science.nasa.gov";
+
 const BUILT_IN_MODELS = {
   iss: {
     label: "ISS",
-    url: "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09/i/ISS_stationary.glb",
+    url: `${VTAD}/i/ISS_stationary.glb`,
     nativeSpan: 111.99,
     spanKm: 0.109,
     credit: "NASA VTAD",
-    page: "https://science.nasa.gov/resource/international-space-station-3d-model/",
+    page: `${PAGES}/resource/international-space-station-3d-model/`,
     names: ["ISS"],
+  },
+  hubble: {
+    label: "Hubble",
+    url: `${VTAD}/h/Hubble.glb`,
+    nativeSpan: 16.727,
+    spanKm: 0.0167, // the model, in metres: its 13.2 m tube with the aperture door open
+    credit: "NASA VTAD",
+    page: `${PAGES}/resource/hubble-space-telescope-3d-model/`,
+    names: ["HST", "HUBBLE", "HUBBLE SPACE TELESCOPE"],
+  },
+  aqua: {
+    label: "Aqua",
+    url: `${CDS}/aqua-(b)/Aqua%20(B).glb`,
+    nativeSpan: 17.778,
+    spanKm: 0.0167, // bus and solar array, deployed
+    credit: "NASA/Brian E. Kumanchik, NASA/Christian A. Lopez",
+    page: `${PAGES}/3d-resources/aqua-b/`,
+    names: ["AQUA"],
+  },
+  gpm: {
+    label: "GPM",
+    url: `${CDS}/global-precipitation-measurement/Global%20Precipitation%20Measurement.glb`,
+    nativeSpan: 431.896,
+    spanKm: 0.013, // across the solar arrays
+    credit: "NASA/Christopher R. Meaney",
+    page: `${PAGES}/3d-resources/global-precipitation-measurement/`,
+    names: ["GPM-CORE", "GPM CORE", "GPM"],
+  },
+  "icesat-2": {
+    label: "ICESat-2",
+    url: `${CDS}/ice,-clouds,-and-land-elevation-satellite-2-(icesat-2)-(b)/Ice,%20Clouds,%20and%20Land%20Elevation%20Satellite-2%20(ICESat-2)%20(B).glb`,
+    nativeSpan: 7.342,
+    spanKm: 0.01, // bus and solar array, deployed
+    credit: "NASA/Brian E. Kumanchik",
+    page: `${PAGES}/3d-resources/ice-clouds-and-land-elevation-satellite-2-icesat-2-b/`,
+    names: ["ICESAT-2", "ICESAT 2"],
+  },
+  chandra: {
+    label: "Chandra",
+    url: `${CDS}/chandra-x-ray-observatory/Chandra%20X-ray%20Observatory.glb`,
+    nativeSpan: 19.507,
+    spanKm: 0.0195, // across the solar arrays
+    credit: "NASA/Brian E. Kumanchik",
+    page: `${PAGES}/3d-resources/chandra-x-ray-observatory/`,
+    names: ["CXO", "CHANDRA", "CHANDRA X-RAY OBSERVATORY"],
+  },
+  jwst: {
+    label: "James Webb",
+    url: `${CDS}/james-webb-space-telescope-(b)/James%20Webb%20Space%20Telescope%20(B).glb`,
+    nativeSpan: 20.996,
+    spanKm: 0.0212, // length of the sunshield
+    credit: "NASA/Christopher R. Meaney",
+    page: `${PAGES}/3d-resources/james-webb-space-telescope-b/`,
+    names: ["JWST", "JAMES WEBB SPACE TELESCOPE"],
+  },
+  dawn: {
+    label: "Dawn",
+    url: `${CDS}/dawn/Dawn.glb`,
+    nativeSpan: 19.698,
+    spanKm: 0.0197, // across the solar arrays
+    credit: "NASA/Brian E. Kumanchik",
+    page: `${PAGES}/3d-resources/dawn/`,
+    names: ["DAWN"],
+  },
+  juno: {
+    label: "Juno",
+    url: `${VTAD}/j/Juno.glb`,
+    nativeSpan: 18.543,
+    spanKm: 0.0185, // the model, in metres: a box around three arrays more than 20 m in diameter
+    credit: "NASA VTAD",
+    page: `${PAGES}/resource/juno-3d-model/`,
+    names: ["JUNO"],
+  },
+  "new-horizons": {
+    label: "New Horizons",
+    url: `${VTAD}/n/New_Horizons.glb`,
+    nativeSpan: 2.976,
+    spanKm: 0.003, // the model, in metres: its body with the power source
+    credit: "NASA VTAD",
+    page: `${PAGES}/resource/new-horizons-3d-model/`,
+    names: ["NEW HORIZONS"],
+  },
+  "osiris-rex": {
+    label: "OSIRIS-REx",
+    url: `${VTAD}/o/Osiris_Rex.glb`,
+    nativeSpan: 10.575,
+    spanKm: 0.0062, // across the solar arrays
+    credit: "NASA VTAD",
+    page: `${PAGES}/resource/osiris-rex-3d-model/`,
+    names: ["OSIRIS-REX", "OSIRIS-APEX"],
+  },
+  "europa-clipper": {
+    label: "Europa Clipper",
+    url: `${VTAD}/c/clipper_spacecraft.glb`,
+    nativeSpan: 30.5,
+    spanKm: 0.0305, // across the solar arrays
+    credit: "NASA VTAD",
+    page: `${PAGES}/resource/europa-clipper-3d-model/`,
+    names: ["EUROPA CLIPPER"],
+  },
+  mro: {
+    label: "MRO",
+    url: `${CDS}/mars-reconnaissance-orbiter-(mro)-(c)/Mars%20Reconnaissance%20Orbiter%20(MRO)%20(C).glb`,
+    nativeSpan: 13.18,
+    spanKm: 0.0136, // across the solar arrays
+    credit: "NASA/Brian E. Kumanchik, NASA/Christian A. Lopez",
+    page: `${PAGES}/3d-resources/mars-reconnaissance-orbiter-mro-c/`,
+    names: ["MRO", "MARS RECONNAISSANCE ORBITER"],
+  },
+  maven: {
+    label: "MAVEN",
+    url: `${CDS}/mars-atmosphere-and-volatile-evolution-(maven)-(b)/Mars%20Atmosphere%20and%20Volatile%20EvolutioN%20(MAVEN)%20(B).glb`,
+    nativeSpan: 13.126,
+    spanKm: 0.0131, // the model, in metres: its antennas reach past the 11.4 m of the arrays
+    credit: "NASA/Brian E. Kumanchik",
+    page: `${PAGES}/3d-resources/mars-atmosphere-and-volatile-evolution-maven-b/`,
+    names: ["MAVEN"],
   },
 } as const satisfies Record<string, BuiltInModel>;
 

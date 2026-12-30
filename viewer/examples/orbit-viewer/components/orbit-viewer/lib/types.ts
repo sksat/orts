@@ -5,7 +5,8 @@ import type { BodyDefinitions } from "../bodies.js";
 import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { ModelClipProgress } from "../modelClips.js";
-import type { SatelliteModelSpec } from "../satelliteModels.js";
+import type { ModelCreditsListener } from "../modelCredits.js";
+import type { SatelliteModelChoice } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
 
@@ -86,11 +87,12 @@ export interface SatelliteBaseState {
   /** Human-readable name. Used for labels, and to find a built-in 3D model. */
   name?: string;
   /**
-   * 3D model to draw this satellite with, in place of any built-in one. Omitted,
-   * a satellite the viewer has a model of (the ISS) gets that, and the others a
-   * marker — as does one whose model cannot be loaded.
+   * What to draw this satellite with: your own glTF, a built-in model by name
+   * (`"hubble"`), or `"marker"`. Omitted, a satellite whose `id` or `name` is that of
+   * a built-in model gets it, and the others a marker — as does one whose model
+   * cannot be loaded.
    */
-  model?: SatelliteModelSpec | undefined;
+  model?: SatelliteModelChoice | undefined;
   /**
    * How far the model is through the animation clips in its glTF, by clip name:
    * `{ Deploy: 0.5 }` draws it halfway through `Deploy`. Moving parts such as a
@@ -299,6 +301,12 @@ export interface OrbitSceneProps extends OrbitSceneDataProps {
   cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
+  /**
+   * Called on mount and on every change with the credits of the built-in models
+   * being drawn. The scene cannot draw outside its canvas, so show them near it;
+   * {@link OrbitViewer} does that by itself. Not called on unmount.
+   */
+  onModelCreditsChange?: ModelCreditsListener | undefined;
 }
 
 /** Props for the {@link OrbitViewer} component. */
@@ -336,6 +344,13 @@ export interface OrbitViewerProps extends OrbitSceneDataProps {
   cameraFrom?: CameraFrom;
   /** See {@link OrbitSceneProps.axes}. */
   axes?: boolean;
+  /**
+   * Show who made the built-in 3D models being drawn, in the lower right corner.
+   * Default `true`. When you turn it off, credit them elsewhere on your page.
+   */
+  modelCredits?: boolean;
+  /** See {@link OrbitSceneProps.onModelCreditsChange}. */
+  onModelCreditsChange?: ModelCreditsListener | undefined;
 }
 
 /** Default frame when none is supplied: central-body inertial (ECI-like). */
@@ -389,7 +404,7 @@ export interface AttitudeBodyState {
   /** Display name, also used to find a built-in 3D model. */
   name?: string;
   /** 3D model to draw it with, as {@link SatelliteBaseState.model}. */
-  model?: SatelliteModelSpec | undefined;
+  model?: SatelliteModelChoice | undefined;
   /** Where that model's moving parts are, as {@link SatelliteBaseState.modelClipProgress}. */
   modelClipProgress?: ModelClipProgress | undefined;
   /** Marker colour as a hex number (e.g. `0x00ff88`). */
@@ -451,6 +466,12 @@ export interface AttitudeSceneProps extends AttitudeSceneDataProps {
   controls?: ControlsProp;
   /** Render the reference-frame axes. Default `true`. */
   axes?: boolean;
+  /**
+   * Called on mount and on every change with the credits of the built-in models
+   * being drawn. The scene cannot draw outside its canvas, so show them near it;
+   * {@link AttitudeViewer} does that by itself. Not called on unmount.
+   */
+  onModelCreditsChange?: ModelCreditsListener | undefined;
 }
 
 /** Props for the {@link AttitudeViewer} component. */
@@ -480,4 +501,11 @@ export interface AttitudeViewerProps extends AttitudeSceneDataProps {
   controls?: ControlsProp;
   /** See {@link AttitudeSceneProps.axes}. */
   axes?: boolean;
+  /**
+   * Show who made the built-in 3D models being drawn, in the lower right corner.
+   * Default `true`. When you turn it off, credit them elsewhere on your page.
+   */
+  modelCredits?: boolean;
+  /** See {@link AttitudeSceneProps.onModelCreditsChange}. */
+  onModelCreditsChange?: ModelCreditsListener | undefined;
 }

@@ -1750,9 +1750,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   高度と傾斜角で軌道を指定できる。preset と TLE は地球専用のまま
 - 軌道ビューの Body-Fixed は、姿勢ビューと同じく地球のときだけ選べるようにした。これまでは、
   ほかの天体でも地球の自転の速さで回していた
-- 衛星を何で描くかを、Display パネルの「3D models」で機体ごとに選べるようにした。ISS のモデル、
-  マーカー、自動のどれかを選ぶ。URL では `satModel=iss` で ISS のモデルを指定できる。
-  ライブラリでは、`model` に `"iss"` か `"marker"` を渡す
+- 衛星を何で描くかを、Display パネルの「3D models」で機体ごとに選べるようにした。組み込みの
+  モデル、マーカー、自動のどれかを選ぶ。URL では `satModel=hubble` のように組み込みのモデルを
+  指定できる。ライブラリでは、`model` に組み込みのモデルの名前か `"marker"` を渡す
+- 組み込みの 3D モデルに 13 機を加えた: Hubble、Aqua、GPM、ICESat-2、Chandra、James Webb、Dawn、
+  Juno、New Horizons、OSIRIS-REx、Europa Clipper、MRO、MAVEN。モデルは描くときに NASA から読み込む。
+  TLE での Hubble の名前 `HST` のように、名前がこれらの機体のものと一致する衛星は、自動でそのモデルになる
 - 組み込みの 3D モデルを描いている間、その作者を画面に表示するようにした。自分の Canvas の中だけに
   描く `OrbitScene` と `AttitudeScene` は、作者の一覧を `onModelCreditsChange` に渡す
 - 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:

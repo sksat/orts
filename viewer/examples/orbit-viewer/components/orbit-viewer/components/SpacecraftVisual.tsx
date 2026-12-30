@@ -4,8 +4,8 @@ import type { Quat } from "../displayFrame.js";
 import type { ModelClipProgress } from "../modelClips.js";
 import {
   getSatelliteModelConfig,
+  type ResolvedModelChoice,
   reportSatelliteModelFailure,
-  type SatelliteModelConfig,
   useSatelliteModelFailures,
 } from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
@@ -71,8 +71,8 @@ interface SpacecraftVisualProps {
   satId?: string;
   /** Satellite display name, used as the model-lookup fallback. */
   satName?: string | null;
-  /** The model the caller supplied, if any, in place of a built-in one. */
-  model?: SatelliteModelConfig | null;
+  /** What the caller chose to draw it with; without it, a built-in model may match. */
+  model?: ResolvedModelChoice | null;
   /** Where the model's animation clips are. */
   modelClipProgress?: ModelClipProgress;
   /** Marker colour (default: 0xff4444). */
