@@ -11,6 +11,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `SpacecraftDynamics::load_breakdown` が、各モデルが機体をどこでどの向きに押しているかも返すように
+  なった。`LoadBreakdown::forces` はモデルごとの力 (body frame, N)、`LoadBreakdown::surface_loads` は
+  `PanelDrag` と `PanelSrp` のパネルごとの力と作用点である。自作の `Model` は、
+  `Model::eval_with_surface_loads` を実装するとパネルごとの力を返せる。実装しない場合の変更は要らない
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))

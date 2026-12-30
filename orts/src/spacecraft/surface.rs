@@ -12,6 +12,7 @@ use tobari::{AtmosphereInput, AtmosphereModel, Exponential};
 use super::lit_region::{MIN_FORCE_COSINE, lit_region};
 
 use super::ExternalLoads;
+use crate::model::SurfaceLoad;
 
 /// How a flat panel reflects sunlight, for radiation pressure.
 ///
@@ -681,6 +682,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
         body_to_inertial: arika::frame::Rotation<arika::frame::Body, F>,
         mass: f64,
         epoch: Option<&Epoch<arika::epoch::Utc>>,
+        mut surface: Option<&mut Vec<SurfaceLoad>>,
     ) -> ExternalLoads<F> {
         // TODO: OrbitalSystem::epoch_0 を required にすれば dummy は不要
         let pos_vec = orbit.position_vec();
@@ -743,7 +745,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                 // positive component along `v̂`. Orekit's paneled model selects
                 // the same face (#416).
                 let upstream = v_hat_body;
-                for panel in panels {
+                for (index, panel) in panels.iter().enumerate() {
                     // cos(θ) = n̂ · v̂: the panel has to face into the flow.
                     // The cutoff is what keeps the shadow projection inside the
                     // range of f64; see `MIN_FORCE_COSINE`.
@@ -768,6 +770,15 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
 
                     total_force_body += force;
                     total_torque_body += lit.centroid.cross(&force);
+                    if let Some(surface) = surface.as_deref_mut()
+                        && force != Vector3::zeros()
+                    {
+                        surface.push(SurfaceLoad {
+                            panel: index,
+                            point_body: arika::frame::Vec3::from_raw(lit.centroid),
+                            force_body: arika::frame::Vec3::from_raw(force),
+                        });
+                    }
                 }
 
                 // a_body [m/s²] → a_inertial [km/s²]
@@ -801,6 +812,23 @@ impl<F: EarthFixedTransform, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + H
             state.attitude_to_inertial(),
             state.mass(),
             epoch,
+            None,
+        )
+    }
+
+    fn eval_with_surface_loads(
+        &self,
+        _t: f64,
+        state: &S,
+        epoch: Option<&Epoch>,
+        surface: &mut Vec<SurfaceLoad>,
+    ) -> ExternalLoads<F> {
+        self.loads_from_state(
+            state.orbit(),
+            state.attitude_to_inertial(),
+            state.mass(),
+            epoch,
+            Some(surface),
         )
     }
 }
@@ -1620,6 +1648,70 @@ mod tests {
             (got - want).magnitude() / want.magnitude() < 1e-12,
             "the shielded panel must torque as its exposed half: {got:?} vs {want:?}"
         );
+    }
+
+    /// The force on each panel, against the drag law worked by hand: a plate of
+    /// 4 m² turned into the flow with its +Y half behind a shield drags with
+    /// 2 m², at the middle of the exposed half.
+    #[test]
+    fn surface_loads_say_which_panel_drags_and_where() {
+        let optics = PanelOptics::absorber();
+        // Turned 90° about Z: the velocity, along the inertial Y axis, is along
+        // the body's X axis.
+        let state = SpacecraftState {
+            orbit: OrbitalState::new(Vector3::new(7000.0, 0.0, 0.0), Vector3::new(0.0, 7.5, 0.0)),
+            attitude: AttitudeState {
+                quaternion: quat_from_axis_angle(Vector3::z(), std::f64::consts::FRAC_PI_2),
+                angular_velocity: Vector3::zeros(),
+            },
+            mass: 100.0,
+        };
+        let sheltered = SurfacePanel::at_com(1.0, -Vector3::x(), 2.2, optics);
+        let plate = SurfacePanel::rectangle([1.0, 1.0], Vector3::y(), Vector3::x(), 2.2, optics);
+        let shield = SurfacePanel::rectangle([0.5, 2.0], Vector3::y(), Vector3::x(), 2.0, optics)
+            .with_cp_offset(Vector3::new(2.0, 0.5, 0.0));
+        let frictionless = SurfacePanel::at_com(1.0, Vector3::x(), 0.0, optics);
+        let drag = mock_drag(
+            SpacecraftShape::panels(vec![sheltered, plate, shield, frictionless]),
+            1e-12,
+        );
+
+        let mut surface = Vec::new();
+        let loads = drag.eval_with_surface_loads(0.0, &state, None, &mut surface);
+
+        let got: Vec<usize> = surface.iter().map(|load| load.panel).collect();
+        assert_eq!(
+            got,
+            [1, 2],
+            "the sheltered panel and the one with no drag coefficient have no force on them"
+        );
+        // ½ ρ v² = 2.8125e-5 N/m²
+        let want = [
+            (Vector3::new(0.0, -0.5, 0.0), 2.8125e-5 * 2.2 * 2.0),
+            (Vector3::new(2.0, 0.5, 0.0), 2.8125e-5 * 2.0 * 4.0),
+        ];
+        for (load, (point, force)) in surface.iter().zip(want) {
+            assert!(
+                (load.point_body.into_inner() - point).magnitude() < 1e-12,
+                "{load:?}"
+            );
+            assert!(
+                (load.force_body.into_inner() + Vector3::x() * force).magnitude() < 1e-12 * force,
+                "{load:?}, expected {force} N against the flow"
+            );
+        }
+
+        // What the trajectory feels is their sum, and is what `eval` answers.
+        assert_eq!(loads, drag.eval(0.0, &state, None));
+        let torque: Vector3<f64> = surface
+            .iter()
+            .map(|load| {
+                load.point_body
+                    .into_inner()
+                    .cross(&load.force_body.into_inner())
+            })
+            .sum();
+        assert_eq!(loads.torque_body.into_inner(), torque);
     }
 
     #[test]

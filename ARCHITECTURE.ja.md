@@ -92,6 +92,7 @@ classDiagram
     <<trait>>
     +name() str
     +eval(t, state, epoch) ExternalLoads~S::Frame~
+    +eval_with_surface_loads(t, state, epoch, surface) ExternalLoads~S::Frame~
   }
 
   class HasBoundaries {
@@ -142,6 +143,10 @@ classDiagram
   する場合は frame ごとに実装する: `ConstantThrust` は燃焼中ずっと方向を固定
   するが、of-date な `Cirs` / `Teme` はこれを満たせないので、`F: Eci` 全体では
   なく `SimpleEci` と `Gcrs` に対して `Model` を実装する。
+- 面の上で足し合わせる model (`PanelDrag`, `PanelSrp`) は
+  `eval_with_surface_loads` も実装する。`eval` と同じ値を返し、パネルごとの力と
+  作用点を list に加える。telemetry は `SpacecraftDynamics::load_breakdown` から
+  これを呼ぶ。積分中の評価は `eval` を呼び、何も集めない。
 - System は 3 種類 — `OrbitalSystem` / `AttitudeSystem` /
   `SpacecraftDynamics` — いずれも state と `Vec<Box<dyn Model<S>>>` を
   束ねる `DynamicalSystem`。

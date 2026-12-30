@@ -93,6 +93,7 @@ classDiagram
     <<trait>>
     +name() str
     +eval(t, state, epoch) ExternalLoads~S::Frame~
+    +eval_with_surface_loads(t, state, epoch, surface) ExternalLoads~S::Frame~
   }
 
   class HasBoundaries {
@@ -146,6 +147,11 @@ Key points:
   holds its direction fixed for a whole burn, which the of-date `Cirs` and
   `Teme` cannot honour, so it implements `Model` for `SimpleEci` and `Gcrs`
   rather than for every `F: Eci`.
+- A model that sums over the panels of a surface (`PanelDrag`, `PanelSrp`) also
+  implements `eval_with_surface_loads`, which returns what `eval` does and adds
+  the force on each panel, with the point it acts at, to a list. Telemetry asks
+  for it through `SpacecraftDynamics::load_breakdown`; the right-hand side calls
+  `eval` and collects nothing.
 - Systems come in three flavors — `OrbitalSystem`, `AttitudeSystem`,
   `SpacecraftDynamics` — each a `DynamicalSystem` that bundles a state with
   `Vec<Box<dyn Model<S>>>`.

@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use crate::boundary::{DeclaredBoundary, HasBoundaries};
 use crate::effector::{AugmentedState, AuxRegistry, ConstraintMode, EffectorInput, StateEffector};
-use crate::model::{EvalSegment, Model, eval_maybe_in_segment};
+use crate::model::{EvalSegment, HasAttitude, Model, SurfaceLoad, eval_maybe_in_segment};
 use crate::orbital::gravity::GravityField;
 use arika::epoch::Epoch;
 use arika::frame::{Eci, SimpleEci};
@@ -65,6 +65,12 @@ pub struct LoadBreakdown<'a> {
     pub accelerations: Vec<(&'a str, f64)>,
     /// Body-frame torques [N·m], one entry per model.
     pub torques: Vec<(&'a str, arika::frame::Vec3<arika::frame::Body>)>,
+    /// Body-frame forces [N], one entry per model. The gravity field is absent,
+    /// as it is from `torques`.
+    pub forces: Vec<(&'a str, arika::frame::Vec3<arika::frame::Body>)>,
+    /// The force on each panel, one entry per model. Empty for a model that
+    /// does not sum over panels, and for one with no force on any of them.
+    pub surface_loads: Vec<(&'a str, Vec<SurfaceLoad>)>,
 }
 
 impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
@@ -419,6 +425,18 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
         t: f64,
         state: &AugmentedState<SpacecraftState<F>>,
     ) -> Vec<(&str, ExternalLoads<F>)> {
+        self.breakdown_with(t, state, |m, epoch| m.eval(t, &state.plant, epoch))
+    }
+
+    /// Body of [`model_breakdown`](Self::model_breakdown), with the evaluation
+    /// left to the caller. `eval` is called for the models that act, which come
+    /// first in the answer; the propulsion that is switched off follows them.
+    fn breakdown_with(
+        &self,
+        t: f64,
+        state: &AugmentedState<SpacecraftState<F>>,
+        mut eval: impl FnMut(&dyn Model<SpacecraftState<F>>, Option<&Epoch>) -> ExternalLoads<F>,
+    ) -> Vec<(&str, ExternalLoads<F>)> {
         self.check_modes(state);
         let epoch = self.epoch_0.map(|e| e.add_si_seconds(t));
         let in_the_domain = mass_is_positive(state.plant.mass);
@@ -426,7 +444,7 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
         let mut breakdown: Vec<(&str, ExternalLoads<F>)> = self
             .models_to_evaluate(burning)
             .map(|m| {
-                let loads = m.eval(t, &state.plant, epoch.as_ref());
+                let loads = eval(m.as_ref(), epoch.as_ref());
                 (m.name(), keep_what_is_finite(loads, in_the_domain))
             })
             .collect();
@@ -487,7 +505,7 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
             .collect()
     }
 
-    /// Both breakdowns from one evaluation of every model.
+    /// Every breakdown from one evaluation of every model.
     ///
     /// `ExternalLoads` carries the acceleration and the torque together, so a
     /// caller that wants both — telemetry reporting one sample — has no reason
@@ -495,11 +513,15 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     /// shadow geometry is most of their cost, and a 22-panel spacecraft is
     /// 50 µs an evaluation.
     ///
-    /// The two halves are what
+    /// The accelerations and the torques are what
     /// [`acceleration_breakdown`](Self::acceleration_breakdown) and
     /// [`torque_breakdown`](Self::torque_breakdown) answer. Each of those
     /// projects from `model_breakdown` on its own, so a caller wanting one half
     /// does not build the other; this exists for the caller wanting both.
+    ///
+    /// The forces say where each model pushes the spacecraft, for a caller that
+    /// draws them on it. A state whose mass is not positive has none, as it has
+    /// no acceleration.
     pub fn load_breakdown(
         &self,
         t: f64,
@@ -509,17 +531,42 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
             .gravity
             .acceleration(self.mu, state.plant.orbit.position())
             .magnitude();
-        let breakdown = self.model_breakdown(t, state);
+        let mut panels = Vec::new();
+        let breakdown = self.breakdown_with(t, state, |m, epoch| {
+            let mut surface = Vec::new();
+            let loads = m.eval_with_surface_loads(t, &state.plant, epoch, &mut surface);
+            panels.push(surface);
+            loads
+        });
+        // The mass that turns an acceleration into a force: none where the
+        // breakdown took the acceleration out, which includes a mass of NaN.
+        let mass = if mass_is_positive(state.plant.mass) {
+            state.plant.mass
+        } else {
+            panels.clear();
+            0.0
+        };
+        panels.resize(breakdown.len(), Vec::new());
+
+        let to_body = state.plant.attitude_from_inertial();
         let mut accelerations = Vec::with_capacity(breakdown.len() + 1);
         accelerations.push(("gravity", grav));
         let mut torques = Vec::with_capacity(breakdown.len());
-        for (name, loads) in breakdown {
+        let mut forces = Vec::with_capacity(breakdown.len());
+        let mut surface_loads = Vec::with_capacity(breakdown.len());
+        for ((name, loads), surface) in breakdown.into_iter().zip(panels) {
             accelerations.push((name, loads.acceleration_inertial.magnitude()));
             torques.push((name, loads.torque_body));
+            // km/s² → m/s²
+            let force = to_body.transform(&loads.acceleration_inertial) * (mass * 1e3);
+            forces.push((name, force));
+            surface_loads.push((name, surface));
         }
         LoadBreakdown {
             accelerations,
             torques,
+            forces,
+            surface_loads,
         }
     }
 
@@ -2165,6 +2212,93 @@ mod tests {
         assert_eq!(torque[0].0, "only_model");
     }
 
+    /// The breakdown says where each model pushes the spacecraft, in its body
+    /// axes, whatever its attitude: a force along the inertial Y axis is one
+    /// along the body's X axis when the body is turned 90° about Z.
+    #[test]
+    fn the_breakdown_gives_each_models_force_in_the_body_frame() {
+        use crate::spacecraft::{PropellantPool, Thruster};
+
+        struct TwoPanels;
+        impl Model<SpacecraftState> for TwoPanels {
+            fn name(&self) -> &str {
+                "two_panels"
+            }
+            fn eval(&self, _: f64, _: &SpacecraftState, _: Option<&Epoch>) -> ExternalLoads {
+                ExternalLoads::acceleration(Vector3::new(0.0, 4e-6, 0.0))
+            }
+            fn eval_with_surface_loads(
+                &self,
+                t: f64,
+                state: &SpacecraftState,
+                epoch: Option<&Epoch>,
+                surface: &mut Vec<SurfaceLoad>,
+            ) -> ExternalLoads {
+                surface.extend([0, 3].map(|panel| SurfaceLoad {
+                    panel,
+                    point_body: FrameVec3::zeros(),
+                    force_body: FrameVec3::from_raw(Vector3::x()),
+                }));
+                self.eval(t, state, epoch)
+            }
+        }
+
+        let half = std::f64::consts::FRAC_PI_4;
+        let turned = SpacecraftState {
+            attitude: AttitudeState {
+                quaternion: Vector4::new(half.cos(), 0.0, 0.0, half.sin()),
+                angular_velocity: Vector3::zeros(),
+            },
+            ..sample_spacecraft()
+        };
+        // Boxed, as `orts::setup` installs them, and with a tank that has run
+        // dry: its thruster is not evaluated, and still has its place.
+        let boxed: Box<dyn Model<SpacecraftState>> = Box::new(TwoPanels);
+        let dynamics = SpacecraftDynamics::new(MU_EARTH, PointMass, symmetric_inertia(10.0))
+            .with_model(ConstantTorqueModel(Vector3::x()))
+            .with_model(boxed)
+            .with_effector(PropellantPool::new(100.0))
+            .with_propulsion(Thruster::new(10.0, 300.0, Vector3::x()));
+        let mut state = dynamics.initial_augmented_state(turned);
+        state.modes.fill(ConstraintMode::Lower);
+
+        let loads = dynamics.load_breakdown(0.0, &state);
+        let names = dynamics.model_names();
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(loads.forces[i].0, *name);
+            assert_eq!(loads.surface_loads[i].0, *name);
+        }
+        assert_eq!(loads.forces.len(), 3);
+        assert_eq!(loads.surface_loads.len(), 3);
+
+        // 500 kg × 4e-6 km/s² = 2 N
+        let force = loads.forces[1].1.into_inner();
+        assert!(
+            (force - Vector3::x() * 2.0).magnitude() < 1e-12,
+            "{force:?}"
+        );
+        assert_eq!(loads.forces[0].1.into_inner(), Vector3::zeros());
+        assert_eq!(loads.forces[2].1.into_inner(), Vector3::zeros());
+        let panels: Vec<Vec<usize>> = loads
+            .surface_loads
+            .iter()
+            .map(|(_, s)| s.iter().map(|load| load.panel).collect())
+            .collect();
+        assert_eq!(panels, [vec![], vec![0, 3], vec![]]);
+
+        // With no mass there is no acceleration to report, and no force.
+        for mass in [0.0, -1.0, f64::NAN] {
+            state.plant.mass = mass;
+            let loads = dynamics.load_breakdown(0.0, &state);
+            assert_eq!(
+                loads.forces[1].1.into_inner(),
+                Vector3::zeros(),
+                "{mass} kg"
+            );
+            assert!(loads.surface_loads.iter().all(|(_, s)| s.is_empty()));
+        }
+    }
+
     /// Both breakdowns come from one evaluation of every model, which is what
     /// telemetry reporting a sample needs: the panel models' shadow geometry is
     /// most of their cost, and evaluating them twice for one sample doubles it.
@@ -2204,6 +2338,7 @@ mod tests {
         let LoadBreakdown {
             accelerations,
             torques,
+            ..
         } = dynamics.load_breakdown(0.0, &state);
         assert_eq!(
             calls.load(Ordering::Relaxed),
