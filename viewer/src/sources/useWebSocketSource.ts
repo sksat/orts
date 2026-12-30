@@ -29,10 +29,12 @@ export const WS_SOURCE_ID = "ws-0";
 export interface UseWebSocketSourceOptions {
   wsUrl: string;
   /**
-   * Called when a server first says something the viewer can use, before that
-   * event is passed on. A socket that closes without it leaves the view alone.
+   * Called before the first event of data that replaces what is shown: when a
+   * server first says something the viewer can use, and when a run starts on a
+   * server that was idle. A socket that closes without an answer, and a run that
+   * ends, leave the view alone.
    */
-  onAnswer: () => void;
+  onReplace: () => void;
   handleEvent: (sourceId: string, event: SourceEvent) => void;
   /** For merging query_range responses with existing trail data */
   trailBuffers: Map<string, TrailBuffer>;
@@ -46,7 +48,7 @@ export interface WebSocketSourceResult {
   disconnect: () => void;
   isConnected: boolean;
   connection: WsConnection;
-  /** The socket is open and the server has answered (see `onAnswer`). */
+  /** The socket is open and the server has answered (see `onReplace`). */
   isAnswered: boolean;
   send: (msg: ClientMessage) => void;
   /** `pacing` left out runs at the server's default. */
@@ -67,7 +69,7 @@ export interface WebSocketSourceResult {
 export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocketSourceResult {
   const {
     wsUrl,
-    onAnswer,
+    onReplace,
     handleEvent: passOn,
     trailBuffers,
     simInfo,
@@ -85,16 +87,23 @@ export function useWebSocketSource(options: UseWebSocketSourceOptions): WebSocke
   // An error is not an answer: a refused `info` is reported as one.
   const awaitingAnswerRef = useRef(false);
   const [answered, setAnswered] = useState(false);
+  // Set until the next run's `info`, whatever statuses come in between.
+  const awaitingRunRef = useRef(false);
   const handleEvent = useCallback(
     (sourceId: string, event: SourceEvent) => {
       if (awaitingAnswerRef.current && event.kind !== "error") {
         awaitingAnswerRef.current = false;
+        awaitingRunRef.current = false;
         setAnswered(true);
-        onAnswer();
+        onReplace();
+      } else if (awaitingRunRef.current && event.kind === "info") {
+        awaitingRunRef.current = false;
+        onReplace();
       }
+      if (event.kind === "server-state" && event.state === "idle") awaitingRunRef.current = true;
       passOn(sourceId, event);
     },
-    [onAnswer, passOn],
+    [onReplace, passOn],
   );
 
   // WS → SourceEvent bridge callbacks

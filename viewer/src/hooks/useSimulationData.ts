@@ -20,6 +20,7 @@ import type { SourceKind } from "../sources/types.js";
 import { bufferSpansMore } from "../utils/bufferSpansMore.js";
 import { chartCursorTime } from "../utils/chartCursorTime.js";
 import { type ChartFetchPlayback, chartFetchWindow } from "../utils/chartFetchWindow.js";
+import type { TrailBuffer } from "../utils/TrailBuffer.js";
 import {
   commonEnd,
   countInRange,
@@ -40,6 +41,7 @@ const SATELLITE_CHART_COLORS = ["#00ff88", "#ff4488", "#44aaff", "#ffaa44", "#aa
 export interface UseSimulationDataOptions {
   simInfo: SimInfo | null;
   ingestBuffers: Map<string, IngestBufferType<OrbitPoint>>;
+  trailBuffers: Map<string, TrailBuffer>;
   chartBuffer: ChartBuffer;
   chartBufferVersion: number;
   playback: ChartFetchPlayback;
@@ -99,6 +101,7 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   const {
     simInfo,
     ingestBuffers,
+    trailBuffers,
     chartBuffer,
     chartBufferVersion,
     playback,
@@ -141,13 +144,36 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
   // `handleChartZoom`) so the zoom handler's closure can read it.
   const multiWorkerClientRef = useRef<MultiChartDataWorkerClient | null>(null);
 
-  // Keep singleIngestBufferRef pointing to the first satellite's buffer for single-sat mode
+  // Keep singleIngestBufferRef pointing to the first satellite's buffer for single-sat mode.
+  // The buffer appears with the satellite's first sample, which can come after the
+  // render that has its `simInfo`; `chartBufferVersion` is what says it is there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ingestBuffers` is a stable Map mutated in place; chartBufferVersion is the observational trigger.
   useEffect(() => {
     if (simInfo?.satellites.length === 1) {
       const buf = ingestBuffers.get(simInfo.satellites[0].id);
       if (buf) singleIngestBufferRef.current = buf as IngestBuffer<OrbitPoint>;
     }
-  }, [simInfo, ingestBuffers]);
+  }, [simInfo, ingestBuffers, chartBufferVersion]);
+
+  // A satellite added to a run of one moves the charts to the multi-satellite
+  // worker, which starts with empty tables. The first satellite's samples are in
+  // the single-satellite worker's table by then, so its buffer is filled again
+  // from the trail. By this effect the worker being replaced has stopped, so it
+  // cannot take them.
+  const singleRunBuffersRef = useRef<typeof ingestBuffers | null>(null);
+  useEffect(() => {
+    if (!isMultiSatellite) {
+      singleRunBuffersRef.current = simInfo ? ingestBuffers : null;
+      return;
+    }
+    if (singleRunBuffersRef.current === ingestBuffers) {
+      for (const [id, buf] of ingestBuffers) {
+        const trail = trailBuffers.get(id);
+        if (trail) buf.markRebuild([...trail.getAll()]);
+      }
+    }
+    singleRunBuffersRef.current = null;
+  }, [isMultiSatellite, simInfo, ingestBuffers, trailBuffers]);
 
   // Zoom state
   const [zoomAnswer, setZoomAnswer] = useState<ZoomAnswer<ChartDataMap> | null>(null);

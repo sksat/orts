@@ -2437,6 +2437,14 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- Starting a simulation after stopping one no longer adds its points to the last
+  one's trail and charts. A restarted run counts time from 0 again, so a
+  satellite with the same id got a trail that jumped back to the start and
+  charts that mixed the two runs. The last run stays on screen until the next
+  one starts, and is then replaced.
+- Pausing a simulation of one satellite that was started from the viewer no
+  longer leaves the charts empty. It did when the satellite's first sample
+  arrived after the viewer had drawn the new simulation.
 - Play on a loaded file that rests at its end starts it from the beginning. A
   file rests there once it has loaded, and Play then did nothing visible: the
   view reached the end again on the next frame and paused.

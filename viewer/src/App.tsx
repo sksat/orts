@@ -265,6 +265,7 @@ export function App() {
   const simData = useSimulationData({
     simInfo,
     ingestBuffers: ingestBuffersMap,
+    trailBuffers: trailBuffersMap,
     chartBuffer: runtimeChartBuffer,
     chartBufferVersion,
     playback: {
@@ -290,7 +291,7 @@ export function App() {
     wsUrl,
     // Not when the dial goes out: until the server answers, the data received
     // before the connection was lost stays on screen.
-    onAnswer: switchToServer,
+    onReplace: switchToServer,
     handleEvent,
     trailBuffers: trailBuffersMap,
     simInfo,
