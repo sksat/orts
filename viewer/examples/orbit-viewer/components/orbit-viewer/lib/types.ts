@@ -2,7 +2,10 @@ import type { OrbitControlsProps } from "@react-three/drei";
 import type { CSSProperties } from "react";
 import type { WebGLRendererParameters } from "three";
 import type { BodyDefinitions } from "../bodies.js";
+import type { CameraFrom } from "../cameraFrom.js";
 import type { DirectionVectorOptions } from "../directionVectors.js";
+import type { ModelClipProgress } from "../modelClips.js";
+import type { SatelliteModelSpec } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import type { TrailBufferLike } from "../utils/TrailBuffer.js";
 
@@ -80,8 +83,24 @@ export interface SatelliteBaseState {
   time?: number;
   /** Marker/trail colour as a 0xRRGGBB integer. Defaults to a palette colour. */
   color?: number;
-  /** Human-readable name. Used for 3D model lookup and labels. */
+  /** Human-readable name. Used for labels, and to find a built-in 3D model. */
   name?: string;
+  /**
+   * 3D model to draw this satellite with, in place of any built-in one. Omitted,
+   * a satellite the viewer has a model of (the ISS) gets that, and the others a
+   * marker — as does one whose model cannot be loaded.
+   */
+  model?: SatelliteModelSpec | undefined;
+  /**
+   * How far the model is through the animation clips in its glTF, by clip name:
+   * `{ Deploy: 0.5 }` draws it halfway through `Deploy`. Moving parts such as a
+   * deploying solar array paddle are drawn from this. The scene plays nothing on
+   * its own clock, so give the value for the time shown, in a new object when it
+   * changes. A clip left out leaves its parts where the glTF puts them, and one
+   * that moves what another given here moves is not shown if the glTF lists it
+   * later.
+   */
+  modelClipProgress?: ModelClipProgress | undefined;
   /**
    * Marker shape for this satellite. Overrides the scene-level
    * {@link OrbitSceneDataProps.defaultMarkerShape}; `null`/omitted falls through
@@ -264,6 +283,20 @@ export type ControlsProp = boolean | Partial<OrbitControlsProps>;
 export interface OrbitSceneProps extends OrbitSceneDataProps {
   /** Default orbit camera/controls. `true` (default) | `false` | an OrbitControls config. */
   controls?: ControlsProp;
+  /**
+   * Where the camera starts: from the scene centre toward the Sun
+   * (`{ direction: "sun" }`), or along a direction in the display frame
+   * (`{ direction: [x, y, z] }`; in the orbit frame +X in-track, +Y cross-track,
+   * +Z radial), optionally offset by `elevationDeg` / `azimuthDeg`. Placed each
+   * time the centre, the frame's orientation or the values given here change, and
+   * left to the reader's controls in between. Waits until the centred satellite
+   * has a position, and for the Sun until its direction is known (an epoch, and a
+   * central body arika can place). In the orbit frame the Sun goes round once per
+   * orbit, so a Sun placement stays on the Sun side only in an inertial frame.
+   * Omitted keeps the default placement. Needs the default camera package
+   * (`controls` not `false`).
+   */
+  cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
 }
@@ -299,6 +332,8 @@ export interface OrbitViewerProps extends OrbitSceneDataProps {
   };
   /** See {@link OrbitSceneProps.controls}. */
   controls?: ControlsProp;
+  /** See {@link OrbitSceneProps.cameraFrom}. */
+  cameraFrom?: CameraFrom;
   /** See {@link OrbitSceneProps.axes}. */
   axes?: boolean;
 }
@@ -351,8 +386,12 @@ export interface AttitudeBodyState {
   velocity?: Vec3;
   /** Seconds since the epoch, for the Sun direction and the body-fixed rotation. */
   time?: number;
-  /** Display name, also used to look up a 3D model. */
+  /** Display name, also used to find a built-in 3D model. */
   name?: string;
+  /** 3D model to draw it with, as {@link SatelliteBaseState.model}. */
+  model?: SatelliteModelSpec | undefined;
+  /** Where that model's moving parts are, as {@link SatelliteBaseState.modelClipProgress}. */
+  modelClipProgress?: ModelClipProgress | undefined;
   /** Marker colour as a hex number (e.g. `0x00ff88`). */
   color?: number;
   /** Marker shape override for a spacecraft with no 3D model. */

@@ -1,9 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { type AttitudeState, resolveAttitude } from "../attitude.js";
 import { getBodyRadius, resolveBodyDefinitions } from "../bodies.js";
 import { OrbitSceneContents } from "../components/OrbitSceneContents.js";
 import { IS_DEV } from "../env.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
+import { resolveModelSpec, type SatelliteModelConfig } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
 import { finiteOrNull } from "../utils/finite.js";
 import { useArikaReady } from "../wasm/useArikaReady.js";
@@ -54,6 +56,7 @@ export function OrbitScene({
   atmosphereScale,
   directionVectors,
   controls = true,
+  cameraFrom,
   axes = true,
 }: OrbitSceneProps) {
   // The epoch, brought to a number the WASM can be called with.
@@ -119,6 +122,23 @@ export function OrbitScene({
     return map;
   }, [satellites]);
 
+  // The models callers supplied; the renderer looks up a built-in one for the rest.
+  const satelliteModels = useMemo(() => {
+    const map = new Map<string, SatelliteModelConfig>();
+    for (const sat of satellites) {
+      if (sat.model != null) map.set(sat.id, resolveModelSpec(sat.model));
+    }
+    return map;
+  }, [satellites]);
+
+  const satelliteClipProgress = useMemo(() => {
+    const map = new Map<string, ModelClipProgress>();
+    for (const sat of satellites) {
+      if (sat.modelClipProgress != null) map.set(sat.id, sat.modelClipProgress);
+    }
+    return map;
+  }, [satellites]);
+
   // Per-satellite colour overrides from the public SatelliteState.color.
   const satelliteColors = useMemo(() => {
     const map = new Map<string, number | undefined>();
@@ -180,6 +200,11 @@ export function OrbitScene({
   // Dev/E2E-only: expose per-satellite trail buffer state so E2E can prove that
   // advancing `time` (or appending points) does not rebuild the trail — a stable
   // `generation` means no full GPU re-upload. See tests/orbit-viewer-lib.spec.ts.
+  // `satellite` is the point the scene is given for a satellite (what playback
+  // chose, before the scene places it), read through a ref so the hook is not
+  // re-installed every frame.
+  const satellitePositionsRef = useRef(satellitePositions);
+  satellitePositionsRef.current = satellitePositions;
   useEffect(() => {
     if (!IS_DEV) return;
     const w = window as unknown as Record<string, unknown>;
@@ -187,6 +212,10 @@ export function OrbitScene({
       trail: (id: string) => {
         const b = trailBuffers.get(id);
         return b ? { length: b.length, generation: b.generation } : null;
+      },
+      satellite: (id: string) => {
+        const p = satellitePositionsRef.current.get(id);
+        return p ? { t: p.t, x: p.x, y: p.y, z: p.z } : null;
       },
     };
     return () => {
@@ -201,6 +230,8 @@ export function OrbitScene({
       satellitePositions={satellitePositions}
       satelliteAttitudes={satelliteAttitudes}
       satelliteNames={satelliteNames}
+      satelliteModels={satelliteModels}
+      satelliteClipProgress={satelliteClipProgress}
       satelliteColors={satelliteColors}
       satelliteShapes={satelliteShapes}
       defaultMarkerShape={defaultMarkerShape}
@@ -216,6 +247,7 @@ export function OrbitScene({
       textureRevision={textureVersion}
       directionVectors={directionVectors}
       controls={controls}
+      cameraFrom={cameraFrom}
       axes={axes}
     />
   );

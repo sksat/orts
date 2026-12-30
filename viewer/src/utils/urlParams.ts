@@ -1,4 +1,5 @@
 import type { TimeRange } from "@sksat/uneri";
+import { type CentralBodyChoice, DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "../bodies.js";
 import type { CameraFrom } from "../cameraFrom.js";
 import type { ModelClipSchedule } from "../modelClips.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
@@ -32,6 +33,39 @@ export function writeViewParam(view: "orbit" | "attitude"): void {
   const params = new URLSearchParams(window.location.search);
   if (view === "orbit") params.delete("view");
   else params.set("view", view);
+  const qs = params.toString();
+  history.replaceState(
+    null,
+    "",
+    qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+  );
+}
+
+/**
+ * Read the `body` query parameter: the central body shown until a source says
+ * which one it has. A name the viewer has no body of means the Earth, with a
+ * warning.
+ */
+export function readBodyParam(): CentralBodyChoice {
+  const raw = new URLSearchParams(window.location.search).get("body");
+  if (raw == null || raw === "") return DEFAULT_CENTRAL_BODY;
+  const id = raw.toLowerCase();
+  if (!Object.keys(DEFAULT_BODIES).includes(id)) {
+    const known = Object.keys(DEFAULT_BODIES).join(", ");
+    console.warn(`[body] unknown central body "${raw}" (expected one of: ${known})`);
+    return DEFAULT_CENTRAL_BODY;
+  }
+  return { id, radiusKm: DEFAULT_BODIES[id].radiusKm };
+}
+
+/**
+ * Write the central body into the URL query string, so a link or a reload keeps
+ * it. The Earth is the default and is written as no parameter.
+ */
+export function writeBodyParam(id: string): void {
+  const params = new URLSearchParams(window.location.search);
+  if (id === DEFAULT_CENTRAL_BODY.id) params.delete("body");
+  else params.set("body", id);
   const qs = params.toString();
   history.replaceState(
     null,

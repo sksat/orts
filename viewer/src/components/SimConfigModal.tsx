@@ -7,6 +7,8 @@ import styles from "./SimConfigModal.module.css";
 interface SimConfigModalProps {
   isOpen: boolean;
   onStart: (config: SimConfig, pacing?: Pacing) => void;
+  /** The central body the form opens with. */
+  initialBody: string;
   /** The server's default pacing, or null while it is not known. */
   serverDefaultPacing: Pacing | null;
   onClose: () => void;
@@ -15,6 +17,7 @@ interface SimConfigModalProps {
 export function SimConfigModal({
   isOpen,
   onStart,
+  initialBody,
   serverDefaultPacing,
   onClose,
 }: SimConfigModalProps) {
@@ -42,7 +45,12 @@ export function SimConfigModal({
         if (e.target === e.currentTarget) close();
       }}
     >
-      <SimConfigForm onStart={onStart} onCancel={close} serverDefaultPacing={serverDefaultPacing} />
+      <SimConfigForm
+        onStart={onStart}
+        onCancel={close}
+        initialBody={initialBody}
+        serverDefaultPacing={serverDefaultPacing}
+      />
     </dialog>
   );
 }

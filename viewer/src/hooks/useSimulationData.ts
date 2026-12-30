@@ -114,10 +114,13 @@ export function useSimulationData(options: UseSimulationDataOptions): Simulation
 
   // Orbit schema (shared by single & multi-satellite Workers). A `SimInfo` has
   // been resolved against a body already, so its `mu` and radius are taken as
-  // they are. The schema's own Earth defaults stand in only while no source has
-  // reported one, where there is no body yet to be wrong about.
-  const mu = simInfo?.mu;
-  const bodyRadius = simInfo?.central_body_radius;
+  // they are. A run that ended leaves its samples on screen without its `simInfo`,
+  // so the last one's are kept. The schema's own Earth defaults stand in only until
+  // the first source reports one, where there is no body yet to be wrong about.
+  const lastSimInfoRef = useRef(simInfo);
+  if (simInfo) lastSimInfoRef.current = simInfo;
+  const mu = lastSimInfoRef.current?.mu;
+  const bodyRadius = lastSimInfoRef.current?.central_body_radius;
   const orbitSchema = useMemo(
     () =>
       mu == null || bodyRadius == null ? createOrbitSchema() : createOrbitSchema(mu, bodyRadius),

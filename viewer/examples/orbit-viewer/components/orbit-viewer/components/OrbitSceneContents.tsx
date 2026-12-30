@@ -3,24 +3,32 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { type AttitudeState, resolveAttitude } from "../attitude.js";
-import {
-  type BodyDefinitions,
-  DEFAULT_BODIES,
-  entityPathToBodyId,
-  getBodyRadius,
-} from "../bodies.js";
+import { type BodyDefinitions, DEFAULT_BODIES, getBodyRadius } from "../bodies.js";
+import { type CameraFrom, cameraDirectionFrom, trackedCameraDirectionFrom } from "../cameraFrom.js";
 import { type DirectionVectorOptions, resolveDirectionVectors } from "../directionVectors.js";
 import { displayPosition, displayRotation, resolveDisplayFrame } from "../displayFrame.js";
 import {
+  cameraFarPlane,
   computeSceneAmplification,
   type DisplayScaleProfile,
   getDisplayScaleProfile,
 } from "../displayScale.js";
+import { celestialBodyId, entityKind, isSatellite } from "../entityKind.js";
 import { IS_DEV } from "../env.js";
 import { resolveSceneFrame } from "../frameResolve.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
-import { DEFAULT_FRAME, isLegacyEcef, type ReferenceFrame } from "../referenceFrame.js";
-import { getSatelliteModelConfig } from "../satelliteModels.js";
+import {
+  DEFAULT_FRAME,
+  encodeCenterKey,
+  isLegacyEcef,
+  type ReferenceFrame,
+} from "../referenceFrame.js";
+import {
+  getSatelliteModelConfig,
+  type SatelliteModelConfig,
+  useSatelliteModelFailures,
+} from "../satelliteModels.js";
 import { type MarkerShape, resolveMarkerShape } from "../satelliteShapes.js";
 import { computeCameraUp, computeLvlhAxes, type LvlhAxes, SCENE_UP } from "../sceneFrame.js";
 import {
@@ -35,7 +43,7 @@ import { body_orientation, earth_rotation_angle } from "../wasm/arikaInit.js";
 import { CelestialBody } from "./CelestialBody.js";
 import { DirectionArrows } from "./DirectionArrows.js";
 import { OrbitTrail } from "./OrbitTrail.js";
-import { buildRenderEntries } from "./renderEntries.js";
+import { bodySources, buildRenderEntries, paletteIndices } from "./renderEntries.js";
 import { Satellite } from "./Satellite.js";
 import { AMBIENT_INTENSITY, SunLighting, useSunLighting } from "./SunLighting.js";
 
@@ -187,31 +195,87 @@ function SmoothOriginGroup({
  * Dynamically updates camera near/far planes based on the active display scale profile.
  * Must be rendered inside the Canvas tree.
  */
-function CameraConfigurator({ profile }: { profile: DisplayScaleProfile }) {
+function CameraConfigurator({
+  profile,
+  amplification,
+}: {
+  profile: DisplayScaleProfile;
+  /** How many times larger than body-centred the environment is drawn. */
+  amplification: number;
+}) {
   const { camera } = useThree();
+  const far = cameraFarPlane(profile, amplification);
 
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.near = profile.cameraNear;
-      camera.far = profile.cameraFar;
+      camera.far = far;
       camera.updateProjectionMatrix();
     }
-  }, [camera, profile.cameraNear, profile.cameraFar]);
+  }, [camera, profile.cameraNear, far]);
 
   return null;
 }
 
+type OrbitControlsHandle = React.ComponentRef<typeof OrbitControls>;
+
+/**
+ * A direction the camera is placed along when a frame is entered, in place of
+ * the profile's default. `key` names the frame it was resolved in: the camera is
+ * placed again when the key changes, and not when only `direction` does.
+ */
+interface CameraAim {
+  key: string;
+  direction: [number, number, number];
+}
+
+/** Update the controls without `onChange` hearing of it. */
+function updateUnreported(controls: OrbitControlsHandle): void {
+  const { dispatchEvent } = controls;
+  controls.dispatchEvent = () => {};
+  controls.update();
+  controls.dispatchEvent = dispatchEvent;
+}
+
+/**
+ * Drop the motion a drag left for damping to play out, which would carry a
+ * camera placed now away again. The controls clear it in an undamped update,
+ * which also moves the camera and its target by that motion, and the camera to
+ * within their distance limits. That pose is never drawn, so it is put back and
+ * not reported to `onChange`.
+ */
+function stopDamping(controls: OrbitControlsHandle): void {
+  const { enableDamping, object: camera } = controls;
+  const position = camera.position.clone();
+  const target = controls.target.clone();
+  controls.enableDamping = false;
+  updateUnreported(controls);
+  controls.enableDamping = enableDamping;
+  camera.position.copy(position);
+  controls.target.copy(target);
+}
+
 /**
  * Snaps camera position when transitioning between display scale profiles.
- * Uses the profile's default direction if specified, otherwise keeps current direction.
+ * Uses the aim if one is given, else the profile's default direction if
+ * specified, otherwise keeps current direction. An aim also snaps when it first
+ * arrives and whenever its key changes.
  * Runs at useFrame priority -2 (before CameraLvlhTracker at -1).
  */
 function CameraDistanceTransition({
   profile,
   overrideDistance,
+  aim,
+  controlsRef,
+  keepTarget,
 }: {
   profile: DisplayScaleProfile;
   overrideDistance?: number;
+  aim?: CameraAim | null;
+  /** The controls to still, and point back at the scene centre. */
+  controlsRef: React.RefObject<OrbitControlsHandle | null>;
+  /** Leave the point the controls look at alone: the caller chose it. */
+  keepTarget: boolean;
 }) {
   const { camera } = useThree();
   // Empty sentinel so the first frame also snaps to the active profile's default
@@ -221,20 +285,44 @@ function CameraDistanceTransition({
   // profile's framing. (Body-centred uses defaultCameraDirection=null, so the
   // initial snap only normalises distance and leaves the app's view unchanged.)
   const prevKeyRef = useRef("");
+  // The key of the aim last placed along, so an aim snaps once per frame entered
+  // rather than every time the Sun direction it follows is recomputed. Cleared
+  // while there is no aim, so an aim that returns (a source that lost its epoch
+  // or the centre's position and got it back) places the camera again.
+  const prevAimKeyRef = useRef<string | null>(null);
 
   useFrame(() => {
     const key = `${profile.name}:${overrideDistance ?? ""}`;
-    if (key !== prevKeyRef.current) {
+    const aimKey = aim?.key ?? null;
+    if (aimKey == null) prevAimKeyRef.current = null;
+    if (key !== prevKeyRef.current || (aim != null && aimKey !== prevAimKeyRef.current)) {
       prevKeyRef.current = key;
+      prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
-      if (profile.defaultCameraDirection) {
-        const [dx, dy, dz] = profile.defaultCameraDirection;
+      const controls = controlsRef.current;
+      if (controls) {
+        stopDamping(controls);
+        // A pan moved the point the controls look at, by an offset in the frame
+        // that is being left; the camera is placed around the centre of this one.
+        if (!keepTarget) controls.target.set(0, 0, 0);
+      }
+      const direction = aim?.direction ?? profile.defaultCameraDirection;
+      if (direction) {
+        const [dx, dy, dz] = direction;
         camera.position.set(dx * d, dy * d, dz * d);
       } else {
         const dir = camera.position.clone().normalize();
         if (dir.length() > 0) {
           camera.position.copy(dir.multiplyScalar(d));
         }
+      }
+      if (controls) {
+        // Enabled controls hold the camera to their distance limits before it is
+        // drawn, so do that first and report the pose that is drawn. Disabled ones
+        // never update, and the limits do not apply to them.
+        if (controls.enabled) updateUnreported(controls);
+        else camera.lookAt(controls.target);
+        controls.dispatchEvent({ type: "change", target: controls });
       }
     }
   }, -2);
@@ -365,6 +453,10 @@ export interface OrbitSceneContentsProps {
   referenceFrame?: ReferenceFrame;
   /** Per-satellite metadata for model lookup. */
   satelliteNames?: Map<string, string | null>;
+  /** Models the caller supplied, by satellite id. */
+  satelliteModels?: Map<string, SatelliteModelConfig>;
+  /** Where each satellite's model is in its animation clips. */
+  satelliteClipProgress?: Map<string, ModelClipProgress>;
   /** Per-satellite marker/trail colour override (0xRRGGBB); falls back to the palette. */
   satelliteColors?: Map<string, number | undefined>;
   /** Per-satellite marker shape override; falls back to {@link defaultMarkerShape} then auto. */
@@ -387,6 +479,8 @@ export interface OrbitSceneContentsProps {
    * caller is responsible for camera placement, near/far, and `camera.up`.
    */
   controls?: boolean | Partial<OrbitControlsProps>;
+  /** Where the camera starts; see `OrbitSceneProps.cameraFrom`. Omitted keeps the profile's default. */
+  cameraFrom?: CameraFrom;
   /** Render the reference axes helper. Default `true`. */
   axes?: boolean;
   /**
@@ -431,6 +525,8 @@ export function OrbitSceneContents({
   epochJd,
   referenceFrame = DEFAULT_FRAME,
   satelliteNames,
+  satelliteModels,
+  satelliteClipProgress,
   satelliteColors,
   satelliteShapes,
   satelliteSimShapes,
@@ -439,6 +535,7 @@ export function OrbitSceneContents({
   textureRevision,
   textureBaseUrl,
   controls = true,
+  cameraFrom,
   axes = true,
   directionVectors,
 }: OrbitSceneContentsProps) {
@@ -453,8 +550,9 @@ export function OrbitSceneContents({
     referenceFrame.center.type === "satellite" ? referenceFrame.center.id : null;
 
   // Detect if centered entity is a celestial body
-  const centeredBodyId =
-    centeredSatId != null ? entityPathToBodyId(centeredSatId, bodyDefinitions) : null;
+  const centeredBodyId = centeredSatId != null ? celestialBodyId(centeredSatId) : null;
+
+  const controlsRef = useRef<OrbitControlsHandle>(null);
 
   // Display scale profile for the current view center
   const displayProfile = useMemo(
@@ -484,8 +582,13 @@ export function OrbitSceneContents({
         })()
       : false;
 
+  // A model that fails to load is looked up as absent from then on, which changes
+  // the amplification below and the arrows' sizes; this renders again when one does.
+  const modelFailures = useSatelliteModelFailures();
+
   // Scene amplification: scale up environment to show correct proportions
   // relative to the satellite's exaggerated model at origin.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `modelFailures` is not read, but a failure changes what `getSatelliteModelConfig` answers.
   const sceneAmplification = useMemo(() => {
     if (!isSatCentered || centeredSatId == null) return 1;
     // Body entities (Moon, Sun, etc.) don't need satellite amplification
@@ -496,15 +599,21 @@ export function OrbitSceneContents({
     // proportions belonging to a spacecraft that is not on screen.
     const modelConfig = centredAttitudeRefused
       ? null
-      : getSatelliteModelConfig(centeredSatId, satelliteNames?.get(centeredSatId));
+      : getSatelliteModelConfig(
+          centeredSatId,
+          satelliteNames?.get(centeredSatId),
+          satelliteModels?.get(centeredSatId),
+        );
     return computeSceneAmplification(modelConfig, centralBodyRadius);
   }, [
     isSatCentered,
     centeredSatId,
     centeredBodyId,
     satelliteNames,
+    satelliteModels,
     centralBodyRadius,
     centredAttitudeRefused,
+    modelFailures,
   ]);
 
   // Effective scale radius: smaller when amplified, so positions appear larger
@@ -520,7 +629,7 @@ export function OrbitSceneContents({
           const p = satellitePositions?.get(id);
           return p ? { position: [p.x, p.y, p.z], velocity: [p.vx, p.vy, p.vz] } : null;
         },
-        (id) => entityPathToBodyId(id, bodyDefinitions) != null,
+        (id) => celestialBodyId(id) != null,
       ),
     [referenceFrame, satellitePositions, bodyDefinitions],
   );
@@ -530,11 +639,16 @@ export function OrbitSceneContents({
   useEffect(() => {
     if (!IS_DEV) return;
     const w = window as unknown as Record<string, unknown>;
-    w.__debug_scene_frame = { lvlhActive, cameraTracking, originPosition };
+    w.__debug_scene_frame = {
+      orientation: referenceFrame.orientation,
+      lvlhActive,
+      cameraTracking,
+      originPosition,
+    };
     return () => {
       delete w.__debug_scene_frame;
     };
-  }, [lvlhActive, cameraTracking, originPosition]);
+  }, [referenceFrame.orientation, lvlhActive, cameraTracking, originPosition]);
 
   // The epoch the Sun direction and the body rotation are evaluated at.
   //
@@ -578,6 +692,57 @@ export function OrbitSceneContents({
     displayFrame: sceneDisplayFrame,
     sceneAmplification,
   });
+
+  // The camera's starting direction when `cameraFrom` asks for one. Held back,
+  // around a satellite, until the satellite has a position, and for the Sun side
+  // until the Sun direction comes from an ephemeris: before then the display
+  // frame is not the one the view settles in, or the Sun is a guess, and a
+  // placement made then would be kept. The key is the centre, the central body (a
+  // centre on it does not say which body it is), the orientation asked for, the
+  // axes the aim is read in and what `cameraFrom` says, so the camera is placed
+  // again when one changes and not when the Sun direction or the orbit frame
+  // turns. `cameraFrom` counts by value: written inline, it is a new object on
+  // every render.
+  const hasOrigin = originPosition != null;
+  // The axes the camera turns with where the scene itself is not drawn in the
+  // orbit frame. Null too when no velocity gives them; the aim is then read in the
+  // axes the scene is drawn in, until one does.
+  const trackedAxes = useMemo(
+    () => (cameraTracking ? computeLvlhAxes(originPosition, originVelocity) : null),
+    [cameraTracking, originPosition, originVelocity],
+  );
+  const cameraAim = useMemo<CameraAim | null>(() => {
+    if (cameraFrom == null) return null;
+    if (cameraFrom.direction === "sun" && !sunDirectionIsComputed) return null;
+    if (isSatCentered && !hasOrigin) return null;
+    const sun: [number, number, number] = [sunDirection.x, sunDirection.y, sunDirection.z];
+    const direction = trackedAxes
+      ? trackedCameraDirectionFrom(sun, cameraFrom, trackedAxes)
+      : cameraDirectionFrom(sun, cameraFrom);
+    if (direction == null) return null;
+    const from = [cameraFrom.direction, cameraFrom.elevationDeg ?? 0, cameraFrom.azimuthDeg ?? 0];
+    return {
+      key: JSON.stringify([
+        encodeCenterKey(referenceFrame.center),
+        centralBody,
+        referenceFrame.orientation,
+        trackedAxes ? "tracked" : sceneDisplayFrame.kind,
+        from,
+      ]),
+      direction,
+    };
+  }, [
+    cameraFrom,
+    sunDirectionIsComputed,
+    isSatCentered,
+    hasOrigin,
+    sunDirection,
+    referenceFrame.center,
+    centralBody,
+    referenceFrame.orientation,
+    trackedAxes,
+    sceneDisplayFrame.kind,
+  ]);
 
   // Earth rotation angle for the mesh: ERA in ECI, 0 in ECEF (Earth is static)
   const earthRotation = isEcef ? 0 : era;
@@ -639,6 +804,11 @@ export function OrbitSceneContents({
   // Satellites are rendered from the union of trails and positions, so one given
   // only a position (no trail) still shows a marker.
   const renderEntries = buildRenderEntries(trailBuffers, satellitePositions);
+  const paletteIndexOf = paletteIndices(renderEntries);
+  const colorOf = (id: string): number =>
+    satelliteColors?.get(id) ??
+    SATELLITE_COLORS[(paletteIndexOf.get(id) ?? 0) % SATELLITE_COLORS.length];
+  const bodySourceIds = bodySources(renderEntries, finiteOrNull(time) ?? simTime, centeredSatId);
 
   return (
     <>
@@ -646,12 +816,19 @@ export function OrbitSceneContents({
           bring-your-own-Canvas caller can take over the camera entirely. */}
       {controlsEnabled && (
         <>
-          <CameraConfigurator profile={displayProfile} />
+          <CameraConfigurator
+            profile={displayProfile}
+            amplification={lvlhActive ? sceneAmplification : 1}
+          />
           <CameraDistanceTransition
             profile={displayProfile}
             overrideDistance={cameraDistanceOverride}
+            aim={cameraAim}
+            controlsRef={controlsRef}
+            keepTarget={controlsProps?.target != null}
           />
           <OrbitControls
+            ref={controlsRef}
             enableDamping
             dampingFactor={0.1}
             minDistance={displayProfile.minDistance}
@@ -659,8 +836,11 @@ export function OrbitSceneContents({
             {...controlsProps}
           />
           {/* Camera co-rotation only when the kernel asked for it (local-orbital
-              approximated by the camera); an inertial centre keeps star-fixed axes. */}
+              approximated by the camera); an inertial centre keeps star-fixed axes.
+              Keyed by the aim: a camera just placed starts from the frame it was
+              placed in, where the turn left over from the last one would move it. */}
           <CameraLvlhTracker
+            key={cameraAim?.key}
             originPosition={cameraTracking ? originPosition : null}
             originVelocity={originVelocity}
             lvlhActive={lvlhActive}
@@ -675,11 +855,8 @@ export function OrbitSceneContents({
         (() => {
           const pos = satellitePositions?.get(centeredSatId);
           if (!pos) return null;
-          const idx = renderEntries.findIndex((e) => e.satId === centeredSatId);
-          const color =
-            satelliteColors?.get(centeredSatId) ??
-            SATELLITE_COLORS[(idx < 0 ? 0 : idx) % SATELLITE_COLORS.length];
-          const centeredBodyId = entityPathToBodyId(centeredSatId, bodyDefinitions);
+          const color = colorOf(centeredSatId);
+          const centeredBodyId = celestialBodyId(centeredSatId);
           if (centeredBodyId != null) {
             // Render as CelestialBody at origin with physical radius + IAU orientation
             const bodyRadiusKm = getBodyRadius(centeredBodyId, bodyDefinitions);
@@ -705,6 +882,8 @@ export function OrbitSceneContents({
               </group>
             );
           }
+          // A bare trajectory is its trail alone, centred or not.
+          if (!isSatellite(centeredSatId)) return null;
           // Resolved above, where the environment's scale reads it too.
           const attitudeRefused = centredAttitudeRefused;
           const shape = resolveMarkerShape({
@@ -762,7 +941,7 @@ export function OrbitSceneContents({
           // size of the ISS, well outside it.
           const centredModel = attitudeRefused
             ? null
-            : getSatelliteModelConfig(centeredSatId, satName);
+            : getSatelliteModelConfig(centeredSatId, satName, satelliteModels?.get(centeredSatId));
           const visualSpan = resolveVisualSpan({
             modelConfig: centredModel,
             markerSize: defaultMarkerSize(shape),
@@ -778,6 +957,8 @@ export function OrbitSceneContents({
                 sceneTime={simTime}
                 satId={centeredSatId}
                 satName={satName}
+                model={satelliteModels?.get(centeredSatId)}
+                modelClipProgress={satelliteClipProgress?.get(centeredSatId)}
                 originPosition={originPosition}
                 lvlhAxes={lvlhAxes}
                 markerShape={shape}
@@ -824,13 +1005,14 @@ export function OrbitSceneContents({
           bodyDefinitions={bodyDefinitions}
         />
 
-        {/* One entry per satellite that has a trail and/or a position. */}
-        {renderEntries.map(({ satId, buf, pos }, index) => {
-          const color =
-            satelliteColors?.get(satId) ?? SATELLITE_COLORS[index % SATELLITE_COLORS.length];
+        {/* One entry per entity that has a trail and/or a position. A celestial
+            body is drawn as itself, and an entity that is neither that nor a
+            satellite is its trail alone. */}
+        {renderEntries.map(({ satId, buf, pos }) => {
+          const color = colorOf(satId);
           const isCenteredSat = satId === centeredSatId;
           const trailScale = lvlhActive ? effectiveScaleRadius : centralBodyRadius;
-          const bodyId = entityPathToBodyId(satId, bodyDefinitions);
+          const kind = entityKind(satId);
           // Resolved once for this satellite: the marker's shape and whether a
           // refused attitude overrides it are two readings of one state.
           const attitude = attitudeOf(satId, pos, satelliteAttitudes);
@@ -853,23 +1035,26 @@ export function OrbitSceneContents({
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                 />
               )}
-              {pos && !isCenteredSat && bodyId != null && (
-                <SecondaryBody
-                  bodyId={bodyId}
-                  position={pos}
-                  scaleRadius={trailScale}
-                  sunDirection={sunDirection}
-                  referenceFrame={referenceFrame}
-                  epochJd={epochJd}
-                  sceneTime={simTime}
-                  originPosition={lvlhActive ? originPosition : null}
-                  lvlhAxes={lvlhActive ? lvlhAxes : null}
-                  textureRevision={textureRevision}
-                  textureBaseUrl={textureBaseUrl}
-                  bodyDefinitions={bodyDefinitions}
-                />
-              )}
-              {pos && !isCenteredSat && bodyId == null && (
+              {pos &&
+                !isCenteredSat &&
+                kind.type === "celestialBody" &&
+                bodySourceIds.get(kind.bodyId) === satId && (
+                  <SecondaryBody
+                    bodyId={kind.bodyId}
+                    position={pos}
+                    scaleRadius={trailScale}
+                    sunDirection={sunDirection}
+                    referenceFrame={referenceFrame}
+                    epochJd={epochJd}
+                    sceneTime={simTime}
+                    originPosition={lvlhActive ? originPosition : null}
+                    lvlhAxes={lvlhActive ? lvlhAxes : null}
+                    textureRevision={textureRevision}
+                    textureBaseUrl={textureBaseUrl}
+                    bodyDefinitions={bodyDefinitions}
+                  />
+                )}
+              {pos && !isCenteredSat && kind.type === "satellite" && (
                 <Satellite
                   position={pos}
                   scaleRadius={trailScale}
@@ -879,6 +1064,8 @@ export function OrbitSceneContents({
                   sceneTime={simTime}
                   satId={satId}
                   satName={satelliteNames?.get(satId)}
+                  model={satelliteModels?.get(satId)}
+                  modelClipProgress={satelliteClipProgress?.get(satId)}
                   originPosition={lvlhActive ? originPosition : null}
                   lvlhAxes={lvlhActive ? lvlhAxes : null}
                   markerShape={resolveMarkerShape({

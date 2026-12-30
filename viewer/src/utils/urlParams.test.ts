@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_BODIES, DEFAULT_CENTRAL_BODY } from "../bodies.js";
 import { DEFAULT_MODEL_DISPLAY_SPAN, resolveModelSpec } from "../satelliteModels.js";
 import {
+  readBodyParam,
   readCameraFromParam,
   readCenterParam,
   readSatelliteFrameParam,
@@ -8,6 +10,7 @@ import {
   readTimeRangeParam,
   readViewParam,
   satModelFor,
+  writeBodyParam,
   writeCenterParam,
   writeFrameParam,
   writeTimeRangeParam,
@@ -154,6 +157,51 @@ describe("view param", () => {
     writeViewParam("orbit");
     expect(readTimeRangeParam()).toBe(600);
     expect(window.location.search).toContain("satShape=axes-cube");
+  });
+});
+
+describe("readBodyParam / writeBodyParam", () => {
+  beforeEach(() => {
+    history.replaceState(null, "", "/");
+  });
+
+  it("is the Earth when absent or empty", () => {
+    expect(readBodyParam()).toEqual(DEFAULT_CENTRAL_BODY);
+    history.replaceState(null, "", "/?body=");
+    expect(readBodyParam()).toEqual(DEFAULT_CENTRAL_BODY);
+  });
+
+  it("reads a body with its radius, in any letter case", () => {
+    const moon = { id: "moon", radiusKm: DEFAULT_BODIES.moon.radiusKm };
+    for (const raw of ["moon", "Moon", "MOON"]) {
+      history.replaceState(null, "", `/?body=${raw}`);
+      expect(readBodyParam(), raw).toEqual(moon);
+    }
+  });
+
+  it("warns about a body it does not have and shows the Earth", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // `constructor` is a key every object inherits, not a body.
+      for (const raw of ["jupiter", "constructor"]) {
+        warn.mockClear();
+        history.replaceState(null, "", `/?body=${raw}`);
+        expect(readBodyParam(), raw).toEqual(DEFAULT_CENTRAL_BODY);
+        expect(warn, raw).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("round-trips a body, omits the Earth and leaves the other params alone", () => {
+    history.replaceState(null, "", "/?view=attitude");
+    writeBodyParam("mars");
+    expect(readBodyParam().id).toBe("mars");
+    expect(readViewParam()).toBe("attitude");
+
+    writeBodyParam("earth");
+    expect(window.location.search).toBe("?view=attitude");
   });
 });
 

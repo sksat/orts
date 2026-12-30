@@ -5,12 +5,13 @@
  * Pure and React-free so it can be unit-tested directly; {@link useSimInfoDerived}
  * wraps it in a `useMemo` for referential stability across renders.
  */
+import { type CentralBodyChoice, DEFAULT_CENTRAL_BODY } from "./bodies.js";
 import type { SimInfo } from "./hooks/useWebSocket.js";
 
 export interface DerivedSimInfo {
-  /** Central body id (default "earth" when no simInfo). */
+  /** Central body id: the source's, or the idle one when no simInfo. */
   centralBody: string;
-  /** Central body radius in km (default Earth equatorial radius). */
+  /** That body's radius in km. */
   centralBodyRadius: number;
   /** Epoch as Julian Date, or undefined when unset. */
   epochJd: number | undefined;
@@ -22,14 +23,14 @@ export interface DerivedSimInfo {
   activeTorqueModels: string[];
 }
 
-/** Default central body radius (Earth equatorial radius, km). */
-const DEFAULT_CENTRAL_BODY_RADIUS = 6378.137;
-
-export function deriveSimInfo(simInfo: SimInfo | null): DerivedSimInfo {
+export function deriveSimInfo(
+  simInfo: SimInfo | null,
+  idleBody: CentralBodyChoice = DEFAULT_CENTRAL_BODY,
+): DerivedSimInfo {
   if (!simInfo) {
     return {
-      centralBody: "earth",
-      centralBodyRadius: DEFAULT_CENTRAL_BODY_RADIUS,
+      centralBody: idleBody.id,
+      centralBodyRadius: idleBody.radiusKm,
       epochJd: undefined,
       satelliteNames: undefined,
       activePerturbations: [],

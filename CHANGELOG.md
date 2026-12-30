@@ -2288,6 +2288,13 @@ section is subdivided by package.
   `satModelClip=Deploy,600,30` in the URL plays the clip `Deploy` over the 30 s
   from t = 600 s, and seeking shows the model as it is at that time. In the
   library, `modelClipProgress` says how far through each clip a spacecraft is.
+- The viewer can open on the Moon, Mars or the Sun as well as the Earth, with
+  `?body=moon` in the URL or the Body choice in the frame panel. The Earth used
+  to be drawn until a simulation or a file was loaded. The simulation config
+  dialog has the same choice, for an orbit given by altitude and inclination
+  about any of the four; the presets and TLEs stay Earth-only.
+- The orbit view offers its Body-Fixed frame for the Earth only, as the attitude
+  view does. About another body it turned the scene at the Earth's rate.
 - The URL can set how the orbit view starts, for a display nobody clicks:
   - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
     as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks

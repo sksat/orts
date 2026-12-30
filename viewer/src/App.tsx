@@ -8,7 +8,7 @@ const arikaReady = initArika();
 import type { TimeRange } from "@sksat/uneri";
 import { unitAttitude } from "./attitude.js";
 import { autoConnectDelay, isReconnecting } from "./autoConnect.js";
-import { resolveBodyDefinitions } from "./bodies.js";
+import { type CentralBodyChoice, resolveBodyDefinitions } from "./bodies.js";
 import { AttitudeOverlay } from "./components/AttitudeOverlay.js";
 import { CameraViewProbe } from "./components/CameraViewProbe.js";
 import { NADIR_NEEDS_LENGTH } from "./components/DirectionVectorControls.js";
@@ -67,12 +67,14 @@ import { resolveDefaultWsUrl } from "./utils/defaultWsUrl.js";
 import { finiteOrNull } from "./utils/finite.js";
 import { planInitialRangeQuery } from "./utils/initialRangeQuery.js";
 import {
+  readBodyParam,
   readCameraFromParam,
   readSatelliteFrameParam,
   readSatModelParam,
   readTimeRangeParam,
   readViewParam,
   satModelFor,
+  writeBodyParam,
   writeCenterParam,
   writeFrameParam,
   writeTimeRangeParam,
@@ -114,6 +116,10 @@ const ATTITUDE_CAMERA_POSITION: [number, number, number] = [4.3, 0, 2.15];
 
 /** The bodies the scene draws: the app adds none of its own. */
 const APP_BODIES = resolveBodyDefinitions();
+const APP_BODY_OPTIONS = Object.entries(APP_BODIES).map(([id, { name }]) => ({
+  id,
+  name: name ?? id,
+}));
 
 /** The name of a centred satellite or recorded body, or its id when it has none. */
 function centreDisplayName(
@@ -136,7 +142,8 @@ export function App() {
     arikaReady.then(() => setWasmReady(true));
   }, []);
 
-  const [referenceFrame, setReferenceFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
+  // What the reader asked for; `referenceFrame` below is what is shown.
+  const [requestedFrame, setRequestedFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
 
   // A frame centred on a satellite or a recorded body that the `center` and
   // `frame` URL parameters asked for, until the source has it. Both arrive after
@@ -149,9 +156,9 @@ export function App() {
   );
   const handleReferenceFrameChange = useCallback((frame: ReferenceFrame) => {
     setPendingUrlFrame(null);
-    setReferenceFrame(frame);
+    setRequestedFrame(frame);
   }, []);
-  const urlFrame = pendingUrlFrame ?? referenceFrame;
+  const urlFrame = pendingUrlFrame ?? requestedFrame;
   useEffect(() => {
     writeCenterParam(urlFrame.center);
     writeFrameParam(urlFrame);
@@ -161,6 +168,15 @@ export function App() {
   // when a frame is entered and leaves it to the reader from then on.
   const [cameraFrom] = useState(readCameraFromParam);
   const [satModel] = useState(readSatModelParam);
+
+  // The central body to show while there is no data, from the URL or the reader.
+  const [chosenBody, setChosenBody] = useState(readBodyParam);
+  // The last source's, which its data keeps on screen after the source is gone.
+  const [lastSourceBody, setLastSourceBody] = useState<CentralBodyChoice | null>(null);
+  const handleChosenBodyChange = useCallback((id: string) => {
+    setChosenBody({ id, radiusKm: APP_BODIES[id].radiusKm });
+    writeBodyParam(id);
+  }, []);
 
   // Which presentation is showing, persisted to the URL. Each view keeps its own
   // display state: the orbit view's frame pairs a centre with an orientation, the
@@ -223,6 +239,21 @@ export function App() {
     setActiveSourceId,
     resetBuffers,
   } = runtime;
+
+  // An emptied history keeps its trail, with no points in it.
+  const hasSamples = [...trailBuffersMap.values()].some((trail) => trail.length > 0);
+  const hasSource = simInfo != null || hasSamples;
+
+  // A centre the source does not have leaves the central body, seen from outside:
+  // a close-up of a satellite that is gone puts the camera inside the body. The
+  // request stands, for when that satellite is back. A satellite the source has
+  // declared counts before its first sample, so a reconnection keeps the camera.
+  const requestedId = requestedFrame.center.type === "satellite" ? requestedFrame.center.id : null;
+  const centreIsHere =
+    requestedId == null ||
+    simInfo?.satellites.some(({ id }) => id === requestedId) === true ||
+    (trailBuffersMap.get(requestedId)?.length ?? 0) > 0;
+  const referenceFrame = centreIsHere ? requestedFrame : DEFAULT_FRAME;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
   // never followed live (viewer/DESIGN.md, the file source policy).
@@ -507,7 +538,12 @@ export function App() {
     satelliteNames,
     activePerturbations,
     activeTorqueModels,
-  } = useSimInfoDerived(simInfo);
+  } = useSimInfoDerived(simInfo, lastSourceBody && hasSamples ? lastSourceBody : chosenBody);
+
+  useEffect(() => {
+    if (simInfo == null) return;
+    setLastSourceBody({ id: simInfo.central_body, radiusKm: simInfo.central_body_radius });
+  }, [simInfo]);
 
   // A source can hand over an epoch that is not a number: the CSV header parser
   // runs `Number()` over `# epoch_jd` and forwards whatever comes out, so a
@@ -537,8 +573,25 @@ export function App() {
     return m;
   }, [simInfo]);
 
+  /** Why the central body's rotating frame cannot be drawn, in either view. */
+  const bodyFixedUnavailable =
+    centralBody !== "earth"
+      ? "The viewer models only Earth's rotation"
+      : epoch == null
+        ? "Requires epoch"
+        : undefined;
+
   // Public display frame for <OrbitScene> (the app's UI state is the internal frame).
-  const viewerFrame = useMemo(() => toViewerReferenceFrame(referenceFrame), [referenceFrame]);
+  // The scene turns any central body at the Earth's rate, so it is not asked to.
+  const viewerFrame = useMemo(
+    () =>
+      toViewerReferenceFrame(
+        referenceFrame.orientation === "body_fixed" && bodyFixedUnavailable != null
+          ? { ...referenceFrame, orientation: "inertial" }
+          : referenceFrame,
+      ),
+    [referenceFrame, bodyFixedUnavailable],
+  );
 
   // Build the public SatelliteState[] for <OrbitScene>. Each satellite passes its
   // persistent TrailBuffer straight through (streaming mode), so trail growth stays
@@ -650,7 +703,7 @@ export function App() {
     if (pendingUrlFrame?.center.type !== "satellite") return;
     const id = pendingUrlFrame.center.id;
     if (![...(simInfo?.satellites ?? []), ...centreBodies].some((s) => s.id === id)) return;
-    setReferenceFrame(pendingUrlFrame);
+    setRequestedFrame(pendingUrlFrame);
     setPendingUrlFrame(null);
   }, [pendingUrlFrame, simInfo, centreBodies]);
 
@@ -789,10 +842,10 @@ export function App() {
           computeLvlhAxes(attitudeBody?.position ?? null, attitudeBody?.velocity ?? null) != null
         );
       }
-      if (frame === "bodyFixed") return epoch != null && centralBody === "earth";
+      if (frame === "bodyFixed") return bodyFixedUnavailable == null;
       return true;
     },
-    [attitudeBody, epoch, centralBody],
+    [attitudeBody, bodyFixedUnavailable],
   );
   /**
    * The frame the attitude view is actually drawn in: the request, gated on what
@@ -817,10 +870,7 @@ export function App() {
    * velocity that span an orbit plane, and a centred *body* keeps its IAU
    * orientation whatever is requested — both answered by `lvlhActive`.
    *
-   * Body-fixed asks for the epoch alone, which is the scene's own condition
-   * (`isLegacyEcef(frame) && epochJd != null`). It is not gated on Earth: the
-   * scene applies the Earth rotation angle to whatever central body it was given,
-   * so reporting inertial for another body would describe a picture nobody draws.
+   * Body-fixed is what `viewerFrame` hands the scene, on the same condition.
    *
    * The request stays in `referenceFrame`, which a centre change is computed
    * from, so a momentary gap in the velocity does not discard it.
@@ -866,7 +916,7 @@ export function App() {
       ? drawnOrbitFrame.lvlhActive
         ? "local_orbital"
         : "inertial"
-      : referenceFrame.orientation === "body_fixed" && epoch == null
+      : referenceFrame.orientation === "body_fixed" && bodyFixedUnavailable != null
         ? "inertial"
         : referenceFrame.orientation;
 
@@ -1121,6 +1171,8 @@ export function App() {
               satellites={simInfo?.satellites}
               bodies={centreBodies}
               centralBody={centralBody}
+              centralBodyOptions={hasSource ? undefined : APP_BODY_OPTIONS}
+              onCentralBodyChange={handleChosenBodyChange}
               epochJd={epoch ?? undefined}
               centreName={centreName}
               openPanel={panels.overlay}
@@ -1135,6 +1187,7 @@ export function App() {
               centredSatelliteId={centredSatelliteId}
               drawnOrientation={drawnOrbitOrientation}
               lvlhUnavailable={orbitLvlhUnavailable}
+              bodyFixedUnavailable={bodyFixedUnavailable}
               centreIsSpacecraft={
                 centredSatellite == null || celestialBodyId(centredSatellite.id) == null
               }
@@ -1154,13 +1207,7 @@ export function App() {
               localOrbitalUnavailable={
                 attitudeFrameAvailable("localOrbital") ? undefined : ORBIT_PLANE_NEEDED
               }
-              bodyFixedUnavailable={
-                centralBody !== "earth"
-                  ? "The viewer models only Earth's rotation"
-                  : epoch == null
-                    ? "Requires epoch"
-                    : undefined
-              }
+              bodyFixedUnavailable={bodyFixedUnavailable}
               sunUnavailable={sunUnavailableReason}
               nadirUnavailable={
                 attitudeDrawableKinds.includes("nadir") ? undefined : NADIR_NEEDS_LENGTH
@@ -1220,6 +1267,7 @@ export function App() {
       <SimConfigModal
         isOpen={simConfigOpen && wsSource.isAnswered && serverState === "idle"}
         onStart={wsSource.handleStartSimulation}
+        initialBody={centralBody}
         serverDefaultPacing={wsSource.serverDefaultPacing}
         onClose={handleCloseSimConfig}
       />

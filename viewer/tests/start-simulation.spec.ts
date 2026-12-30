@@ -218,3 +218,35 @@ test("terminate simulation returns to idle and allows restart", async ({ page })
   await expect(statusText).toHaveText("Connected", { timeout: 10000 });
   await expect(form).not.toBeVisible({ timeout: 5000 });
 });
+
+test("the form starts an orbit about the chosen body", async ({ page }) => {
+  await connectToIdleServer(page);
+  const statusText = page.locator('[data-testid="ws-status-text"]');
+  // A run is left over from the previous test, unless this one runs alone.
+  await expect(statusText).toHaveText(/^Connected( \(Idle\))?$/, { timeout: 10000 });
+  if ((await statusText.textContent()) === "Connected") {
+    await page.locator('[data-testid="sim-terminate-btn"]').click();
+  }
+  await expect(statusText).toHaveText("Connected (Idle)", { timeout: 10000 });
+
+  await openSimConfig(page);
+  const form = page.locator('[data-testid="sim-config-form"]');
+  await page.locator('[data-testid="sim-config-body"]').selectOption("moon");
+  // The presets and TLEs are Earth orbits, so the custom orbit is what is left.
+  await expect(form.getByRole("button", { name: "Preset" })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "TLE" })).toBeDisabled();
+  await expect(form.getByText("Atmosphere")).toHaveCount(0);
+
+  const moonTexture = page.waitForRequest((request) => /\/textures\/moon/.test(request.url()));
+  await page.locator('[data-testid="sim-config-start-btn"]').click();
+  await expect(statusText).toHaveText("Connected", { timeout: 10000 });
+  await expect(form).not.toBeVisible({ timeout: 5000 });
+  await moonTexture;
+
+  // Stopping leaves the body that was drawn, here and as the form's next choice.
+  await page.locator('[data-testid="sim-terminate-btn"]').click();
+  await expect(statusText).toHaveText("Connected (Idle)", { timeout: 10000 });
+  await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
+  await openSimConfig(page);
+  await expect(page.locator('[data-testid="sim-config-body"]')).toHaveValue("moon");
+});

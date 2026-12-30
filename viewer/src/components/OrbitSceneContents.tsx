@@ -229,15 +229,30 @@ interface CameraAim {
   direction: [number, number, number];
 }
 
+/** Update the controls without `onChange` hearing of it. */
+function updateUnreported(controls: OrbitControlsHandle): void {
+  const { dispatchEvent } = controls;
+  controls.dispatchEvent = () => {};
+  controls.update();
+  controls.dispatchEvent = dispatchEvent;
+}
+
 /**
- * Use up the motion a drag left for damping to play out, which would carry a
- * camera placed now away again. The controls clear it in an undamped update.
+ * Drop the motion a drag left for damping to play out, which would carry a
+ * camera placed now away again. The controls clear it in an undamped update,
+ * which also moves the camera and its target by that motion, and the camera to
+ * within their distance limits. That pose is never drawn, so it is put back and
+ * not reported to `onChange`.
  */
 function stopDamping(controls: OrbitControlsHandle): void {
-  const { enableDamping } = controls;
+  const { enableDamping, object: camera } = controls;
+  const position = camera.position.clone();
+  const target = controls.target.clone();
   controls.enableDamping = false;
-  controls.update();
+  updateUnreported(controls);
   controls.enableDamping = enableDamping;
+  camera.position.copy(position);
+  controls.target.copy(target);
 }
 
 /**
@@ -257,7 +272,7 @@ function CameraDistanceTransition({
   profile: DisplayScaleProfile;
   overrideDistance?: number;
   aim?: CameraAim | null;
-  /** The controls to still, and point back at the scene centre, when an aim is applied. */
+  /** The controls to still, and point back at the scene centre. */
   controlsRef: React.RefObject<OrbitControlsHandle | null>;
   /** Leave the point the controls look at alone: the caller chose it. */
   keepTarget: boolean;
@@ -284,27 +299,30 @@ function CameraDistanceTransition({
       prevKeyRef.current = key;
       prevAimKeyRef.current = aimKey;
       const d = overrideDistance ?? profile.defaultCameraDistance;
-      if (aim) {
-        const controls = controlsRef.current;
-        if (controls) {
-          stopDamping(controls);
-          // A pan moved the point the controls look at, and the aim is measured
-          // from the centre.
-          if (!keepTarget) controls.target.set(0, 0, 0);
-        }
-        const [dx, dy, dz] = aim.direction;
-        camera.position.set(dx * d, dy * d, dz * d);
-        // Turn the camera to what the controls look at. They do it themselves every
-        // frame only while enabled.
-        controls?.update();
-      } else if (profile.defaultCameraDirection) {
-        const [dx, dy, dz] = profile.defaultCameraDirection;
+      const controls = controlsRef.current;
+      if (controls) {
+        stopDamping(controls);
+        // A pan moved the point the controls look at, by an offset in the frame
+        // that is being left; the camera is placed around the centre of this one.
+        if (!keepTarget) controls.target.set(0, 0, 0);
+      }
+      const direction = aim?.direction ?? profile.defaultCameraDirection;
+      if (direction) {
+        const [dx, dy, dz] = direction;
         camera.position.set(dx * d, dy * d, dz * d);
       } else {
         const dir = camera.position.clone().normalize();
         if (dir.length() > 0) {
           camera.position.copy(dir.multiplyScalar(d));
         }
+      }
+      if (controls) {
+        // Enabled controls hold the camera to their distance limits before it is
+        // drawn, so do that first and report the pose that is drawn. Disabled ones
+        // never update, and the limits do not apply to them.
+        if (controls.enabled) updateUnreported(controls);
+        else camera.lookAt(controls.target);
+        controls.dispatchEvent({ type: "change", target: controls });
       }
     }
   }, -2);
@@ -621,11 +639,16 @@ export function OrbitSceneContents({
   useEffect(() => {
     if (!IS_DEV) return;
     const w = window as unknown as Record<string, unknown>;
-    w.__debug_scene_frame = { lvlhActive, cameraTracking, originPosition };
+    w.__debug_scene_frame = {
+      orientation: referenceFrame.orientation,
+      lvlhActive,
+      cameraTracking,
+      originPosition,
+    };
     return () => {
       delete w.__debug_scene_frame;
     };
-  }, [lvlhActive, cameraTracking, originPosition]);
+  }, [referenceFrame.orientation, lvlhActive, cameraTracking, originPosition]);
 
   // The epoch the Sun direction and the body rotation are evaluated at.
   //

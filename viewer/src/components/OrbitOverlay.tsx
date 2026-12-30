@@ -16,6 +16,9 @@ export interface OrbitOverlayProps {
   /** Recorded celestial bodies the view can be centred on. */
   bodies: { id: string; name: string }[];
   centralBody: string;
+  /** The central bodies to choose from, while no source has one of its own. */
+  centralBodyOptions?: { id: string; name: string }[];
+  onCentralBodyChange?: (id: string) => void;
   epochJd: number | undefined;
   /** The name of what the view is centred on. */
   centreName: string;
@@ -57,6 +60,8 @@ export interface OrbitOverlayProps {
   drawnOrientation?: FrameOrientation;
   /** Why the orbit frame is unavailable for this centre, when it is. */
   lvlhUnavailable?: string;
+  /** Why the central body's rotating frame cannot be drawn, or undefined when it can. */
+  bodyFixedUnavailable?: string;
   /**
    * Whether the centre is a spacecraft rather than a celestial body (default
    * true). The scene draws no direction arrows at a body.
@@ -81,6 +86,8 @@ export function OrbitOverlay({
   satellites,
   bodies,
   centralBody,
+  centralBodyOptions,
+  onCentralBodyChange,
   epochJd,
   centreName,
   openPanel,
@@ -98,6 +105,7 @@ export function OrbitOverlay({
   centreIsPlaceable = true,
   drawnOrientation,
   lvlhUnavailable,
+  bodyFixedUnavailable,
   centreIsSpacecraft = true,
 }: OrbitOverlayProps) {
   // Three states, all of which draw nothing, and each with its own reason. The
@@ -149,10 +157,12 @@ export function OrbitOverlay({
               onChange={onReferenceFrameChange}
               satellites={satellites}
               bodies={bodies}
-              hasEpoch={epochJd != null}
+              bodyFixedUnavailable={bodyFixedUnavailable}
               drawnOrientation={drawnOrientation}
               lvlhUnavailable={lvlhUnavailable}
               centralBody={centralBody}
+              centralBodyOptions={centralBodyOptions}
+              onCentralBodyChange={onCentralBodyChange}
             />
           ),
         },

@@ -110,6 +110,18 @@ export function resolveBodyDefinitions(custom?: BodyDefinitions): BodyDefinition
   return custom ? { ...DEFAULT_BODIES, ...custom } : DEFAULT_BODIES;
 }
 
+/** A central body as the scene takes it. */
+export interface CentralBodyChoice {
+  id: string;
+  radiusKm: number;
+}
+
+/** The body the viewer opens on unless told otherwise. */
+export const DEFAULT_CENTRAL_BODY: CentralBodyChoice = {
+  id: "earth",
+  radiusKm: DEFAULT_BODIES.earth.radiusKm,
+};
+
 /** Look up a body's render definition, falling back to a flat grey sphere. */
 export function getBodyRenderInfo(bodyId: string, bodies: BodyDefinitions): BodyDefinition {
   return bodies[bodyId] ?? UNKNOWN_BODY;

@@ -59,14 +59,12 @@ export function EarthAtmosphere({
   const materialRef = useRef(material);
   materialRef.current = material;
 
-  // Dispose on unmount.
   useEffect(() => {
     return () => {
       materialRef.current.dispose();
     };
   }, []);
 
-  // Update uniforms reactively.
   useEffect(() => {
     material.uniforms.sunDirection.value.copy(sunDirection).normalize();
   }, [material, sunDirection]);
@@ -80,7 +78,6 @@ export function EarthAtmosphere({
     material.uniforms.atmosphereRadius.value = getAtmosphereRadius(radius, physicalScale);
   }, [material, radius, physicalScale]);
 
-  // Update camera position every frame.
   useFrame(({ camera }) => {
     materialRef.current.uniforms.cameraWorldPos.value.copy(camera.position);
   });
