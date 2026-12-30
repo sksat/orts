@@ -560,8 +560,25 @@ export function App() {
     return m;
   }, [simInfo]);
 
+  /** Why the central body's rotating frame cannot be drawn, in either view. */
+  const bodyFixedUnavailable =
+    centralBody !== "earth"
+      ? "The viewer models only Earth's rotation"
+      : epoch == null
+        ? "Requires epoch"
+        : undefined;
+
   // Public display frame for <OrbitScene> (the app's UI state is the internal frame).
-  const viewerFrame = useMemo(() => toViewerReferenceFrame(referenceFrame), [referenceFrame]);
+  // The scene turns any central body at the Earth's rate, so it is not asked to.
+  const viewerFrame = useMemo(
+    () =>
+      toViewerReferenceFrame(
+        referenceFrame.orientation === "body_fixed" && bodyFixedUnavailable != null
+          ? { ...referenceFrame, orientation: "inertial" }
+          : referenceFrame,
+      ),
+    [referenceFrame, bodyFixedUnavailable],
+  );
 
   // Build the public SatelliteState[] for <OrbitScene>. Each satellite passes its
   // persistent TrailBuffer straight through (streaming mode), so trail growth stays
@@ -812,10 +829,10 @@ export function App() {
           computeLvlhAxes(attitudeBody?.position ?? null, attitudeBody?.velocity ?? null) != null
         );
       }
-      if (frame === "bodyFixed") return epoch != null && centralBody === "earth";
+      if (frame === "bodyFixed") return bodyFixedUnavailable == null;
       return true;
     },
-    [attitudeBody, epoch, centralBody],
+    [attitudeBody, bodyFixedUnavailable],
   );
   /**
    * The frame the attitude view is actually drawn in: the request, gated on what
@@ -840,10 +857,7 @@ export function App() {
    * velocity that span an orbit plane, and a centred *body* keeps its IAU
    * orientation whatever is requested — both answered by `lvlhActive`.
    *
-   * Body-fixed asks for the epoch alone, which is the scene's own condition
-   * (`isLegacyEcef(frame) && epochJd != null`). It is not gated on Earth: the
-   * scene applies the Earth rotation angle to whatever central body it was given,
-   * so reporting inertial for another body would describe a picture nobody draws.
+   * Body-fixed is what `viewerFrame` hands the scene, on the same condition.
    *
    * The request stays in `referenceFrame`, which a centre change is computed
    * from, so a momentary gap in the velocity does not discard it.
@@ -889,7 +903,7 @@ export function App() {
       ? drawnOrbitFrame.lvlhActive
         ? "local_orbital"
         : "inertial"
-      : referenceFrame.orientation === "body_fixed" && epoch == null
+      : referenceFrame.orientation === "body_fixed" && bodyFixedUnavailable != null
         ? "inertial"
         : referenceFrame.orientation;
 
@@ -1162,6 +1176,7 @@ export function App() {
               centredSatelliteId={centredSatelliteId}
               drawnOrientation={drawnOrbitOrientation}
               lvlhUnavailable={orbitLvlhUnavailable}
+              bodyFixedUnavailable={bodyFixedUnavailable}
               centreIsSpacecraft={
                 centredSatellite == null || celestialBodyId(centredSatellite.id) == null
               }
@@ -1181,13 +1196,7 @@ export function App() {
               localOrbitalUnavailable={
                 attitudeFrameAvailable("localOrbital") ? undefined : ORBIT_PLANE_NEEDED
               }
-              bodyFixedUnavailable={
-                centralBody !== "earth"
-                  ? "The viewer models only Earth's rotation"
-                  : epoch == null
-                    ? "Requires epoch"
-                    : undefined
-              }
+              bodyFixedUnavailable={bodyFixedUnavailable}
               sunUnavailable={sunUnavailableReason}
               nadirUnavailable={
                 attitudeDrawableKinds.includes("nadir") ? undefined : NADIR_NEEDS_LENGTH

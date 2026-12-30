@@ -2293,6 +2293,8 @@ section is subdivided by package.
   to be drawn until a simulation or a file was loaded. The simulation config
   dialog has the same choice, for an orbit given by altitude and inclination
   about any of the four; the presets and TLEs stay Earth-only.
+- The orbit view offers its Body-Fixed frame for the Earth only, as the attitude
+  view does. About another body it turned the scene at the Earth's rate.
 - The URL can set how the orbit view starts, for a display nobody clicks:
   - `center=satellite:<id>` centres it on a satellite, or on a recorded body such
     as `satellite:/world/celestial_body/moon`. `frame=eci` or `frame=lvlh` picks

@@ -60,6 +60,8 @@ export interface OrbitOverlayProps {
   drawnOrientation?: FrameOrientation;
   /** Why the orbit frame is unavailable for this centre, when it is. */
   lvlhUnavailable?: string;
+  /** Why the central body's rotating frame cannot be drawn, or undefined when it can. */
+  bodyFixedUnavailable?: string;
   /**
    * Whether the centre is a spacecraft rather than a celestial body (default
    * true). The scene draws no direction arrows at a body.
@@ -103,6 +105,7 @@ export function OrbitOverlay({
   centreIsPlaceable = true,
   drawnOrientation,
   lvlhUnavailable,
+  bodyFixedUnavailable,
   centreIsSpacecraft = true,
 }: OrbitOverlayProps) {
   // Three states, all of which draw nothing, and each with its own reason. The
@@ -154,7 +157,7 @@ export function OrbitOverlay({
               onChange={onReferenceFrameChange}
               satellites={satellites}
               bodies={bodies}
-              hasEpoch={epochJd != null}
+              bodyFixedUnavailable={bodyFixedUnavailable}
               drawnOrientation={drawnOrientation}
               lvlhUnavailable={lvlhUnavailable}
               centralBody={centralBody}

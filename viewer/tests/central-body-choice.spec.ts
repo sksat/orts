@@ -5,6 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { state } from "./liveStream.js";
 import { openPanel } from "./panels.js";
 
 const bodySelect = '[data-testid="central-body-select"]';
@@ -13,17 +14,20 @@ const bodySelect = '[data-testid="central-body-select"]';
 const textureOf = (page: Page, body: string) =>
   page.waitForRequest((request) => new RegExp(`/textures/${body}[^/]*\\.jpg`).test(request.url()));
 
-/** One circular orbit's worth of CSV about the Earth. */
-function earthOrbitCsv(): string {
-  const mu = 398600.4418;
-  const r = 7378;
+const EARTH = { id: "earth", mu: 398600.4418, radius: 6378.137 };
+const MOON = { id: "moon", mu: 4902.800066, radius: 1737.4 };
+
+/** CSV of a circular orbit about `body`, 1000 km above it. */
+function orbitCsv(body: typeof EARTH): string {
+  const { mu } = body;
+  const r = body.radius + 1000;
   const v = Math.sqrt(mu / r);
   const lines = [
     "# orts 2-body orbit propagation",
     `# mu = ${mu} km^3/s^2`,
     "# epoch_jd = 2451545.0",
-    "# central_body = earth",
-    "# central_body_radius = 6378.137 km",
+    `# central_body = ${body.id}`,
+    `# central_body_radius = ${body.radius} km`,
   ];
   for (let i = 0; i < 60; i++) {
     const t = i * 30;
@@ -70,7 +74,7 @@ test("a file's central body replaces the chosen one", async ({ page }, testInfo)
   await expect(page.locator(bodySelect)).toHaveValue("moon");
 
   const csv = testInfo.outputPath("earth-orbit.csv");
-  writeFileSync(csv, earthOrbitCsv());
+  writeFileSync(csv, orbitCsv(EARTH));
   const earth = textureOf(page, "earth");
   await page.locator('input[type="file"]').setInputFiles(csv);
   await earth;
@@ -85,7 +89,7 @@ test("the chosen body is back once the file's data is gone", async ({ page }, te
   });
   await page.goto("/?noAutoConnect=1&body=moon");
   const csv = testInfo.outputPath("earth-orbit.csv");
-  writeFileSync(csv, earthOrbitCsv());
+  writeFileSync(csv, orbitCsv(EARTH));
   await page.locator('input[type="file"]').setInputFiles(csv);
   const frame = page.locator('[data-testid="panel-frame-btn"]');
   await expect(frame).toContainText("Earth");
@@ -108,4 +112,92 @@ test("an unknown body warns and shows the Earth", async ({ page }) => {
   await openPanel(page, "frame");
   await expect(page.locator(bodySelect)).toHaveValue("earth");
   expect(warnings.some((text) => text.includes('unknown central body "pluto"'))).toBe(true);
+});
+
+test("a body whose texture does not load is not drawn with the last one's", async ({ page }) => {
+  // The mean colour of the middle of the view, which the body fills.
+  const redOverBlue = async () => {
+    const { width, height } = page.viewportSize() as { width: number; height: number };
+    const clip = { x: width / 2 - 20, y: height / 2 - 60, width: 40, height: 40 };
+    const png = (await page.screenshot({ clip })).toString("base64");
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(
+        await (await fetch(`data:image/png;base64,${data}`)).blob(),
+      );
+      const context = new OffscreenCanvas(image.width, image.height).getContext(
+        "2d",
+      ) as OffscreenCanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const { data: rgba } = context.getImageData(0, 0, image.width, image.height);
+      let [red, blue] = [0, 0];
+      for (let i = 0; i < rgba.length; i += 4) {
+        red += rgba[i];
+        blue += rgba[i + 2];
+      }
+      return red / Math.max(blue, 1);
+    }, png);
+  };
+  await page.route(/\/textures\/mars/, (route) => route.abort());
+  const moon = page.waitForResponse(/\/textures\/moon/);
+  await page.goto("/?noAutoConnect=1&body=moon");
+  await moon;
+  await expect.poll(redOverBlue).toBeLessThan(1.3); // grey
+  await openPanel(page, "frame");
+  await page.locator(bodySelect).selectOption("mars");
+  await expect.poll(redOverBlue).toBeGreaterThan(1.6); // the plain Mars colour
+});
+
+test("the rotating frame is offered for the Earth only", async ({ page }, testInfo) => {
+  await page.goto("/?noAutoConnect=1");
+  const load = async (body: typeof EARTH) => {
+    const csv = testInfo.outputPath(`${body.id}.csv`);
+    writeFileSync(csv, orbitCsv(body));
+    await page.locator('input[type="file"]').setInputFiles(csv);
+  };
+  await load(EARTH);
+  await openPanel(page, "frame");
+  const rotating = page.locator('[data-testid="frame-orientation-body-fixed"]');
+  await rotating.click();
+  const frame = page.locator('[data-testid="panel-frame-btn"]');
+  await expect(frame).toContainText("ECEF");
+
+  await load(MOON);
+  await expect(frame).toContainText("Moon");
+  await expect(frame).toContainText("Inertial");
+  await expect(rotating).toBeDisabled();
+});
+
+test("a run about the Moon keeps its altitudes after it ends", async ({ page }) => {
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "info",
+        mu: MOON.mu,
+        dt: 10,
+        output_interval: 10,
+        stream_interval: 10,
+        central_body: "moon",
+        central_body_radius: MOON.radius,
+        epoch_jd: null,
+        satellites: [{ id: "sat", name: "sat", altitude: 400, period: 7000 }],
+      }),
+    );
+    for (let t = 0; t <= 300; t += 10) ws.send(state("sat", t, MOON.radius + 400));
+    ws.send(JSON.stringify({ type: "status", state: "idle" }));
+  });
+  await page.goto("/");
+  await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
+  await page.getByTestId("play-pause-btn").click();
+  // Paused, the chart is drawn from DuckDB, which works the altitude out itself.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const w = window as unknown as Record<string, { altitude: ArrayLike<number> } | null>;
+          const altitude = w.__debug_duckdb_chart_data?.altitude;
+          return altitude ? [...new Set(Array.from(altitude, Math.round))] : null;
+        }),
+      { timeout: 15_000 },
+    )
+    .toEqual([400]);
 });

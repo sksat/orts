@@ -1748,6 +1748,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `?body=moon` か、frame panel の Body で選ぶ。これまでは、simulation かファイルを読み込むまで
   地球が描かれていた。simulation の設定 dialog でも中心天体を選べ、4 天体のどれについても
   高度と傾斜角で軌道を指定できる。preset と TLE は地球専用のまま
+- 軌道ビューの Body-Fixed は、姿勢ビューと同じく地球のときだけ選べるようにした。これまでは、
+  ほかの天体でも地球の自転の速さで回していた
 - 軌道ビューの初期状態を URL で指定できるようにした。操作する人のいない常設の表示に使える:
   - `center=satellite:<id>` で衛星を中心に置く。`satellite:/world/celestial_body/moon` のように、
     記録された天体も指定できる。軸は `frame=eci` か `frame=lvlh` で選ぶ。viewer で選んだ中心と軸は

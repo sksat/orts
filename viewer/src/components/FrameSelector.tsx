@@ -16,8 +16,8 @@ interface FrameSelectorProps {
   satellites?: SatelliteInfo[];
   /** Recorded celestial bodies the view can be centred on. */
   bodies?: { id: string; name: string }[];
-  /** Whether epoch is available (needed for body-fixed frame). */
-  hasEpoch?: boolean;
+  /** Why the central body's rotating frame cannot be drawn, or undefined when it can. */
+  bodyFixedUnavailable?: string;
   /**
    * The orientation the scene is drawing in, when it differs from the request.
    *
@@ -79,7 +79,7 @@ export function FrameSelector({
   onChange,
   satellites = [],
   bodies = [],
-  hasEpoch = false,
+  bodyFixedUnavailable,
   drawnOrientation,
   lvlhUnavailable,
   centralBody,
@@ -99,8 +99,7 @@ export function FrameSelector({
   }
 
   // Which orientations this centre offers: a satellite centre offers the orbit
-  // frame, a central-body centre the body's rotating frame (which needs an
-  // epoch to know the rotation angle).
+  // frame, a central-body centre the body's rotating frame.
   const orientationOptions: SegmentedOption<FrameOrientation>[] = [
     { value: "inertial", label: labels.inertial, testId: "frame-orientation-inertial" },
     isSatCentered
@@ -115,8 +114,8 @@ export function FrameSelector({
           value: "body_fixed",
           label: labels.body_fixed,
           testId: "frame-orientation-body-fixed",
-          disabled: !hasEpoch,
-          title: !hasEpoch ? "Requires epoch" : undefined,
+          disabled: bodyFixedUnavailable != null,
+          title: bodyFixedUnavailable,
         },
   ];
 
