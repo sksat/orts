@@ -149,6 +149,8 @@ describe("resolveModelSpec", () => {
     ["nativeSpan", { nativeSpan: undefined as unknown as number }],
     ["spanKm", { nativeSpan: 1, spanKm: -1 }],
     ["scale", { nativeSpan: 1, scale: Number.POSITIVE_INFINITY }],
+    ["nativeSpan", { nativeSpan: 1e-310 }],
+    ["nativeSpan", { nativeSpan: 1e200, scale: 1e200 }],
     ["rotation", { nativeSpan: 1, rotation: [0, Number.NaN, 0] as [number, number, number] }],
     // biome-ignore lint/suspicious/noSparseArray: the hole is the input under test.
     ["rotation", { nativeSpan: 1, rotation: [0, , 0] as unknown as [number, number, number] }],

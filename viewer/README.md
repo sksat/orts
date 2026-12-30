@@ -141,8 +141,8 @@ stays on the Sun side, use `orientation: "inertial"`.
 
 `nativeSpan`, the model's largest extent in its own units, is required: the scene
 sizes the model and its surroundings from it before the file has loaded. `spanKm`
-is the real spacecraft's largest extent, for true proportions in a
-satellite-centred view (default 10 m). `rotation` (radians, XYZ Euler order) turns
+is the real spacecraft's largest extent (default 10 m), for true proportions when a
+satellite is at the centre with `orientation: "localOrbital"`. `rotation` (radians, XYZ Euler order) turns
 the model's axes onto the spacecraft body axes, and `scale` sets the enlarged size
 the orbit view draws it at. A size or rotation that is not usable throws.
 

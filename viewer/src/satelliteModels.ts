@@ -53,8 +53,8 @@ export interface SatelliteModelSpec {
    */
   nativeSpan: number;
   /**
-   * The real spacecraft's largest extent in km, for the true proportions of a
-   * satellite-centred view. Default 0.01 (10 m).
+   * The real spacecraft's largest extent in km, for the true proportions of the
+   * local-orbital view centred on a satellite. Default 0.01 (10 m).
    */
   spanKm?: number | undefined;
   /**
@@ -85,13 +85,21 @@ export function resolveModelSpec(spec: SatelliteModelSpec): SatelliteModelConfig
       throw new Error(`model "${url}": ${name} must be a positive number (got ${value})`);
     }
   }
+  const drawnScale = scale ?? DEFAULT_MODEL_DISPLAY_SPAN / nativeSpan;
+  // Usable sizes can still multiply to one that is not.
+  const drawnSpan = drawnScale * nativeSpan;
+  if (!(Number.isFinite(drawnSpan) && drawnSpan > 0)) {
+    throw new Error(
+      `model "${url}": a nativeSpan of ${nativeSpan} cannot be drawn at ${drawnScale}`,
+    );
+  }
   // By index, since `every` skips the holes of a sparse array.
   if (rotation.length !== 3 || ![0, 1, 2].every((i) => Number.isFinite(rotation[i]))) {
     throw new Error(`model "${url}": rotation must be three finite angles (got ${rotation})`);
   }
   return {
     modelUrl: url,
-    scale: scale ?? DEFAULT_MODEL_DISPLAY_SPAN / nativeSpan,
+    scale: drawnScale,
     rotation,
     nativeSpanUnits: nativeSpan,
     ...(spanKm != null ? { physicalSpanKm: spanKm } : {}),
