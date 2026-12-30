@@ -25,6 +25,10 @@ include = [
     "tests/fixtures/orekit_panel_drag_reference.json",
 ]
 
+# The API docs keep `record::rerun_export`, which is behind the feature.
+[package.metadata.docs.rs]
+features = ["rerun"]
+
 [dependencies]
 nalgebra.workspace = true
 re_sdk = { workspace = true, optional = true }

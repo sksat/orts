@@ -11,6 +11,8 @@
 //!   cargo run --example orbital_lifetime -p orts
 //!   cargo run --example orbital_lifetime -p orts --features fetch-weather
 //!
+//! Add the `rerun` feature to write `orbital_lifetime.rrd`, too.
+//!
 //! Test:
 //!   cargo test --example orbital_lifetime -p orts
 

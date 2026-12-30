@@ -10,6 +10,7 @@
 //! Reference data: Apollo/Saturn V Postflight Trajectory AS-506
 //!
 //! Run: `cargo run --example apollo11 -p orts`
+//! (add `--features rerun` to write `apollo11.rrd`, too)
 //! Test: `cargo test --example apollo11 -p orts`
 
 use std::sync::Arc;

@@ -248,6 +248,8 @@
 //! cargo run --example artemis1 -p orts --features fetch-horizons
 //! ```
 //!
+//! Add the `rerun` feature to write `artemis1.rrd`, too.
+//!
 //! Without the feature the example exits with a helpful message — the
 //! spike cannot run offline because it needs the Horizons reference data.
 //! (Future iterations will bundle a pre-fetched CSV for offline runs.)
