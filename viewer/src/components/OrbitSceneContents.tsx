@@ -229,6 +229,14 @@ interface CameraAim {
   direction: [number, number, number];
 }
 
+/** Update the controls without `onChange` hearing of it. */
+function updateUnreported(controls: OrbitControlsHandle): void {
+  const { dispatchEvent } = controls;
+  controls.dispatchEvent = () => {};
+  controls.update();
+  controls.dispatchEvent = dispatchEvent;
+}
+
 /**
  * Drop the motion a drag left for damping to play out, which would carry a
  * camera placed now away again. The controls clear it in an undamped update,
@@ -237,13 +245,11 @@ interface CameraAim {
  * not reported to `onChange`.
  */
 function stopDamping(controls: OrbitControlsHandle): void {
-  const { enableDamping, object: camera, dispatchEvent } = controls;
+  const { enableDamping, object: camera } = controls;
   const position = camera.position.clone();
   const target = controls.target.clone();
   controls.enableDamping = false;
-  controls.dispatchEvent = () => {};
-  controls.update();
-  controls.dispatchEvent = dispatchEvent;
+  updateUnreported(controls);
   controls.enableDamping = enableDamping;
   camera.position.copy(position);
   controls.target.copy(target);
@@ -310,11 +316,12 @@ function CameraDistanceTransition({
           camera.position.copy(dir.multiplyScalar(d));
         }
       }
-      // Controls that are enabled do this every frame, but disabled ones never,
-      // and an update would hold them to distance limits that otherwise do not apply.
       if (controls) {
-        camera.lookAt(controls.target);
-        // Nor would disabled ones report where it was placed.
+        // Enabled controls hold the camera to their distance limits before it is
+        // drawn, so do that first and report the pose that is drawn. Disabled ones
+        // never update, and the limits do not apply to them.
+        if (controls.enabled) updateUnreported(controls);
+        else camera.lookAt(controls.target);
         controls.dispatchEvent({ type: "change", target: controls });
       }
     }
