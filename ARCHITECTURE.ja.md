@@ -156,6 +156,9 @@ classDiagram
   伝播が時刻を求める境界である。質量流量やモデル名から止める対象を推測すると外れるので、集合を
   分けて答えにしている。telemetry の breakdown も同じモードを読むので、記録だけで推力が出ることは
   ない。
+- `spacecraft::OneShotRamp` は関節を 1 回だけ動かし、`spacecraft::LimitSwitch` は関節が決めた位置に
+  届くと閉じる。両者は `JointPosition` だけを共有し、互いを知らない。動きは始動の時刻から決まり、機体には
+  作用しない。そのため `Model` でも `StateEffector` でもなく、controller を動かす側が所有する。
 - 一方向拘束を持つ System は `HasBoundaries` も実装する。どの境界があるか、
   ある state での各境界の余裕がいくらか (境界の手前で正、境界上で 0、越えると
   負)、境界に到達したとき何を境界上に載せるかに答える。全 method に既定実装が

@@ -1,5 +1,6 @@
 mod dynamics;
 mod lit_region;
+pub mod mechanism;
 pub mod mtq;
 pub mod mtq_drive;
 mod panel_srp;
@@ -11,6 +12,10 @@ mod surface;
 mod thruster;
 pub use crate::model::ExternalLoads;
 pub use dynamics::{LoadBreakdown, SpacecraftDynamics};
+pub use mechanism::{
+    JointPosition, LimitDirection, LimitSwitch, LimitSwitchError, OneShotFault, OneShotRamp,
+    OneShotRampError, OneShotRampSpec,
+};
 pub use mtq::{Mtq, MtqAssembly, MtqAssemblyCore, MtqCommand};
 pub use mtq_drive::{MtqMomentDrive, MtqMomentProfile};
 pub use panel_srp::PanelSrp;
