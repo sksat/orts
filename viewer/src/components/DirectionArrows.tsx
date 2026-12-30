@@ -162,8 +162,10 @@ function ArrowLabels({
   const leaders = useRef<(THREE.Mesh | null)[]>([]);
 
   // Every frame, since turning the camera is what brings a name over the
-  // spacecraft. The controls have moved the camera by now (priority -1), but its
-  // matrices are only brought up to date when the scene is rendered.
+  // spacecraft. Nothing else sets a sprite's position: as a prop, each sample
+  // would put the name back at the tip until the next frame. The controls have
+  // moved the camera by now (priority -1), but its matrices are only brought up to
+  // date when the scene is rendered.
   useFrame(({ camera }) => {
     const group = sprites.get(labels[0].kind)?.parent;
     if (group == null) return;
@@ -211,7 +213,6 @@ function ArrowLabels({
             if (sprite == null) sprites.delete(label.kind);
             else sprites.set(label.kind, sprite);
           }}
-          position={label.position}
           scale={label.scale}
           renderOrder={LABEL_RENDER_ORDER}
         >

@@ -263,7 +263,7 @@ test("the name of an arrow behind the satellite is drawn beside the satellite", 
 }) => {
   // Looking down at the Earth: the nadir arrow points away, behind the satellite.
   await connect(page, `&center=satellite:${SAT_ENTITY_PATH}&frame=lvlh&cameraFrom=dir:0,0,1`);
-  await drawnVectors(page, SAT_ENTITY_PATH, { expectKinds: ["nadir"] });
+  await drawnVectors(page, SAT_ENTITY_PATH, { expectKinds: ["sun", "nadir"] });
 
   // How far the line of sight to a point passes from the satellite, at the origin.
   const measured = () =>
@@ -287,9 +287,38 @@ test("the name of an arrow behind the satellite is drawn beside the satellite", 
 
   await expect.poll(async () => (await measured())?.lookingAlongNadir).toBeGreaterThan(0.99);
   // The cube marker's corners, sqrt(3)/2 of its span of 0.016 from its centre.
-  await expect
-    .poll(async () => (await measured())?.miss)
-    .toBeGreaterThan((Math.sqrt(3) / 2) * 0.016);
+  const outline = (Math.sqrt(3) / 2) * 0.016;
+  await expect.poll(async () => (await measured())?.miss).toBeGreaterThan(outline);
+
+  // A sample leaves it there. Read just before each frame, which puts it back. The
+  // Sun turns in the local-orbital view, so its arrow tells the samples apart.
+  await page.evaluate((id) => {
+    const w = window as unknown as {
+      __names?: Map<string, DrawnVector["label"]>;
+      __debug_get_direction_vectors?: (id: string) => DrawnVector[] | null;
+    };
+    const names = new Map<string, DrawnVector["label"]>();
+    w.__names = names;
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((now) => {
+        const drawn = w.__debug_get_direction_vectors?.(id);
+        const sun = drawn?.find((v) => v.kind === "sun");
+        const nadir = drawn?.find((v) => v.kind === "nadir");
+        const sample = String(sun?.direction);
+        if (nadir != null && !names.has(sample)) names.set(sample, nadir.label);
+        callback(now);
+      });
+  }, SAT_ENTITY_PATH);
+  const names = () =>
+    page.evaluate(() => [
+      ...(window as unknown as { __names: Map<string, DrawnVector["label"]> }).__names.values(),
+    ]);
+  await expect.poll(async () => (await names()).length, { timeout: 15_000 }).toBeGreaterThan(2);
+  for (const name of await names()) {
+    // Across the line of sight, which is along the radial axis here.
+    expect(Math.hypot(name?.[0] ?? 0, name?.[1] ?? 0)).toBeGreaterThan(outline);
+  }
 });
 
 test("a central-body view draws no arrows", async ({ page }) => {
