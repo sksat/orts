@@ -153,7 +153,7 @@ test("satModelClip plays a clip of the model over the times shown", async ({ pag
   await page.goto(query("&satModelNativeSpan=1&satModelClip=Deploy,1000,1500"));
   await loadCsv(page);
 
-  /** The time shown, and the paddle's angle less what the clip has it at then. */
+  /** The paddle's angle, and how far it is from the clip's at the time shown. */
   const shown = () =>
     page
       .evaluate(
@@ -167,7 +167,7 @@ test("satModelClip plays a clip of the model over the times shown", async ({ pag
       .then(async (t) => {
         const [angle = Number.NaN] = await paddleAngles(page, "default");
         const expected = 90 * Math.min(1, Math.max(0, (t - 1000) / 1500));
-        return { t, angle, error: Math.abs(angle - expected) };
+        return { angle, error: Math.abs(angle - expected) };
       });
 
   // The file spans 3570 s: before the clip, inside it, after it, and back inside.
@@ -179,9 +179,15 @@ test("satModelClip plays a clip of the model over the times shown", async ({ pag
     [600, 60, 75],
   ]) {
     await slider.fill(String(position));
-    await expect.poll(async () => (await shown()).error, { timeout: 20000 }).toBeLessThan(0.01);
-    const { angle } = await shown();
-    expect(angle).toBeGreaterThan(from - 0.01);
-    expect(angle).toBeLessThan(to + 0.01);
+    // Both of one reading: the frame before the seek agrees with its own time too.
+    await expect
+      .poll(
+        async () => {
+          const { angle, error } = await shown();
+          return error < 0.01 && angle > from - 0.01 && angle < to + 0.01;
+        },
+        { timeout: 20000 },
+      )
+      .toBe(true);
   }
 });

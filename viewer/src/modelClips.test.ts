@@ -199,12 +199,21 @@ describe("createModelInstance", () => {
     expect(drawn()).toBe(true);
   });
 
-  it("does not cull a mesh with morph targets by its unmorphed bounds", () => {
+  it("culls by bounds a clip may have outgrown only while no clip is shown", () => {
     const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(1, 0, 0)]);
     geometry.morphAttributes.position = [new THREE.Float32BufferAttribute([0, 1, 0], 3)];
     const scene = new THREE.Group().add(new THREE.Mesh(geometry), new THREE.Mesh());
-    const [morphed, rigid] = createModelInstance(scene, []).object.children;
-    expect([morphed.frustumCulled, rigid.frustumCulled]).toEqual([false, true]);
+    scene.children[0].name = "panel";
+    const bend = new THREE.AnimationClip("Bend", 1, [
+      new THREE.NumberKeyframeTrack("panel.morphTargetInfluences", [0, 1], [0, 2]),
+    ]);
+    const model = createModelInstance(scene, [bend]);
+    const culled = () => model.object.children.map((mesh) => mesh.frustumCulled);
+    expect(culled()).toEqual([true, true]);
+    model.setClipProgress({ Bend: 1 });
+    expect(culled()).toEqual([false, true]);
+    model.setClipProgress({});
+    expect(culled()).toEqual([true, true]);
   });
 
   it("names the clips the model has when asked for one it does not", () => {

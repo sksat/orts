@@ -69,12 +69,11 @@ export function createModelInstance(
   // copy does not keep. Tracks are looked up by name too, so it becomes the name.
   nameByOriginalUuid(scene, object);
   const skinned: THREE.SkinnedMesh[] = [];
+  const bendable: THREE.Object3D[] = [];
   object.traverse((node) => {
     if (node instanceof THREE.SkinnedMesh) skinned.push(node);
-    // Three.js culls a mesh by bounds that do not follow a clip bending it with bones
-    // or morph targets. Measuring each pose would cost more than drawing the model.
     if (node instanceof THREE.SkinnedMesh || (node as THREE.Mesh).morphTargetInfluences) {
-      node.frustumCulled = false;
+      bendable.push(node);
     }
   });
 
@@ -121,6 +120,11 @@ export function createModelInstance(
       action.paused = true;
       actions.push(action);
     }
+    // Three.js culls a mesh by bounds that do not follow a clip bending it with bones
+    // or morph targets. Measuring each pose would cost more than drawing the model.
+    for (const mesh of bendable) mesh.frustumCulled = actions.length === 0;
+    // Measured again on the next frame, in case it is culled by them from here on.
+    for (const mesh of skinned) mesh.boundingSphere = null;
   };
 
   return {
