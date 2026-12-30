@@ -1871,6 +1871,12 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   wire 型を置き換え、`satellite_added` variant を追加。([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- simulation を止めた後に次の simulation を開始すると、前の軌跡とチャートに新しい点が
+  混ざっていたのを直した。次の simulation の時刻は 0 から始まるので、同じ id の衛星では、軌跡が
+  開始位置に飛んで戻り、チャートに 2 回分のデータが重なっていた。前の結果は次の simulation を
+  開始するまで画面に残り、開始した時点で置き換わる。
+- viewer から開始した単一衛星の simulation を一時停止すると、チャートが空になることがあったのを
+  直した。viewer が新しい simulation を描いた後に、衛星の最初の点が届いた場合に起きていた。
 - ファイルを開いた直後に Play を押すと、先頭から再生するようにした。読み込んだファイルは末尾で
   一時停止しており、これまでは Play を押しても、すぐに末尾に達したと判定されて止まり、
   何も起きなかった。([#686](https://github.com/sksat/orts/pull/686))

@@ -135,27 +135,26 @@ function getOrCreateTrailBuffer(
 }
 
 /**
- * The ingest buffer a file load pushes `id`'s points into, or null for an
- * entity that has no charts (see `getOrCreateIngestBuffer`).
+ * The buffer feeding a satellite's charts, or null for any other entity: only
+ * the satellites have charts, so nothing would drain a buffer kept for a body
+ * or a bare trajectory.
  *
- * A buffer the load creates starts with an empty rebuild: the DuckDB table
- * behind it can outlive the buffer (the single-satellite table lives as long
- * as its worker), and the rebuild replaces the rows an earlier load left
- * there. The points the load pushes after it join the rebuild, or arrive as
- * appends once the worker has taken it.
+ * A new buffer starts with an empty rebuild: the DuckDB table behind it can
+ * outlive the buffer (the single-satellite table lives as long as its worker),
+ * and the rebuild replaces the rows an earlier run or file left there. The
+ * points pushed after it join the rebuild, or arrive as appends once the worker
+ * has taken it.
  */
-function getOrCreateLoadIngestBuffer(
+function getOrCreateIngestBuffer(
   map: Map<string, IngestBufferLike<OrbitPoint>>,
   id: string,
 ): IngestBufferLike<OrbitPoint> | null {
   if (!isSatellite(id)) return null;
-  let buf = map.get(id);
-  if (!buf) {
-    buf = ingestBufferFactory(id);
+  return getOrCreate(map, id, () => {
+    const buf = ingestBufferFactory(id);
     buf.markRebuild([]);
-    map.set(id, buf);
-  }
-  return buf;
+    return buf;
+  });
 }
 
 /** Start a file load: forget what the previous source left in every buffer. */
@@ -165,18 +164,6 @@ function startFileLoad(buffers: RuntimeBuffers): void {
   buffers.trailBuffers.clear();
   buffers.chartBuffer.clear();
   for (const buf of buffers.ingestBuffers.values()) buf.markRebuild([]);
-}
-
-/** The buffer feeding a satellite's charts, or null for any other entity.
- *
- * Only the satellites have charts, so nothing would drain a buffer kept for a
- * body or a bare trajectory.
- */
-function getOrCreateIngestBuffer(
-  map: Map<string, IngestBufferLike<OrbitPoint>>,
-  id: string,
-): IngestBufferLike<OrbitPoint> | null {
-  return isSatellite(id) ? getOrCreate(map, id, () => ingestBufferFactory(id)) : null;
 }
 
 /** Add a point to the live chart, which plots a satellite.
@@ -302,7 +289,7 @@ export function createEventDispatcher(
         for (const point of event.points) {
           const id = point.entityPath ?? "default";
           getOrCreateTrailBuffer(buffers.trailBuffers, id, "whole").push(point);
-          getOrCreateLoadIngestBuffer(buffers.ingestBuffers, id)?.push(point);
+          getOrCreateIngestBuffer(buffers.ingestBuffers, id)?.push(point);
           pushChartRow(buffers, point);
         }
         if (event.done) {

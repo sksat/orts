@@ -7,7 +7,7 @@ const SAMPLE_S = 10;
 /** Time covered by the samples the server has at once [s]. */
 export const BACKLOG_S = 1000;
 
-function state(id: string, t: number, radius: number): string {
+export function state(id: string, t: number, radius: number): string {
   const theta = t * 0.0011;
   const speed = 7.67;
   return JSON.stringify({
