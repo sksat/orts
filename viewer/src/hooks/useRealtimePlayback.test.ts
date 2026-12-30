@@ -7,6 +7,8 @@ import {
   computePlaybackTimeline,
   computeTrailDrawStarts,
   newestTime,
+  oldestTime,
+  playStartTime,
   shouldSyncFrame,
   stepPlayback,
 } from "./useRealtimePlayback.js";
@@ -319,6 +321,39 @@ describe("stepPlayback", () => {
     const live = { mode: "live", currentTime: 100, frozenEnd: null } as const;
     expect(stepPlayback(paused, 1, 10, 1000, false)).toEqual(paused);
     expect(stepPlayback(live, 1, 10, 1000, true)).toEqual(live);
+  });
+});
+
+describe("playStartTime", () => {
+  // A loaded file rests at its end, so this is what Play meets right after a
+  // load: from the end, the next frame would pause it again.
+  it("starts a recording over from its end", () => {
+    expect(playStartTime(500, -20, 500, false)).toBe(-20);
+  });
+
+  it("plays on from where a recording is paused", () => {
+    expect(playStartTime(499, -20, 500, false)).toBe(499);
+  });
+
+  it("plays a stream on from its newest point", () => {
+    expect(playStartTime(500, -20, 500, true)).toBe(500);
+  });
+});
+
+describe("oldestTime", () => {
+  it("is the earliest first point across the buffers that hold any", () => {
+    const early = new TrailBuffer(10);
+    early.push(makePoint(-20));
+    early.push(makePoint(30));
+    const late = new TrailBuffer(10);
+    late.push(makePoint(10));
+    const buffers = new Map([
+      ["late", late],
+      ["early", early],
+      ["empty", new TrailBuffer(10)],
+    ]);
+    expect(oldestTime(buffers)).toBe(-20);
+    expect(oldestTime(new Map())).toBe(0);
   });
 });
 

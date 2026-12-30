@@ -2429,6 +2429,10 @@ section is subdivided by package.
   replacing the hand-written wire types and adding the `satellite_added` variant. ([#95](https://github.com/sksat/orts/pull/95))
 
 #### Fixed
+- Play on a loaded file that rests at its end starts it from the beginning. A
+  file rests there once it has loaded, and Play then did nothing visible: the
+  view reached the end again on the next frame and paused.
+  ([#686](https://github.com/sksat/orts/pull/686))
 - Pausing keeps the range a live chart is zoomed to. The chart of one satellite
   went back to the selected time range on a pause. To leave a zoom, double-click
   the chart, press a time range button, the selected one included, or go back
