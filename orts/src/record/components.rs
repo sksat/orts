@@ -290,7 +290,6 @@ impl Component for ModelForceBody3D {
     }
 }
 
-/// Encode a model name into the part of a column name that carries it, using
 /// The force one model puts on one panel, and the point it acts at, in the body
 /// frame [N, m].
 ///
@@ -335,6 +334,7 @@ impl Component for PanelForceBody3D {
     }
 }
 
+/// Encode a model name into the part of a column name that carries it, using
 /// only `[A-Za-z0-9_]`.
 ///
 /// The restriction has two reasons. A model chooses its own `name()`, and a
