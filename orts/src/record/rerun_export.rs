@@ -1780,16 +1780,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Write an .rrd with `write`, then load it back.
-    ///
-    /// Writes through `re_sdk` directly rather than through [`save_as_rrd`],
-    /// because that is the only way to put a sparse column in the file:
-    /// `ComponentColumn` carries no timeline row, so `save_as_rrd` writes a
-    /// component that is present at only some steps at the wrong times. What
-    /// is under test here is the loader, so the file it reads has to be right.
-    ///
-    /// The recording lives in a directory of its own, removed when the call
-    /// returns, so tests running in parallel cannot meet on one path.
     /// Each model's force comes back with its torque, two models of one name apart,
     /// and only where all six values are.
     #[test]
@@ -1836,6 +1826,16 @@ mod tests {
         );
     }
 
+    /// Write an .rrd with `write`, then load it back.
+    ///
+    /// Writes through `re_sdk` directly rather than through [`save_as_rrd`],
+    /// because that is the only way to put a sparse column in the file:
+    /// `ComponentColumn` carries no timeline row, so `save_as_rrd` writes a
+    /// component that is present at only some steps at the wrong times. What
+    /// is under test here is the loader, so the file it reads has to be right.
+    ///
+    /// The recording lives in a directory of its own, removed when the call
+    /// returns, so tests running in parallel cannot meet on one path.
     fn load_written(write: impl FnOnce(&re_sdk::RecordingStream)) -> Vec<RrdRow> {
         let dir = std::env::temp_dir().join(format!(
             "orts_rrd_load_{}_{:?}",
