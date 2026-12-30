@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "./displayFrame.js";
-import { type ArrowLabel, labelClearOfBody, type ViewExtent } from "./labelPlacement.js";
+import { type ArrowLabel, placeArrowLabels, type ViewExtent } from "./labelPlacement.js";
 
 const RADIUS = 1;
 const WIDTH = 0.5;
 const HEIGHT = 0.2;
-const PERSPECTIVE: ViewExtent = { orthographic: false, halfWidth: 0.8, halfHeight: 0.6 };
-const ORTHOGRAPHIC: ViewExtent = { orthographic: true, halfWidth: 8, halfHeight: 6 };
+const PERSPECTIVE = centredView(0.8, 0.6);
+const ORTHOGRAPHIC: ViewExtent = { ...centredView(8, 6), orthographic: true };
+
+function centredView(halfWidth: number, halfHeight: number): ViewExtent {
+  return {
+    orthographic: false,
+    left: -halfWidth,
+    right: halfWidth,
+    bottom: -halfHeight,
+    top: halfHeight,
+  };
+}
+
+/** Where the only arrow at a body at `center` has its name. */
+function placeOne(label: ArrowLabel, view: ViewExtent, center = AHEAD) {
+  return placeArrowLabels([label], { center, radius: RADIUS }, view)[0];
+}
 
 /** Whether a line of sight through any point of the name meets the sphere. */
 function coversBody(at: Vec3, center: Vec3, { orthographic }: ViewExtent): boolean {
@@ -40,16 +55,15 @@ function arrow(center: Vec3, lean: number, around: number): ArrowLabel {
     arrowTip: point(2.5),
     width: WIDTH,
     height: HEIGHT,
-    body: { center, radius: RADIUS },
   };
 }
 
 const AHEAD: Vec3 = [0, 0, -10];
 
-describe("labelClearOfBody", () => {
+describe("placeArrowLabels", () => {
   it("leaves a name at its arrow's tip when it is beside the body", () => {
     const label = arrow(AHEAD, Math.PI / 2, 0);
-    expect(labelClearOfBody(label, PERSPECTIVE)).toEqual({ at: label.name, leaderEnd: null });
+    expect(placeOne(label, PERSPECTIVE)).toEqual({ at: label.name, leaderEnd: null });
   });
 
   it.each<[string, Vec3, ViewExtent]>([
@@ -62,7 +76,7 @@ describe("labelClearOfBody", () => {
     for (let i = 0; i <= 18; i++) {
       for (let j = 0; j < 24; j++) {
         const label = arrow(center, (i / 18) * Math.PI, (j / 24) * 2 * Math.PI);
-        const { at } = labelClearOfBody(label, view);
+        const { at } = placeOne(label, view, center);
         expect(coversBody(at, center, view), `lean ${i}, around ${j}`).toBe(false);
         expect(at[2]).toBe(label.name[2]);
         if (at !== label.name) moved++;
@@ -73,36 +87,73 @@ describe("labelClearOfBody", () => {
 
   it("moves the name to the side its arrow leans to", () => {
     const label = arrow(AHEAD, 0.1, Math.PI / 2 + 0.3);
-    const { at } = labelClearOfBody(label, PERSPECTIVE);
+    const { at } = placeOne(label, PERSPECTIVE);
     expect(coversBody(label.name, AHEAD, PERSPECTIVE)).toBe(true);
     expect(Math.atan2(at[1], at[0])).toBeCloseTo(Math.PI / 2 + 0.3, 9);
   });
 
   it("puts the name above the body when the arrow leans to no side", () => {
-    const { at } = labelClearOfBody(arrow(AHEAD, 0, 0), PERSPECTIVE);
+    const { at } = placeOne(arrow(AHEAD, 0, 0), PERSPECTIVE);
     expect(at[0]).toBeCloseTo(0, 12);
     expect(at[1]).toBeGreaterThan(RADIUS);
   });
 
   it("takes a side with room when the arrow leans to one without", () => {
     // Wide enough for the body, but not for the name to its right.
-    const narrow: ViewExtent = { orthographic: false, halfWidth: 0.12, halfHeight: 0.6 };
-    const { at } = labelClearOfBody(arrow(AHEAD, 0.1, 0), narrow);
+    const narrow = centredView(0.12, 0.6);
+    const { at } = placeOne(arrow(AHEAD, 0.1, 0), narrow);
     expect(coversBody(at, AHEAD, narrow)).toBe(false);
-    expect((Math.abs(at[0]) + WIDTH / 2) / -at[2]).toBeLessThanOrEqual(narrow.halfWidth);
+    expect((Math.abs(at[0]) + WIDTH / 2) / -at[2]).toBeLessThanOrEqual(narrow.right);
+  });
+
+  it("finds the room straight above when no turn from the arrow's side has any", () => {
+    // Each eighth of a turn from 22.5 deg puts the name partly past an edge.
+    const slim = centredView(0.05, 0.6);
+    const { at } = placeOne(arrow(AHEAD, 0.05, Math.PI / 8), slim);
+    expect(at[0]).toBeCloseTo(0, 12);
+    expect(coversBody(at, AHEAD, slim)).toBe(false);
+  });
+
+  it("uses the side the view reaches further on", () => {
+    const low: ViewExtent = { ...PERSPECTIVE, left: -0.05, right: 0.05, top: 0.1 };
+    const { at } = placeOne(arrow(AHEAD, 0, 0), low);
+    expect(at[1]).toBeLessThan(-RADIUS);
+  });
+
+  it("keeps the names apart, moved or not", () => {
+    const apart = (a: Vec3, b: Vec3) => {
+      const seen = (p: Vec3) => [p[0] / -p[2], p[1] / -p[2]];
+      const [[ax, ay], [bx, by]] = [seen(a), seen(b)];
+      const size = (1 / -a[2] + 1 / -b[2]) / 2;
+      return Math.abs(ax - bx) >= WIDTH * size - 1e-9 || Math.abs(ay - by) >= HEIGHT * size - 1e-9;
+    };
+    const body = { center: AHEAD, radius: RADIUS };
+    // Both behind the body; then one behind, and one that ends right above the body.
+    const above = arrow(AHEAD, 0, 0);
+    const beside = { ...above, name: placeOne(above, PERSPECTIVE).at };
+    for (const pair of [
+      [arrow(AHEAD, 0.1, 1.5), arrow(AHEAD, 0.1, 1.6)],
+      [above, beside],
+      [beside, above],
+    ]) {
+      const [a, b] = placeArrowLabels(pair, body, PERSPECTIVE);
+      expect(apart(a.at, b.at)).toBe(true);
+      expect(coversBody(a.at, AHEAD, PERSPECTIVE)).toBe(false);
+      expect(coversBody(b.at, AHEAD, PERSPECTIVE)).toBe(false);
+    }
   });
 
   it("keeps the name at the tip when the body leaves room on no side", () => {
     const label = arrow(AHEAD, 0.1, 0);
-    const filled: ViewExtent = { orthographic: false, halfWidth: 0.1, halfHeight: 0.1 };
-    expect(labelClearOfBody(label, filled)).toEqual({ at: label.name, leaderEnd: null });
+    const filled = centredView(0.1, 0.1);
+    expect(placeOne(label, filled)).toEqual({ at: label.name, leaderEnd: null });
   });
 
   it("ends the leader on the edge of a moved name, towards the arrow", () => {
     // The last arrow's tip is hidden by the body's edge, and its name only half over it.
     for (const lean of [0.05, 0.2, 0.4]) {
       const label = arrow(AHEAD, lean, 0.3);
-      const { at, leaderEnd } = labelClearOfBody(label, PERSPECTIVE);
+      const { at, leaderEnd } = placeOne(label, PERSPECTIVE);
       if (leaderEnd == null) throw new Error(`no leader at lean ${lean}`);
       const [dx, dy] = [Math.abs(leaderEnd[0] - at[0]), Math.abs(leaderEnd[1] - at[1])];
       expect(Math.max(dx / (WIDTH / 2), dy / (HEIGHT / 2))).toBeCloseTo(1, 9);
@@ -114,9 +165,10 @@ describe("labelClearOfBody", () => {
   });
 
   it("does nothing with the camera inside the sphere, or past the name", () => {
-    const inside = arrow([0, 0, -0.5], 0, 0);
-    expect(labelClearOfBody(inside, PERSPECTIVE).at).toBe(inside.name);
+    const around: Vec3 = [0, 0, -0.5];
+    const inside = arrow(around, 0, 0);
+    expect(placeOne(inside, PERSPECTIVE, around).at).toBe(inside.name);
     const behind = { ...arrow(AHEAD, 0, 0), name: [0, 0, 2] as Vec3 };
-    expect(labelClearOfBody(behind, PERSPECTIVE).at).toBe(behind.name);
+    expect(placeOne(behind, PERSPECTIVE).at).toBe(behind.name);
   });
 });

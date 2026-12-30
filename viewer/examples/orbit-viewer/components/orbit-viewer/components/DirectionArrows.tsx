@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { type DrawnArrow, registerDirectionVectors } from "../debug/directionVectors.js";
 import { DIRECTION_VECTOR_LABELS, type DirectionVector } from "../directionVectors.js";
 import type { Vec3 } from "../displayFrame.js";
-import { labelClearOfBody } from "../labelPlacement.js";
+import { type ArrowLabel, placeArrowLabels, type ViewExtent } from "../labelPlacement.js";
 import {
   type ArrowGeometry,
   arrowGeometryForSpan,
@@ -105,6 +105,7 @@ export function DirectionArrows({
 
 /** Reused for every name on every frame. */
 const toCamera = new THREE.Matrix4();
+const toGroup = new THREE.Matrix4();
 const scratch = new THREE.Vector3();
 const leaderFrom = new THREE.Vector3();
 
@@ -113,6 +114,21 @@ const LEADER_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** A leader's thickness, as a ratio of its arrow's. */
 const LEADER_RADIUS_RATIO = 0.3;
+
+/** What a camera shows, from the projection it is drawn with. */
+function viewExtent(camera: THREE.Camera): ViewExtent {
+  const p = camera.projectionMatrix.elements;
+  const orthographic = (camera as THREE.OrthographicCamera).isOrthographicCamera === true;
+  // Where the edges are when they are not the same distance from the axis.
+  const [shiftX, shiftY] = orthographic ? [-p[12], -p[13]] : [p[8], p[9]];
+  return {
+    orthographic,
+    left: (shiftX - 1) / p[0],
+    right: (shiftX + 1) / p[0],
+    bottom: (shiftY - 1) / p[5],
+    top: (shiftY + 1) / p[5],
+  };
+}
 
 /**
  * Each arrow's name, at its tip.
@@ -123,7 +139,7 @@ const LEADER_RADIUS_RATIO = 0.3;
  * and these read the same way: a sprite past the tip, coloured like the arrow it
  * belongs to, drawn last and without a depth test so a name on an arrow pointing
  * away stays legible. A name that would cover the spacecraft is moved beside it,
- * with a thin line from the arrow's tip ({@link labelClearOfBody}).
+ * with a thin line from the arrow's tip ({@link placeArrowLabels}).
  */
 function ArrowLabels({
   vectors,
@@ -164,36 +180,36 @@ function ArrowLabels({
   // spacecraft. The controls have moved the camera by now (priority -1), but its
   // matrices are only brought up to date when the scene is rendered.
   useFrame(({ camera }) => {
+    const group = sprites.get(labels[0].kind)?.parent;
+    if (group == null) return;
     camera.updateWorldMatrix(true, false);
-    const view = {
-      orthographic: (camera as THREE.OrthographicCamera).isOrthographicCamera === true,
-      halfWidth: 1 / camera.projectionMatrix.elements[0],
-      halfHeight: 1 / camera.projectionMatrix.elements[5],
-    };
-    for (const [i, label] of labels.entries()) {
-      const sprite = sprites.get(label.kind);
-      if (sprite?.parent == null) continue;
-      sprite.parent.updateWorldMatrix(true, false);
-      toCamera.multiplyMatrices(camera.matrixWorldInverse, sprite.parent.matrixWorld);
-      const inCamera = (p: Vec3) => scratch.fromArray(p).applyMatrix4(toCamera).toArray();
-      const { at, leaderEnd } = labelClearOfBody(
-        {
+    group.updateWorldMatrix(true, false);
+    toCamera.multiplyMatrices(camera.matrixWorldInverse, group.matrixWorld);
+    toGroup.copy(toCamera).invert();
+    // The group may be drawn larger or smaller than its own units.
+    const scale = toCamera.getMaxScaleOnAxis();
+    const inCamera = (p: Vec3) => scratch.fromArray(p).applyMatrix4(toCamera).toArray();
+
+    const placed = placeArrowLabels(
+      labels.map(
+        (label): ArrowLabel => ({
           name: inCamera(label.position),
-          width: label.scale[0],
-          height: label.scale[1],
+          width: label.scale[0] * scale,
+          height: label.scale[1] * scale,
           arrowTip: inCamera(label.tip),
-          body: { center: inCamera([0, 0, 0]), radius: geometry.startOffset },
-        },
-        view,
-      );
-      toCamera.invert();
-      sprite.position.fromArray(at).applyMatrix4(toCamera);
+        }),
+      ),
+      { center: inCamera([0, 0, 0]), radius: geometry.startOffset * scale },
+      viewExtent(camera),
+    );
+    for (const [i, { at, leaderEnd }] of placed.entries()) {
+      sprites.get(labels[i].kind)?.position.fromArray(at).applyMatrix4(toGroup);
       const leader = leaders.current[i];
       if (leader == null) continue;
       leader.visible = leaderEnd != null;
       if (leaderEnd == null) continue;
-      const from = leaderFrom.fromArray(label.tip);
-      const along = scratch.fromArray(leaderEnd).applyMatrix4(toCamera).sub(from);
+      const from = leaderFrom.fromArray(labels[i].tip);
+      const along = scratch.fromArray(leaderEnd).applyMatrix4(toGroup).sub(from);
       const length = along.length();
       leader.position.copy(from).addScaledVector(along, 0.5);
       leader.scale.set(1, length, 1);
