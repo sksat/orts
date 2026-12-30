@@ -26,6 +26,7 @@ use orts::group::IndependentGroup;
 use orts::group::prop_group::{PropGroupOutcome, SatId};
 use orts::orbital::OrbitalSystem;
 use orts::orbital::gravity::GravityField;
+use orts::record::entity_path::EntityPath;
 use orts::spacecraft::{SpacecraftDynamics, SpacecraftState};
 
 use crate::config::SatelliteConfig;
@@ -42,10 +43,9 @@ use crate::sim::mode::{
 use crate::sim::params::SimParams;
 use orts::setup::{build_orbital_system, default_third_bodies};
 
-use super::compute::state_message;
 use super::history::HistoryBuffer;
 use super::pacing::Pacing;
-use super::protocol::WsMessage;
+use super::protocol::{WsMessage, state_json};
 use super::stream_bridge::{OutboundPush, StreamKey};
 
 /// The plugin cache this server's simulations share, in the async mode
@@ -97,8 +97,30 @@ struct SatSnapshot {
     orbit: OrbitalState,
     attitude: Option<AttitudePayload>,
     /// What every model is doing to this satellite: accelerations per force,
-    /// torques per model.
+    /// force and torque per model.
     loads: ModelLoads,
+}
+
+impl SatSnapshot {
+    /// This as the sample of the satellite at `entity_path` at sim time `t`.
+    fn into_history_state(
+        self,
+        entity_path: EntityPath,
+        t: f64,
+        mu: f64,
+        body_radius: f64,
+    ) -> HistoryState {
+        make_history_state(
+            entity_path,
+            t,
+            self.orbit.position(),
+            self.orbit.velocity(),
+            mu,
+            body_radius,
+            self.loads,
+            self.attitude,
+        )
+    }
 }
 
 impl SimGroup {
@@ -204,7 +226,7 @@ impl SimGroup {
                 SatSnapshot {
                     orbit: entry.state.clone(),
                     attitude: None,
-                    // No attitude to disturb, so no torque to report.
+                    // No attitude, so no body frame to report a model's load in.
                     loads: ModelLoads::accelerations(accel_breakdown(dyn_sys, t, &entry.state)),
                 }
             }
@@ -650,28 +672,14 @@ impl ServeEngine {
         // Emit initial states.
         #[allow(clippy::needless_range_loop)]
         for i in 0..group.len() {
-            let snap = group.snapshot(i, 0.0);
-            let hs = make_history_state(
+            let hs = group.snapshot(i, 0.0).into_history_state(
                 metas[i].spec.entity_path(),
                 0.0,
-                snap.orbit.position(),
-                snap.orbit.velocity(),
                 params.mu,
                 body_radius,
-                snap.loads.clone(),
-                snap.attitude.clone(),
             );
+            initial_broadcasts.push(state_json(&hs));
             history.push(hs);
-            let msg = state_message(
-                metas[i].spec.entity_path(),
-                0.0,
-                &snap.orbit,
-                params.mu,
-                body_radius,
-                snap.loads,
-                snap.attitude,
-            );
-            initial_broadcasts.push(msg);
         }
 
         // Validate every declared stream-io stream of this fleet. Registration
@@ -981,16 +989,11 @@ impl ServeEngine {
             } else {
                 self.group.sat_t(i)
             };
-            let snap = self.group.snapshot(i, t);
-            let hs = make_history_state(
+            let hs = self.group.snapshot(i, t).into_history_state(
                 self.metas[i].spec.entity_path(),
                 t,
-                snap.orbit.position(),
-                snap.orbit.velocity(),
                 self.params.mu,
                 body_radius,
-                snap.loads,
-                snap.attitude,
             );
 
             if hs.t >= self.metas[i].next_save_t - 1e-9 {
@@ -1265,14 +1268,7 @@ impl ServeEngine {
         self.group
             .push_orbit_satellite(spec.id.as_str(), initial.clone(), self.current_t, system);
 
-        let sat_info = SatelliteInfo {
-            id: spec.entity_path().to_string(),
-            name: spec.name.clone(),
-            altitude: spec.altitude(&self.params.body, self.params.mu),
-            period: spec.period,
-            perturbations,
-            shape: spec.shape,
-        };
+        let sat_info = spec.info(&self.params.body, self.params.mu, perturbations);
         self.remember_satellite(sat_info.clone());
         let t = self.current_t;
         let sat_entity_path = spec.entity_path();
@@ -1286,32 +1282,13 @@ impl ServeEngine {
         self.sat_streams.push(Vec::new());
 
         let body_radius = self.params.body.properties().radius;
-        // Through the same snapshot every later sample goes through, so the
-        // first one carries the same breakdowns rather than an empty pair.
-        let loads = self
+        // Through the same snapshot every later sample goes through.
+        let hs = self
             .group
             .snapshot(self.metas.len() - 1, self.current_t)
-            .loads;
-        let hs = make_history_state(
-            sat_entity_path.clone(),
-            self.current_t,
-            initial.position(),
-            initial.velocity(),
-            self.params.mu,
-            body_radius,
-            loads.clone(),
-            None,
-        );
+            .into_history_state(sat_entity_path, self.current_t, self.params.mu, body_radius);
+        let state_msg = state_json(&hs);
         self.history.push(hs);
-        let state_msg = state_message(
-            sat_entity_path,
-            self.current_t,
-            &initial,
-            self.params.mu,
-            body_radius,
-            loads,
-            None,
-        );
 
         let added_msg = serde_json::to_string(&WsMessage::SatelliteAdded {
             satellite: sat_info.clone(),
@@ -1392,21 +1369,7 @@ impl ServeEngine {
         // `serve` routes no msg-io; see `ControlledSatellite`.
         new_sat.discards_messages = true;
 
-        let initial = new_sat.state.plant.orbit.clone();
-        let attitude_q = new_sat.state.plant.attitude.quaternion;
-        let attitude_w = new_sat.state.plant.attitude.angular_velocity;
-        let has_rw = new_sat.has_rw;
-        let rw_mom = if has_rw && !new_sat.state.aux.is_empty() {
-            Some(new_sat.state.aux.clone())
-        } else {
-            None
-        };
-
-        // Read before the satellite moves into the group: its first sample
-        // would otherwise report nothing, where every later one carries both
-        // breakdowns.
-        let initial_loads = spacecraft_loads(&new_sat.dynamics, self.current_t, &new_sat.state);
-        // Same reason, for the same reader: the models this satellite carries.
+        // Read before the satellite moves into the group.
         let perturbations: Vec<String> = new_sat
             .dynamics
             .model_names()
@@ -1415,14 +1378,7 @@ impl ServeEngine {
             .collect();
         self.group.push_controlled_satellite(new_sat);
 
-        let sat_info = SatelliteInfo {
-            id: spec.entity_path().to_string(),
-            name: spec.name.clone(),
-            altitude: spec.altitude(&self.params.body, self.params.mu),
-            period: spec.period,
-            perturbations,
-            shape: spec.shape,
-        };
+        let sat_info = spec.info(&self.params.body, self.params.mu, perturbations);
         self.remember_satellite(sat_info.clone());
         let t = self.current_t;
         let sat_entity_path = spec.entity_path();
@@ -1436,32 +1392,13 @@ impl ServeEngine {
         self.sat_streams.push(Vec::new());
 
         let body_radius = self.params.body.properties().radius;
-        let attitude_payload = AttitudePayload {
-            quaternion_wxyz: [attitude_q[0], attitude_q[1], attitude_q[2], attitude_q[3]],
-            angular_velocity_body: [attitude_w[0], attitude_w[1], attitude_w[2]],
-            source: AttitudeSource::Propagated,
-            rw_momentum: rw_mom,
-        };
-        let hs = make_history_state(
-            sat_entity_path.clone(),
-            self.current_t,
-            initial.position(),
-            initial.velocity(),
-            self.params.mu,
-            body_radius,
-            initial_loads.clone(),
-            Some(attitude_payload.clone()),
-        );
+        // Through the same snapshot every later sample goes through.
+        let hs = self
+            .group
+            .snapshot(self.metas.len() - 1, self.current_t)
+            .into_history_state(sat_entity_path, self.current_t, self.params.mu, body_radius);
+        let state_msg = state_json(&hs);
         self.history.push(hs);
-        let state_msg = state_message(
-            sat_entity_path,
-            self.current_t,
-            &initial,
-            self.params.mu,
-            body_radius,
-            initial_loads,
-            Some(attitude_payload),
-        );
 
         let added_msg = serde_json::to_string(&WsMessage::SatelliteAdded {
             satellite: sat_info.clone(),
@@ -1524,14 +1461,7 @@ fn build_info_message(params: &SimParams, pacing: Pacing) -> Result<WsMessage, S
                 .map(String::from)
                 .collect(),
             };
-            Ok(SatelliteInfo {
-                id: s.entity_path().to_string(),
-                name: s.name.clone(),
-                altitude: s.altitude(&params.body, params.mu),
-                period: s.period,
-                perturbations,
-                shape: s.shape,
-            })
+            Ok(s.info(&params.body, params.mu, perturbations))
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(WsMessage::Info {
@@ -2769,7 +2699,7 @@ cp_offset = [0.0, 1.5, 0.0]
     /// Both go through `snapshot`, so this is what decides whether the viewer
     /// can see an attitude disturbance at all.
     #[test]
-    fn a_snapshot_carries_a_torque_per_model() {
+    fn a_snapshot_carries_each_models_load() {
         // `diag(10, 40, 45)` turned 45 degrees about y in a 400 km orbit, the
         // arrangement `run`'s own test derives `|tau_y| = 6.7e-5 N.m` for. The
         // panel fixture starts aligned with the orbital frame, where the
@@ -2792,13 +2722,20 @@ area = 2.0
 normal = [1.0, 0.0, 0.0]
 cd = 2.2
 cp_offset = [0.0, 0.0, 1.5]
+
+# Turned into the motion, which starts along the axis the body is tilted about.
+[[satellites.panels]]
+area = 2.0
+normal = [0.0, 1.0, 0.0]
+cd = 2.2
+cp_offset = [0.0, 0.0, 1.5]
 "#;
         let init = engine_from_toml(TILTED).expect("engine builds");
         let snap = init.engine.group.snapshot(0, 0.0);
 
         let models: Vec<&str> = snap
             .loads
-            .torques
+            .per_model
             .iter()
             .map(|t| t.model.as_str())
             .collect();
@@ -2810,12 +2747,49 @@ cp_offset = [0.0, 0.0, 1.5]
         }
         assert!(
             snap.loads
-                .torques
+                .per_model
                 .iter()
                 .any(|t| t.torque_body_nm.iter().any(|c| *c != 0.0)),
             "an off-centre panel fleet should produce some torque: {:?}",
-            snap.loads.torques
+            snap.loads.per_model
         );
+        // The panels the loads count are the ones a client is told of.
+        let WsMessage::Info { satellites, .. } =
+            build_info_message(&init.engine.params, Pacing::default()).expect("info")
+        else {
+            panic!("expected an info message");
+        };
+        let info = &satellites[0];
+        assert_eq!(info.panels.len(), 2);
+        assert_eq!(info.panels[1].normal, [0.0, 1.0, 0.0]);
+        assert_eq!(info.panels[1].center_m, [0.0, 0.0, 1.5]);
+        assert_eq!(info.panels[1].area_m2, 2.0);
+        assert_eq!(info.panels[1].corners_m, None, "given by its area alone");
+
+        // Only the panel turned into the motion has drag on it. It acts at that
+        // panel, and is the whole of what the model reports.
+        let drag = snap
+            .loads
+            .per_model
+            .iter()
+            .find(|l| l.model == "panel_drag")
+            .expect("checked above");
+        assert_eq!(drag.force, "drag");
+        let [panel] = drag.panels.as_slice() else {
+            panic!("one panel has drag on it: {drag:?}");
+        };
+        assert_eq!(panel.panel, 1);
+        assert_eq!(panel.point_body_m, [0.0, 0.0, 1.5]);
+        assert!(
+            panel.force_body_n[1] < 0.0,
+            "drag opposes the motion: {drag:?}"
+        );
+        let mass_times_accel = 500.0 * snap.loads.accelerations["drag"] * 1e3;
+        let norm = |v: [f64; 3]| nalgebra::Vector3::from(v).magnitude();
+        assert!((norm(panel.force_body_n) / mass_times_accel - 1.0).abs() < 1e-12);
+        for (part, whole) in panel.force_body_n.iter().zip(drag.force_body_n) {
+            assert!((part - whole).abs() < 1e-12 * mass_times_accel, "{drag:?}");
+        }
         // The accelerations keep their force-channel names beside it.
         assert!(snap.loads.accelerations.contains_key("srp"));
     }
@@ -2898,7 +2872,7 @@ cp_offset = [0.0, 0.0, 1.5]
             loads.accelerations.keys()
         );
         let gg = loads
-            .torques
+            .per_model
             .iter()
             .find(|t| t.model == "gravity_gradient")
             .expect("the gravity-gradient torque is reported");

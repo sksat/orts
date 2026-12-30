@@ -15,7 +15,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use super::engine::{ChunkFailure, EngineInit, ServeEngine, StepOutput, StreamIo};
 use super::history::HistoryBuffer;
 use super::pacing::{LagWarnings, Pacing, RealtimeClock};
-use super::protocol::WsMessage;
+use super::protocol::{WsMessage, state_json};
 use super::stream_bridge::{OutboundPush, StreamBridge, StreamEndpoint, StreamKey};
 use crate::cli::{PluginAsyncModeChoice, PluginBackendChoice, SimArgs};
 use crate::config::{SatelliteConfig, SimConfig};
@@ -521,30 +521,6 @@ fn deliver_chunk(
         broadcasts: Vec::new(),
         halted: true,
     }
-}
-
-/// Serialize one history state as a `WsMessage::State` JSON string.
-fn state_json(out: &crate::sim::core::HistoryState) -> String {
-    serde_json::to_string(&WsMessage::State {
-        entity_path: out.entity_path.clone(),
-        t: out.t,
-        position: out.position,
-        velocity: out.velocity,
-        semi_major_axis: out.semi_major_axis,
-        eccentricity: out.eccentricity,
-        inclination: out.inclination,
-        raan: out.raan,
-        argument_of_periapsis: out.argument_of_periapsis,
-        true_anomaly: out.true_anomaly,
-        altitude: out.altitude,
-        specific_energy: out.specific_energy,
-        angular_momentum: out.angular_momentum,
-        velocity_mag: out.velocity_mag,
-        accelerations: out.accelerations.clone(),
-        torques: out.torques.clone(),
-        attitude: out.attitude.clone(),
-    })
-    .expect("failed to serialize state")
 }
 
 /// Handle a single command from the connection handler against the running

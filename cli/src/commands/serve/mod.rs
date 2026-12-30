@@ -1,4 +1,3 @@
-pub mod compute;
 mod connection;
 mod controller_upload;
 mod engine;

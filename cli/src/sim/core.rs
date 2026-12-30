@@ -38,7 +38,7 @@ pub struct AttitudePayload {
     pub rw_momentum: Option<Vec<f64>>,
 }
 
-/// One model's torque on the body [N·m].
+/// What one model does to a satellite with an attitude, in its body frame.
 ///
 /// A list rather than a map keyed by name, because
 /// [`Model::name`](orts::model::Model::name) is not unique: two models of one
@@ -46,15 +46,57 @@ pub struct AttitudePayload {
 /// last. The order is the order the models are evaluated in.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[ts(export)]
-pub struct ModelTorque {
+pub struct ModelLoad {
     /// The model's own name, as `Model::name` gives it.
     ///
-    /// Not renamed the way `accelerations` renames a panel model to the force
-    /// it computes: a torque is reported per model, and which model produced it
-    /// is the thing a reader is checking.
+    /// Which model produced a load is the thing a reader of a torque is
+    /// checking; `force` is the name the physical force goes by.
     pub model: String,
-    /// Torque in the body frame [N·m].
+    /// The force this model computes, by the name `accelerations` has it under:
+    /// `"drag"` for `panel_drag`.
+    pub force: String,
+    /// Force on the satellite [N].
+    pub force_body_n: [f64; 3],
+    /// Torque about the centre of mass [N·m].
     pub torque_body_nm: [f64; 3],
+    /// The force on each panel that has one, for a model that sums over the
+    /// satellite's panels. They add up to `force_body_n`. Omitted from the wire
+    /// when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub panels: Vec<PanelLoad>,
+}
+
+/// The force on one panel of a satellite, in its body frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
+#[ts(export)]
+pub struct PanelLoad {
+    /// The panel, counted from 0 in the order the simulation holds them. A
+    /// two-sided `[[satellites.panels]]` entry is two of them, front then back.
+    pub panel: usize,
+    /// Where the force acts, from the centre of mass [m]: the centroid of the
+    /// exposed part of the panel.
+    pub point_body_m: [f64; 3],
+    /// Force on the satellite [N].
+    pub force_body_n: [f64; 3],
+}
+
+impl ModelLoad {
+    /// The load of the model called `model`, under the name of its force.
+    pub fn new(
+        model: String,
+        force_body_n: [f64; 3],
+        torque_body_nm: [f64; 3],
+        panels: Vec<PanelLoad>,
+    ) -> Self {
+        Self {
+            force: force_channel(&model).to_string(),
+            model,
+            force_body_n,
+            torque_body_nm,
+            panels,
+        }
+    }
 }
 
 /// How the attitude data was produced.
@@ -109,16 +151,16 @@ pub struct HistoryState {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     #[ts(as = "Option<_>", optional)]
     pub accelerations: HashMap<String, f64>,
-    /// Per-model body torque [N·m], one entry per model.
+    /// Each model's force and torque in the body frame, one entry per model.
     ///
     /// Every model appears, including one that only produces an acceleration:
-    /// its entry is a measured zero, which is what a reader checking whether a
+    /// its torque is a measured zero, which is what a reader checking whether a
     /// disturbance is acting needs to see. Empty means the satellite has no
     /// models at all — an orbit-only satellite, or a sample taken before any
     /// were evaluated — and is omitted from the wire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<_>", optional)]
-    pub torques: Vec<ModelTorque>,
+    pub model_loads: Vec<ModelLoad>,
     /// Attitude telemetry (present only when SpacecraftDynamics is used).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -129,14 +171,14 @@ pub struct HistoryState {
 ///
 /// The two breakdowns travel together because they are read together and are
 /// filled from the same dynamics: `accelerations` is a channel per physical
-/// force, `torques` an entry per model. Bundling them keeps the constructors
+/// force, `per_model` an entry per model. Bundling them keeps the constructors
 /// below from growing another positional argument.
 #[derive(Default, Clone, Debug)]
 pub struct ModelLoads {
     /// Per-force acceleration magnitudes [km/s²].
     pub accelerations: HashMap<String, f64>,
-    /// Per-model body torque [N·m].
-    pub torques: Vec<ModelTorque>,
+    /// Each model's force and torque in the body frame.
+    pub per_model: Vec<ModelLoad>,
 }
 
 impl ModelLoads {
@@ -144,7 +186,7 @@ impl ModelLoads {
     pub fn accelerations(accelerations: HashMap<String, f64>) -> Self {
         Self {
             accelerations,
-            torques: Vec::new(),
+            per_model: Vec::new(),
         }
     }
 }
@@ -163,7 +205,7 @@ pub fn make_history_state(
 ) -> HistoryState {
     let ModelLoads {
         accelerations,
-        torques,
+        per_model,
     } = loads;
     let elements = KeplerianElements::from_state_vector(pos, vel, mu);
     let r_mag = pos.magnitude();
@@ -185,7 +227,7 @@ pub fn make_history_state(
         angular_momentum: h.magnitude(),
         velocity_mag: v_mag,
         accelerations,
-        torques,
+        model_loads: per_model,
         attitude,
     }
 }
@@ -223,7 +265,7 @@ pub fn accel_breakdown(
         .collect()
 }
 
-/// Both breakdowns for the wire, from one evaluation of every model.
+/// Every breakdown for the wire, from one evaluation of every model.
 ///
 /// Telemetry reports them at one sample, and evaluating every model twice for
 /// that would double the panel models' shadow geometry, which is most of their
@@ -240,15 +282,26 @@ pub fn spacecraft_loads(
             .into_iter()
             .map(|(name, mag)| (force_channel(name).to_string(), mag))
             .collect(),
-        torques: breakdown
+        // The breakdown lists the models in one order, three times.
+        per_model: breakdown
             .torques
             .into_iter()
-            .map(|(model, torque)| {
-                let torque = torque.into_inner();
-                ModelTorque {
-                    model: model.to_string(),
-                    torque_body_nm: [torque.x, torque.y, torque.z],
-                }
+            .zip(breakdown.forces)
+            .zip(breakdown.surface_loads)
+            .map(|(((model, torque), (_, force)), (_, surface))| {
+                ModelLoad::new(
+                    model.to_string(),
+                    force.into_inner().into(),
+                    torque.into_inner().into(),
+                    surface
+                        .into_iter()
+                        .map(|load| PanelLoad {
+                            panel: load.panel,
+                            point_body_m: load.point_body.into_inner().into(),
+                            force_body_n: load.force_body.into_inner().into(),
+                        })
+                        .collect(),
+                )
             })
             .collect(),
     }
@@ -472,21 +525,15 @@ mod tests {
         assert_eq!(payload.source, AttitudeSource::Propagated);
     }
 
-    /// The torque list travels as a list, because `Model::name` is not unique:
+    /// The loads travel as a list, because `Model::name` is not unique:
     /// two models answering one name would collapse into a single entry in a
-    /// map, and the second one's torque would be the only one to arrive.
+    /// map, and the second one's load would be the only one to arrive.
     #[test]
     fn two_models_of_one_name_both_reach_the_wire() {
         let state = HistoryState {
-            torques: vec![
-                ModelTorque {
-                    model: "thruster".to_string(),
-                    torque_body_nm: [1.0, 0.0, 0.0],
-                },
-                ModelTorque {
-                    model: "thruster".to_string(),
-                    torque_body_nm: [0.0, 2.0, 0.0],
-                },
+            model_loads: vec![
+                ModelLoad::new("thruster".to_string(), [0.0; 3], [1.0, 0.0, 0.0], vec![]),
+                ModelLoad::new("thruster".to_string(), [0.0; 3], [0.0, 2.0, 0.0], vec![]),
             ],
             ..make_history_state(
                 EntityPath::parse("/world/sat/two"),
@@ -501,14 +548,14 @@ mod tests {
         };
         let json = serde_json::to_string(&state).unwrap();
         let back: HistoryState = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.torques.len(), 2, "both entries survive: {json}");
-        assert_eq!(back.torques[1].torque_body_nm, [0.0, 2.0, 0.0]);
+        assert_eq!(back.model_loads.len(), 2, "both entries survive: {json}");
+        assert_eq!(back.model_loads[1].torque_body_nm, [0.0, 2.0, 0.0]);
     }
 
-    /// A sample with no torque leaves the field off the wire, so a reader can
-    /// tell "no model produces one" from a measured zero.
+    /// A sample with no model leaves the field off the wire, so a reader can
+    /// tell "no model produces a load" from a measured zero.
     #[test]
-    fn a_sample_without_torque_omits_the_field() {
+    fn a_sample_without_loads_omits_the_field() {
         let state = make_history_state(
             EntityPath::parse("/world/sat/quiet"),
             0.0,
@@ -521,18 +568,20 @@ mod tests {
         );
         let json = serde_json::to_string(&state).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert!(value.get("torques").is_none(), "{json}");
+        assert!(value.get("model_loads").is_none(), "{json}");
 
         // And a zero torque a model did report is on the wire as zero.
         let measured = HistoryState {
-            torques: vec![ModelTorque {
-                model: "gravity_gradient".to_string(),
-                torque_body_nm: [0.0, 0.0, 0.0],
-            }],
+            model_loads: vec![ModelLoad::new(
+                "gravity_gradient".to_string(),
+                [0.0; 3],
+                [0.0, 0.0, 0.0],
+                vec![],
+            )],
             ..state
         };
         let json = serde_json::to_string(&measured).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(value["torques"][0]["model"], "gravity_gradient");
+        assert_eq!(value["model_loads"][0]["model"], "gravity_gradient");
     }
 }

@@ -135,15 +135,15 @@ pub enum WsMessage {
         #[serde(default, skip_serializing_if = "HashMap::is_empty")]
         #[ts(as = "Option<_>", optional)]
         accelerations: HashMap<String, f64>,
-        /// Per-model body torque [N·m], one entry per model.
+        /// Each model's force and torque in the body frame, one entry per model.
         ///
         /// Every model appears, including one that only produces an
-        /// acceleration: its entry is a measured zero. A list rather than a map,
+        /// acceleration: its torque is a measured zero. A list rather than a map,
         /// because `Model::name` is not unique. Omitted from the wire when the
         /// satellite has no models at all.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(as = "Option<_>", optional)]
-        torques: Vec<crate::sim::core::ModelTorque>,
+        model_loads: Vec<crate::sim::core::ModelLoad>,
         /// Attitude telemetry (present only when SpacecraftDynamics is used).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -208,6 +208,56 @@ pub enum WsMessage {
     /// Error response.
     #[serde(rename = "error")]
     Error { message: String },
+}
+
+/// A sample as it is sent while the simulation runs: the same fields as in a
+/// history, one by one so that a new one cannot be left out here.
+impl From<HistoryState> for WsMessage {
+    fn from(sample: HistoryState) -> Self {
+        let HistoryState {
+            entity_path,
+            t,
+            position,
+            velocity,
+            semi_major_axis,
+            eccentricity,
+            inclination,
+            raan,
+            argument_of_periapsis,
+            true_anomaly,
+            altitude,
+            specific_energy,
+            angular_momentum,
+            velocity_mag,
+            accelerations,
+            model_loads,
+            attitude,
+        } = sample;
+        WsMessage::State {
+            entity_path,
+            t,
+            position,
+            velocity,
+            semi_major_axis,
+            eccentricity,
+            inclination,
+            raan,
+            argument_of_periapsis,
+            true_anomaly,
+            altitude,
+            specific_energy,
+            angular_momentum,
+            velocity_mag,
+            accelerations,
+            model_loads,
+            attitude,
+        }
+    }
+}
+
+/// `sample` as the JSON of a `state` message.
+pub fn state_json(sample: &HistoryState) -> String {
+    serde_json::to_string(&WsMessage::from(sample.clone())).expect("failed to serialize state")
 }
 
 #[cfg(test)]
@@ -342,6 +392,7 @@ mod tests {
                     period: 6052.5,
                     perturbations: vec![],
                     shape: None,
+                    panels: vec![],
                 },
                 SatelliteInfo {
                     id: "iss".to_string(),
@@ -350,6 +401,7 @@ mod tests {
                     period: 5560.0,
                     perturbations: vec![],
                     shape: None,
+                    panels: vec![],
                 },
             ],
             pacing: None,
@@ -384,6 +436,7 @@ mod tests {
                 period: 5554.0,
                 perturbations: vec![],
                 shape: None,
+                panels: vec![],
             }],
             pacing: None,
         };
@@ -430,6 +483,7 @@ mod tests {
                 period: 5560.0,
                 perturbations: vec![],
                 shape: None,
+                panels: vec![],
             }],
             pacing: None,
         };
@@ -552,7 +606,7 @@ mod tests {
             angular_momentum: 51988.882,
             velocity_mag: 7.669,
             accelerations: HashMap::new(),
-            torques: Vec::new(),
+            model_loads: Vec::new(),
             attitude: None,
         };
         let json = serde_json::to_string(&msg).unwrap();
@@ -593,7 +647,7 @@ mod tests {
             angular_momentum: 51988.882,
             velocity_mag: 7.669,
             accelerations: HashMap::new(),
-            torques: Vec::new(),
+            model_loads: Vec::new(),
             attitude: Some(AttitudePayload {
                 quaternion_wxyz: [0.707, 0.0, 0.707, 0.0],
                 angular_velocity_body: [0.0, 0.01, 0.0],
