@@ -110,6 +110,7 @@ impl Plugin<TickInput, Command> for Controller {
                     ])),
                     rw: None,
                     thruster: None,
+                    discrete_outputs: vec![],
                 }))
             }
 
@@ -155,6 +156,7 @@ impl Plugin<TickInput, Command> for Controller {
                     rw: Some(RwCommand::Torques(vec![-tau.x, -tau.y, -tau.z])),
                     mtq: None,
                     thruster: None,
+                    discrete_outputs: vec![],
                 }))
             }
         }
@@ -175,6 +177,7 @@ fn stop_detumble() -> Command {
         mtq: Some(MtqCommand::Moments(vec![0.0; 3])),
         rw: None,
         thruster: None,
+        discrete_outputs: vec![],
     }
 }
 
@@ -188,6 +191,7 @@ fn stop_nadir() -> Command {
         rw: Some(RwCommand::Torques(vec![0.0; 3])),
         mtq: None,
         thruster: None,
+        discrete_outputs: vec![],
     }
 }
 
@@ -325,6 +329,7 @@ mod tests {
                 sun_sensors: vec![],
             },
             actuators: ActuatorTelemetry { rw: None },
+            discrete_inputs: vec![],
         }
     }
 

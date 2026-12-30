@@ -96,6 +96,7 @@ impl Plugin<TickInput, Command> for Controller {
             rw: Some(RwCommand::Torques(tcmd.to_vec())),
             mtq: Some(MtqCommand::Moments(mcmd.to_vec())),
             thruster: None,
+            discrete_outputs: vec![],
         }))
     }
 

@@ -1,5 +1,8 @@
 //! Command -> actuator bridge.
 //!
+//! [`Command::discrete_outputs`](super::Command::discrete_outputs) is not here: a
+//! line drives whatever the host has wired to it, not an actuator of its own.
+//!
 //! `ActuatorBundle` holds the most recent command emitted by a
 //! controller backend, decomposed into per-actuator fields. The host
 //! uses this struct to translate the plugin-layer `Command` struct into
@@ -204,6 +207,7 @@ mod tests {
             mtq: Some(MtqCommand::Moments(vec![1.0, 0.0, 0.0])),
             rw: Some(RwCommand::Torques(vec![0.0, 0.1, 0.0])),
             thruster: None,
+            discrete_outputs: vec![],
         };
         bundle.apply(&cmd).unwrap();
         assert_eq!(

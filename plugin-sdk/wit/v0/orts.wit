@@ -195,6 +195,15 @@ interface types {
         rw: option<rw-telemetry>,
     }
 
+    /// FSW と機器をつなぐ、名前つきの on/off 信号線。
+    ///
+    /// 名前は FSW から見た線の名前で、設定ファイルの配線と対応する。線の先に
+    /// 何があるか (保持解放機構、リミットスイッチなど) は、この契約では決めない。
+    record discrete-line {
+        name: string,
+        value: bool,
+    }
+
     /// `controller.update` に渡される tick ごとの入力。
     /// ホスト側 `orts::plugin::TickInput<'a>` と対応。
     record tick-input {
@@ -208,6 +217,8 @@ interface types {
         sensors: sensors,
         /// アクチュエータテレメトリ。
         actuators: actuator-telemetry,
+        /// on/off の入力線。設定で配線した全部の線の、この tick での値。
+        discrete-inputs: list<discrete-line>,
     }
 
     /// Per-wheel RW command. The mode (speed vs torque) is per-assembly.
@@ -252,6 +263,12 @@ interface types {
 
         /// per-thruster コマンド（スロットル指令）。
         thruster: option<thruster-command>,
+
+        /// on/off の出力線に設定する値。
+        ///
+        /// 書かなかった線は前回の値を保つ。初期値は `false`。同じ名前を 2 回書いた
+        /// 指令と、設定で配線していない名前は、エラーになる。
+        discrete-outputs: list<discrete-line>,
     }
 
     /// プラグインメタデータ（起動時情報）。

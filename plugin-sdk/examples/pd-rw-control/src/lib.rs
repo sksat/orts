@@ -83,6 +83,7 @@ impl Plugin<TickInput, Command> for PdRwControl {
             rw: Some(RwCommand::Torques(vec![-tau.x, -tau.y, -tau.z])),
             mtq: None,
             thruster: None,
+            discrete_outputs: vec![],
         }))
     }
 }

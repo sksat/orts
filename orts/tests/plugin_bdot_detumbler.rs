@@ -212,6 +212,7 @@ fn run(initial: AttitudeState, epoch: Epoch) -> AttitudeState {
             epoch: Some(&current_epoch),
             sensors: &sensors,
             actuators: &actuator_state,
+            discrete_inputs: &[],
         };
         let cmd = ctrl
             .update(&obs)
@@ -277,6 +278,7 @@ fn plugin_bdot_detumbler_uses_angular_velocity_from_observation() {
         epoch: Some(&epoch),
         sensors: &sensors,
         actuators: &actuator_state,
+        discrete_inputs: &[],
     };
     let cmd = ctrl.update(&obs).unwrap().expect("must return Some");
     assert_eq!(cmd.mtq, Some(MtqCommand::Moments(vec![0.0, 0.0, 0.0])));

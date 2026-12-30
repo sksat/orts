@@ -5,6 +5,7 @@ members = [
     "pd-rw-control",
     "constellation-phasing",
     "detumble-nadir",
+    "sap-deploy",
     "pd-rw-unloading",
     "transfer-burn-with-tcm",
     "commandable-mode-ff",

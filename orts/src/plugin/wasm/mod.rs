@@ -29,6 +29,10 @@ pub mod sync_host_state;
 /// `stream-io` host implementations.
 mod stream_state;
 
+/// Ends the error for a component whose imports the host does not have, which is
+/// what one built against another version of the WIT comes to.
+const REBUILD_HINT: &str = "The plugin interface differs: rebuild the plugin with the orts-plugin-sdk of this orts version";
+
 /// Backwards-compatible alias for the sync bindgen output. The async
 /// backend (feature `plugin-wasm-async`) brings its own bindings in
 /// [`async_bindings`].

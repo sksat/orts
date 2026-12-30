@@ -244,7 +244,7 @@ impl WasmController {
             .map_err(|e| PluginError::Init(format!("add_to_linker failed: {e}")))?;
         let instance_pre = linker
             .instantiate_pre(component)
-            .map_err(|e| PluginError::Init(format!("instantiate_pre failed: {e}")))?;
+            .map_err(|e| PluginError::Init(format!("{e}. {}", super::REBUILD_HINT)))?;
         PluginPre::new(instance_pre)
             .map_err(|e| PluginError::Init(format!("PluginPre::new failed: {e}")))
     }

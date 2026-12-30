@@ -80,6 +80,26 @@ impl ThrusterCommand {
     }
 }
 
+/// A named on-off line between the flight software and the equipment.
+///
+/// The name says which wire it is, from the side of the flight software, and
+/// nothing about what is at the other end: a release device, a heater or a limit
+/// switch all look the same from here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscreteLine {
+    pub name: String,
+    pub value: bool,
+}
+
+impl DiscreteLine {
+    pub fn new(name: impl Into<String>, value: bool) -> Self {
+        Self {
+            name: name.into(),
+            value,
+        }
+    }
+}
+
 /// Logical command emitted by a controller backend.
 ///
 /// Each field corresponds to one actuator type. `Some` means the
@@ -104,6 +124,12 @@ pub struct Command {
     /// Per-thruster command (throttle level).
     /// Length must match the number of thrusters in the assembly.
     pub thruster: Option<ThrusterCommand>,
+
+    /// Values for on-off output lines, such as the one that fires a release device.
+    ///
+    /// A line that is not here keeps its value, and starts out `false`. Each name
+    /// comes once.
+    pub discrete_outputs: Vec<DiscreteLine>,
 }
 
 impl Command {
@@ -113,6 +139,7 @@ impl Command {
             mtq: Some(MtqCommand::Moments(moments)),
             rw: None,
             thruster: None,
+            discrete_outputs: Vec::new(),
         }
     }
 
@@ -123,6 +150,7 @@ impl Command {
             mtq: Some(MtqCommand::NormalizedMoments(values)),
             rw: None,
             thruster: None,
+            discrete_outputs: Vec::new(),
         }
     }
 
@@ -132,6 +160,7 @@ impl Command {
             mtq: None,
             rw: Some(cmd),
             thruster: None,
+            discrete_outputs: Vec::new(),
         }
     }
 
@@ -151,6 +180,17 @@ impl Command {
             mtq: None,
             rw: None,
             thruster: Some(ThrusterCommand::Throttles(throttles)),
+            discrete_outputs: Vec::new(),
+        }
+    }
+
+    /// Create a command that only sets on-off output lines.
+    pub fn discrete(lines: Vec<DiscreteLine>) -> Self {
+        Self {
+            mtq: None,
+            rw: None,
+            thruster: None,
+            discrete_outputs: lines,
         }
     }
 
@@ -233,6 +273,7 @@ mod tests {
             mtq: Some(MtqCommand::Moments(vec![1.0, 0.0, 0.0])),
             rw: Some(RwCommand::Torques(vec![0.0, 0.1, 0.0])),
             thruster: None,
+            discrete_outputs: Vec::new(),
         };
         assert!(cmd.is_finite());
         assert!(cmd.mtq.is_some());
@@ -245,6 +286,7 @@ mod tests {
             mtq: Some(MtqCommand::Moments(vec![f64::NAN, 0.0, 0.0])),
             rw: Some(RwCommand::Torques(vec![0.0, 0.1, 0.0])),
             thruster: None,
+            discrete_outputs: Vec::new(),
         };
         assert!(!cmd.is_finite());
     }
@@ -255,6 +297,7 @@ mod tests {
             mtq: Some(MtqCommand::Moments(vec![])),
             rw: Some(RwCommand::Torques(vec![])),
             thruster: None,
+            discrete_outputs: Vec::new(),
         };
         assert!(cmd.is_finite());
     }
@@ -285,6 +328,7 @@ mod tests {
             mtq: Some(MtqCommand::Moments(vec![1.0])),
             rw: Some(RwCommand::Torques(vec![0.1])),
             thruster: Some(ThrusterCommand::Throttles(vec![0.5])),
+            discrete_outputs: vec![],
         };
         assert!(cmd.is_finite());
     }

@@ -26,6 +26,7 @@ fn main() {
         epoch: None,
         sensors: &sensors,
         actuators: &actuators,
+        discrete_inputs: &[],
         spacecraft: &spacecraft,
     };
 }

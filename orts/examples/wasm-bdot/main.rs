@@ -192,6 +192,7 @@ fn run_case<F: MagneticFieldModel + 'static>(
             epoch: Some(&current_epoch),
             sensors: &sensors,
             actuators: &actuator_state,
+            discrete_inputs: &[],
             spacecraft: &snapshot,
         };
         if let Some(cmd) = ctrl.update(&obs).expect("WASM update must succeed") {

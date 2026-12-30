@@ -496,6 +496,7 @@ mod tests {
                 sun_sensors: vec![],
             },
             actuators: wit::ActuatorTelemetry { rw: None },
+            discrete_inputs: vec![],
         }
     }
 

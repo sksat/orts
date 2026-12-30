@@ -143,6 +143,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   variant で表される。([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **BREAKING**: `plugin::Command` に、on/off の出力線に設定する値を並べる `discrete_outputs` を追加した。
+  `plugin::TickInput` には、入力線の値を並べる `discrete_inputs` を追加した。struct literal ではどちらも
+  書く必要がある。空の list を渡せば挙動は変わらない
 - **BREAKING**: すべての WASM controller を、component の出所によらず上限の下で走らせる。
   上限を超えた guest の呼び出しは、上限を名指しする error になる。host が guest に制御を渡して
   から (instantiate、`metadata`、`run` の開始、`wait-tick` が tick を返したとき) guest が返す
@@ -749,6 +752,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   ([#536](https://github.com/sksat/orts/issues/536))
 
 #### Added
+- `[[satellites.mechanisms]]` で、太陽電池パドルのヒンジのように動く関節を衛星に載せられる。controller は
+  on/off の出力線で機構を始動し、`[[satellites.limit_switches]]` が入力線に出す値を読む。スイッチは関節が
+  決めた角度に届くと閉じる。`fault` を書くと、始動しても外れない機構や、途中の角度で止まる機構になるので、
+  FSW の時間切れの処理を試せる。関節が動いても衛星の運動は変わらない
 - `orts serve --realtime` で、server が走らせるすべての simulation (command line
   で起動するもの、各 `start_simulation` のもの) を wall clock と同じ速さ (1 sim s
   = 1 wall s) で、1 step = 1 `stream_interval` ずつ進める。指定しなければ従来どおり
@@ -1218,6 +1225,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts-plugin-sdk` (Rust, crates.io)
 
 #### Added
+- `command.discrete-outputs` で名前つきの on/off 線を設定し、`tick-input.discrete-inputs` で読める。線の先に
+  何をつなぐかは設定で決める。example の `sap-deploy` は、衛星の角速度を落としてから太陽電池パドル 2 枚の
+  保持を解放し、途中で止まった 1 枚を時間切れと判定して地上に報告する
 - `msg-io` node messaging 層 (FSW コマンド & テレメトリ、将来の衛星間通信用):
   WIT `interface msg-io` (`recv-batch` / `send-message`) が、論理 `node-id`
   (`ground` / `satellite(u32)`) で宛先指定した型付き `payload` の datagram を
@@ -1234,6 +1244,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `commandable-mode-rr`)。([#58](https://github.com/sksat/orts/pull/58))
 
 #### Changed
+- **BREAKING**: plugin はこの version の SDK で build し直す必要がある。以前の SDK で build した
+  `.wasm` は orts が読み込みを拒否する。`Command` の literal には `discrete_outputs` も書く。どの線も
+  設定しないときは `vec![]` を渡す
 - **BREAKING**: `world plugin` が `msg-io` と `stream-io` を追加で import する。
   変更は純粋に追加的 (既存の interface / import / export / record の削除・改変
   なし) のため、`orts_plugin!` の callback 型 guest は影響なし。手書きの

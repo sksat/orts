@@ -109,7 +109,7 @@ impl AsyncPluginPreBuilt {
             .map_err(|e| PluginError::Init(format!("async add_to_linker failed: {e}")))?;
         let instance_pre = linker
             .instantiate_pre(component)
-            .map_err(|e| PluginError::Init(format!("async instantiate_pre failed: {e}")))?;
+            .map_err(|e| PluginError::Init(format!("{e}. {}", super::REBUILD_HINT)))?;
         let pre = AsyncPluginPre::new(instance_pre)
             .map_err(|e| PluginError::Init(format!("AsyncPluginPre::new failed: {e}")))?;
         Ok(Self {

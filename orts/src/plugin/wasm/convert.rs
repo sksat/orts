@@ -26,7 +26,9 @@ macro_rules! impl_convert {
         use $crate::orbital::OrbitalState;
         use $crate::plugin::message::{Message, NamedValue, NodeId, Outbound, Payload, Value};
         use $crate::plugin::tick_input::{ActuatorTelemetry, Sensors, SunSensorOutput, TickInput};
-        use $crate::plugin::{Command, MtqCommand, PluginError, RwCommand, ThrusterCommand};
+        use $crate::plugin::{
+            Command, DiscreteLine, MtqCommand, PluginError, RwCommand, ThrusterCommand,
+        };
 
         // host -> guest (TickInput)
 
@@ -38,6 +40,14 @@ macro_rules! impl_convert {
                 epoch: obs.epoch.map(epoch_to_wit),
                 sensors: sensor_readings_to_wit(obs.sensors),
                 actuators: actuator_telemetry_to_wit(obs.actuators),
+                discrete_inputs: obs
+                    .discrete_inputs
+                    .iter()
+                    .map(|line| wit::DiscreteLine {
+                        name: line.name.clone(),
+                        value: line.value,
+                    })
+                    .collect(),
             }
         }
 
@@ -185,7 +195,16 @@ macro_rules! impl_convert {
             let thruster = cmd.thruster.map(|thr_cmd| match thr_cmd {
                 wit::ThrusterCommand::Throttles(t) => ThrusterCommand::Throttles(t),
             });
-            let result = Command { mtq, rw, thruster };
+            let result = Command {
+                mtq,
+                rw,
+                thruster,
+                discrete_outputs: cmd
+                    .discrete_outputs
+                    .into_iter()
+                    .map(|line| DiscreteLine::new(line.name, line.value))
+                    .collect(),
+            };
             if !result.is_finite() {
                 return Err(PluginError::BadCommand(format!("{result:?}")));
             }
@@ -332,6 +351,7 @@ pub mod sync {
                 epoch: Some(&epoch),
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
                 spacecraft: &spacecraft,
             };
             let wit_obs = tick_input_to_wit(&obs);
@@ -374,6 +394,7 @@ pub mod sync {
                 epoch: None,
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
                 spacecraft: &spacecraft,
             };
             let wit_obs = tick_input_to_wit(&obs);
@@ -406,6 +427,7 @@ pub mod sync {
                 epoch: None,
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
             };
             let wit_obs = tick_input_to_wit(&obs);
             assert!(wit_obs.sensors.magnetometers.is_empty());
@@ -414,11 +436,49 @@ pub mod sync {
         }
 
         #[test]
+        fn discrete_lines_cross_in_both_directions() {
+            let lines = [
+                DiscreteLine::new("sap.closed", false),
+                DiscreteLine::new("sep.closed", true),
+            ];
+            let input = TickInput {
+                t: 0.0,
+                epoch: None,
+                sensors: &Sensors::empty(),
+                actuators: &ActuatorTelemetry::default(),
+                discrete_inputs: &lines,
+                spacecraft: &make_spacecraft(),
+            };
+            let seen: Vec<_> = tick_input_to_wit(&input)
+                .discrete_inputs
+                .into_iter()
+                .map(|line| DiscreteLine::new(line.name, line.value))
+                .collect();
+            assert_eq!(seen, lines);
+
+            let cmd = command_from_wit(wit::Command {
+                mtq: None,
+                rw: None,
+                thruster: None,
+                discrete_outputs: vec![wit::DiscreteLine {
+                    name: "sap.release".into(),
+                    value: true,
+                }],
+            })
+            .unwrap();
+            assert_eq!(
+                cmd,
+                Command::discrete(vec![DiscreteLine::new("sap.release", true)])
+            );
+        }
+
+        #[test]
         fn command_roundtrip_mtq_moments() {
             let wit_cmd = wit::Command {
                 mtq: Some(wit::MtqCommand::Moments(vec![1.0, -2.0, 0.5])),
                 rw: None,
                 thruster: None,
+                discrete_outputs: vec![],
             };
             let cmd = command_from_wit(wit_cmd).unwrap();
             assert_eq!(cmd.mtq, Some(MtqCommand::Moments(vec![1.0, -2.0, 0.5])));
@@ -432,6 +492,7 @@ pub mod sync {
                 mtq: Some(wit::MtqCommand::NormalizedMoments(vec![0.5, -1.0, 0.25])),
                 rw: None,
                 thruster: None,
+                discrete_outputs: vec![],
             };
             let cmd = command_from_wit(wit_cmd).unwrap();
             assert_eq!(
@@ -447,6 +508,7 @@ pub mod sync {
                 mtq: None,
                 rw: Some(wit::RwCommand::Torques(vec![0.01, -0.02, 0.03])),
                 thruster: None,
+                discrete_outputs: vec![],
             };
             let cmd = command_from_wit(wit_cmd).unwrap();
             assert_eq!(cmd.mtq, None);
@@ -459,6 +521,7 @@ pub mod sync {
                 mtq: None,
                 rw: Some(wit::RwCommand::Speeds(vec![10.0, -5.0, 0.0])),
                 thruster: None,
+                discrete_outputs: vec![],
             };
             let cmd = command_from_wit(wit_cmd).unwrap();
             assert_eq!(cmd.mtq, None);
@@ -471,6 +534,7 @@ pub mod sync {
                 mtq: None,
                 rw: None,
                 thruster: Some(wit::ThrusterCommand::Throttles(vec![0.5, 1.0, 0.0])),
+                discrete_outputs: vec![],
             };
             let cmd = command_from_wit(wit_cmd).unwrap();
             assert_eq!(cmd.mtq, None);
@@ -487,6 +551,7 @@ pub mod sync {
                 mtq: Some(wit::MtqCommand::Moments(vec![1.0, f64::NAN, 0.0])),
                 rw: None,
                 thruster: None,
+                discrete_outputs: vec![],
             };
             assert!(command_from_wit(wit_cmd).is_err());
         }
@@ -497,6 +562,7 @@ pub mod sync {
                 mtq: Some(wit::MtqCommand::NormalizedMoments(vec![0.5, f64::NAN, 0.0])),
                 rw: None,
                 thruster: None,
+                discrete_outputs: vec![],
             };
             assert!(command_from_wit(wit_cmd).is_err());
         }
@@ -507,6 +573,7 @@ pub mod sync {
                 mtq: None,
                 rw: Some(wit::RwCommand::Torques(vec![f64::INFINITY, 0.0, 0.0])),
                 thruster: None,
+                discrete_outputs: vec![],
             };
             assert!(command_from_wit(wit_cmd).is_err());
         }
@@ -517,6 +584,7 @@ pub mod sync {
                 mtq: None,
                 rw: None,
                 thruster: Some(wit::ThrusterCommand::Throttles(vec![f64::NAN, 0.5])),
+                discrete_outputs: vec![],
             };
             assert!(command_from_wit(wit_cmd).is_err());
         }

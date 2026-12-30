@@ -134,6 +134,7 @@ fn fire_and_forget_set_mode_is_confirmed_by_telemetry() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     // tick 0: no uplink → FSW downlinks its default mode.
@@ -176,6 +177,7 @@ fn fire_and_forget_nadir_blocked_while_tumbling() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     ctrl.deliver(set_mode(Payload::key_value([(
@@ -206,6 +208,7 @@ fn fire_and_forget_invalid_mode_is_silently_ignored() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     ctrl.deliver(set_mode(Payload::key_value([(
@@ -238,6 +241,7 @@ fn request_response_set_mode_acked_with_correlation() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     // Request set-mode nadir with correlation id 7.
@@ -274,6 +278,7 @@ fn request_response_nadir_rejected_while_tumbling() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     ctrl.deliver(set_mode(Payload::key_value([
@@ -308,6 +313,7 @@ fn request_response_invalid_mode_is_rejected() {
         epoch: None,
         sensors: &sensors,
         actuators: &act,
+        discrete_inputs: &[],
     };
 
     ctrl.deliver(set_mode(Payload::key_value([

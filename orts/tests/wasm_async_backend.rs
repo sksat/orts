@@ -109,6 +109,7 @@ fn async_backend_single_satellite() {
             spacecraft: &spacecraft,
             sensors: &sensors,
             actuators: &actuators,
+            discrete_inputs: &[],
         };
         let cmd = ctrl.update(&input).expect("update must succeed");
         assert!(cmd.is_some(), "tick {i} must return a command");
@@ -165,6 +166,7 @@ fn run_multi_satellite(n_sats: usize, n_ticks: usize) {
                 spacecraft: &spacecraft,
                 sensors: &sensors,
                 actuators: &actuators,
+                discrete_inputs: &[],
             };
             let cmd = ctrl
                 .update(&input)

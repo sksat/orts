@@ -153,6 +153,7 @@ fn obs<'a>(
         epoch: None,
         sensors,
         actuators: act,
+        discrete_inputs: &[],
     }
 }
 

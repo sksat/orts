@@ -479,6 +479,7 @@ impl SimParams {
                     rw_config: None,
                     mtq_config: None,
                     thruster_config: None,
+                    joint_devices: Default::default(),
                     streams: Vec::new(),
                 }]
             } else if is_serve {
@@ -801,6 +802,7 @@ impl SimParams {
             rw_config: None,
             mtq_config: None,
             thruster_config: None,
+            joint_devices: Default::default(),
             streams: Vec::new(),
         });
 
@@ -842,6 +844,7 @@ impl SimParams {
             rw_config: None,
             mtq_config: None,
             thruster_config: None,
+            joint_devices: Default::default(),
             streams: Vec::new(),
         });
 

@@ -90,6 +90,7 @@ impl Plugin<TickInput, Command> for PdRwUnloading {
             rw: Some(RwCommand::Torques(vec![-tau.x, -tau.y, -tau.z])),
             mtq: mag_cmd,
             thruster: None,
+            discrete_outputs: vec![],
         }))
     }
 }
