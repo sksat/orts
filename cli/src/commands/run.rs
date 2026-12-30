@@ -681,7 +681,7 @@ pub fn run_spacecraft_simulation(params: &SimParams) -> Result<Recording, CmdErr
         let q = Quaternion4D(sc.attitude.quaternion);
         let w = AngularVelocity3D(sc.attitude.angular_velocity);
         rec.log_orbital_state_with_attitude(entity, tp, &os, Some(&q), Some(&w));
-        log_disturbance_torques(rec, entity, tp, t, state, dynamics);
+        log_model_loads(rec, entity, tp, t, state, dynamics);
         let mut probes = probes.borrow_mut();
         if let Some(probe) = probes.get_mut(entity) {
             let m = probe.read(t, sc, params.epoch.as_ref());
@@ -907,6 +907,15 @@ fn sim_metadata(params: &SimParams) -> orts::record::recording::SimMetadata {
         altitude: first_sat.map(|s| s.altitude(&params.body, params.mu)),
         period: first_sat.map(|s| s.period),
         orbit_description: orbit_desc,
+        panels: params
+            .satellites
+            .iter()
+            .map(|sat| orts::record::recording::SatellitePanels {
+                entity: sat.entity_path().to_string(),
+                panels: sat.panel_geometry(),
+            })
+            .filter(|sat| !sat.panels.is_empty())
+            .collect(),
     }
 }
 
@@ -954,6 +963,18 @@ fn csv_text_cell(text: &str) -> std::borrow::Cow<'_, str> {
         format!("\"{}\"", text.replace('"', "\"\"")).into()
     } else {
         text.into()
+    }
+}
+
+/// A component's value, under the column `field`.
+///
+/// A force or a torque has as many digits however small it is: the drag on a
+/// CubeSat is a few nN, which ten decimals would cut to two digits and turn.
+fn csv_value(field: &str, value: f64) -> String {
+    if field.ends_with("_N") || field.ends_with("_Nm") {
+        format!("{value:.9e}")
+    } else {
+        format!("{value:.10}")
     }
 }
 
@@ -1031,8 +1052,9 @@ pub fn write_entity_csv(
                 .and_then(|col| col.at_logical_row(logical))
             {
                 Some(row) => {
-                    for val in row {
-                        line.push_str(&format!(",{:.10}", val));
+                    for (field, val) in column.fields.iter().zip(row) {
+                        line.push(',');
+                        line.push_str(&csv_value(field, *val));
                     }
                 }
                 None => line.push_str(&",".repeat(column.fields.len())),
@@ -1605,18 +1627,18 @@ fn run_controlled_simulation(params: &SimParams, sim: &SimArgs) -> Result<Record
     Ok(rec)
 }
 
-/// Log what each model is doing to the attitude: one torque column per model,
-/// in the body frame [N·m].
+/// Log what each model is doing to the spacecraft: its force [N] and its torque
+/// [N·m], in the body frame.
 ///
 /// The models are evaluated afresh at the sample's own `(t, state)`. The
 /// integrator's evaluations are not observations of it: they sit at internal
 /// stage times, on states an adaptive step may reject, and a model that reads
-/// an `EvalSegment` deliberately answers something else there. `torque_breakdown`
-/// calls plain `eval`, which is what "the torque at this state" means.
+/// an `EvalSegment` deliberately answers something else there. `load_breakdown`
+/// evaluates them without one, which is what "the load at this state" means.
 ///
-/// The columns come from `torque_columns`, so a model's own name reaches the
+/// The columns come from `force_columns` and `torque_columns`, so a model's own name reaches the
 /// CSV header and two models sharing a name stay apart.
-fn log_disturbance_torques<G, F>(
+fn log_model_loads<G, F>(
     rec: &mut Recording,
     entity: &EntityPath,
     tp: &TimePoint,
@@ -1627,10 +1649,16 @@ fn log_disturbance_torques<G, F>(
     G: orts::orbital::gravity::GravityField,
     F: arika::frame::Eci + 'static,
 {
-    let breakdown = dynamics.torque_breakdown(t, state);
-    let columns = orts::record::components::torque_columns(breakdown.iter().map(|(name, _)| *name));
-    for ((name, fields), (_, torque)) in columns.into_iter().zip(&breakdown) {
-        let v = torque.into_inner();
+    use orts::record::components::{force_columns, torque_columns};
+    let breakdown = dynamics.load_breakdown(t, state);
+    let models = || breakdown.torques.iter().map(|(name, _)| *name);
+    let columns = force_columns(models())
+        .into_iter()
+        .chain(torque_columns(models()));
+    for ((name, fields), (_, load)) in
+        columns.zip(breakdown.forces.iter().chain(&breakdown.torques))
+    {
+        let v = load.into_inner();
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         rec.log_temporal_scalars(entity, tp, name, &fields, &[v.x, v.y, v.z]);
     }
@@ -1677,7 +1705,7 @@ fn log_controlled_state(
     let q = Quaternion4D(att.quaternion);
     let w = AngularVelocity3D(att.angular_velocity);
     rec.log_orbital_state_with_attitude(entity, tp, &os, Some(&q), Some(&w));
-    log_disturbance_torques(rec, entity, tp, t, &sat.state, &sat.dynamics);
+    log_model_loads(rec, entity, tp, t, &sat.state, &sat.dynamics);
 
     // MTQ command (always log to keep row count aligned with orbital state).
     // TODO: distinguish Moments vs NormalizedMoments — currently both are
@@ -2898,6 +2926,96 @@ sensors = ["magnetometer"]
             let b = row[idx("geomag_body_z_T")].abs() + row[idx("geomag_body_x_T")].abs();
             assert!(b > 1e-6, "a LEO field: {row:?}");
         }
+    }
+
+    /// What a file needs for the forces to be drawn on the satellite: each model's
+    /// force and the panels it acts on, the same in both formats.
+    #[test]
+    fn a_recording_carries_the_forces_and_the_panels() {
+        use orts::record::rerun_export::{load_rrd_data, save_as_rrd};
+        let toml = r#"
+body = "earth"
+dt = 1.0
+output_interval = 1.0
+duration = 2.0
+epoch = "2024-03-20T12:00:00Z"
+
+[[satellites]]
+id = "a"
+orbit = { type = "circular", altitude = 300 }
+attitude = { inertia_diag = [10, 10, 10], mass = 50 }
+
+[[satellites.panels]]
+normal = [0, 1, 0]
+area = 1.0
+cd = 2.2
+two_sided = true
+
+[[satellites]]
+id = "b"
+orbit = { type = "circular", altitude = 300 }
+attitude = { inertia_diag = [10, 10, 10], mass = 50 }
+"#;
+        let config: crate::config::SimConfig = toml::from_str(toml).expect("parses");
+        let params = SimParams::from_config(&config).expect("builds params");
+        let rec = run_spacecraft_simulation(&params).expect("runs");
+        let served = params.satellites[0].info(&params.body, params.mu, vec![]);
+
+        let mut csv = Vec::new();
+        write_recording_as_csv(&mut csv, &rec).expect("csv");
+        let csv = String::from_utf8(csv).expect("utf-8");
+        let panels = csv
+            .lines()
+            .find_map(|line| line.strip_prefix("# panels = "))
+            .expect("the panels are in the header");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(panels).expect("JSON"),
+            serde_json::json!([{ "entity": "/world/sat/a", "panels": served.panels }]),
+            "b has none"
+        );
+        assert_eq!(served.panels.len(), 2);
+
+        let path = std::env::temp_dir().join(format!("orts_forces_{}.rrd", std::process::id()));
+        let path = path.to_str().expect("utf-8");
+        save_as_rrd(&rec, "test", path).expect("save");
+        let data = load_rrd_data(path).expect("load");
+        let _ = std::fs::remove_file(path);
+        assert_eq!(data.metadata.panels, rec.metadata.panels);
+
+        let header = csv.lines().find(|l| l.starts_with("# entity,")).unwrap();
+        let column = header
+            .split(',')
+            .position(|c| c == "panel_drag.force_body_y_N")
+            .expect("a force column");
+        let rows = csv.lines().filter(|l| l.starts_with("/world/sat/a,"));
+        let mut read = data
+            .rows
+            .iter()
+            .filter(|row| row.entity_path.as_deref() == Some("/world/sat/a"));
+        for line in rows {
+            let row = read.next().expect("as many rows in the .rrd");
+            let drag = row.model_loads.iter().find(|l| l.model == "panel_drag");
+            let drag = drag.expect("the drag is there").force;
+            let cell: f64 = line.split(',').nth(column).unwrap().trim().parse().unwrap();
+            let error = (cell / drag[1] - 1.0).abs();
+            assert!(error < 1e-9, "{cell} and {}", drag[1]);
+            // The satellite moves along +Y, into the panel.
+            assert!(cell < -1e-4, "{cell} N");
+        }
+        assert!(read.next().is_none());
+    }
+
+    /// A CubeSat's drag is a few nN and its torque a thousandth of that.
+    #[test]
+    fn a_small_force_keeps_its_digits_in_the_csv() {
+        for (field, value) in [
+            ("panel_drag.force_body_x_N", 1.234_567_891e-9),
+            ("panel_drag.torque_body_x_Nm", -1.234_567_891e-12),
+            ("panel_drag.force_body_y_N", 0.0),
+        ] {
+            assert_eq!(csv_value(field, value).parse::<f64>(), Ok(value), "{field}");
+        }
+        assert_eq!(csv_value("q_w", 0.5), "0.5000000000");
     }
 
     /// Without a controller nothing commands the MTQ, so a magnetometer

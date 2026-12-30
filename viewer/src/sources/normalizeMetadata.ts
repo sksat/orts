@@ -9,6 +9,7 @@ import { isSatellite } from "../entityKind.js";
 import type { CSVMetadata } from "../orbit.js";
 import type { RrdMetadata } from "../wasm/rrdWasmInit.js";
 import type { CentralBody } from "./centralBody.js";
+import { recordedPanels } from "./recordedForces.js";
 import type { SatelliteInfo, SimInfo } from "./types.js";
 
 /** A satellite a file names; the orbit figures are the server's to compute. */
@@ -46,9 +47,13 @@ export function csvMetadataToSimInfo(
   // Rows of an older file name no entity path: its satellites are the ones the
   // `# satellites` header lists, or the single unnamed one.
   const ids = entityPaths.length > 0 ? entityPaths : (metadata.satellites ?? []);
+  const panels = recordedPanels(metadata.panels);
   const satellites =
     ids.length > 0
-      ? ids.filter(isSatellite).map((id) => fileSatellite(id, satelliteDisplayName(id)))
+      ? ids.filter(isSatellite).map((id) => ({
+          ...fileSatellite(id, satelliteDisplayName(id)),
+          panels: panels.get(id),
+        }))
       : [fileSatellite("default", metadata.satelliteName ?? fileName)];
 
   return {
@@ -81,18 +86,18 @@ export function rrdMetadataToSimInfo(
   /** Models whose torque was decoded, per entity — see `torqueModelsOf`. */
   torqueModels?: ReadonlyMap<string, ReadonlySet<string>>,
 ): SimInfo {
+  const panels = recordedPanels(metadata.panels);
   const satellites =
     entityPaths.length > 0
-      ? entityPaths
-          .filter(isSatellite)
-          .map((path) =>
-            fileSatellite(
-              path,
-              satelliteDisplayName(path),
-              metadata.altitude ?? 0,
-              metadata.period ?? 0,
-            ),
-          )
+      ? entityPaths.filter(isSatellite).map((path) => ({
+          ...fileSatellite(
+            path,
+            satelliteDisplayName(path),
+            metadata.altitude ?? 0,
+            metadata.period ?? 0,
+          ),
+          panels: panels.get(path),
+        }))
       : [fileSatellite("default", fileName)];
 
   return {

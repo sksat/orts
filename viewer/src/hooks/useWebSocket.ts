@@ -54,10 +54,10 @@ export interface SimInfo {
    * Models whose torque this source carries, per satellite id.
    *
    * A live run evaluates every model it reports in `perturbations`, so its
-   * torques and its accelerations are both available. A file source knows
-   * only what it decoded: a recording carries torque columns and no
-   * acceleration columns, and saying "these models are active" would turn on
-   * acceleration charts whose values do not exist.
+   * torques and its accelerations are both available. A recording, opened as a
+   * file or replayed by a server, carries torques and no accelerations, and
+   * saying "these models are active" would turn on acceleration charts whose
+   * values do not exist.
    */
   torqueModels?: Record<string, string[]>;
 }
@@ -254,6 +254,9 @@ export function dispatchServerMessage(
     // The `??` below cover `satellites`, `stream_interval` and `epoch_jd` for a
     // server that predates them; the central body came from the resolve above.
     const satellites: SatelliteInfo[] = (msg.satellites ?? []).map(normalizeSatelliteInfo);
+    const torqueModels = (msg.satellites ?? []).flatMap((s) =>
+      s.torque_models ? [[s.id, s.torque_models]] : [],
+    );
     callbacks.onInfo?.({
       mu: resolved.body.mu,
       dt: msg.dt,
@@ -263,6 +266,7 @@ export function dispatchServerMessage(
       central_body_radius: resolved.body.bodyRadius,
       epoch_jd: msg.epoch_jd ?? null,
       satellites,
+      ...(torqueModels.length > 0 && { torqueModels: Object.fromEntries(torqueModels) }),
       ...(msg.pacing !== undefined && { pacing: msg.pacing }),
     });
   } else if (msg.type === "history") {

@@ -7,6 +7,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { HistoryState } from "../src/protocol/generated/HistoryState.js";
 import type { ModelLoad } from "../src/protocol/generated/ModelLoad.js";
 import type { PanelGeometry } from "../src/protocol/generated/PanelGeometry.js";
+import { drawnArrows, drawnPanels, forceToggle as toggle } from "./forces.js";
 import { DEPLOYABLE_MODEL } from "./paddle.js";
 import { openPanel } from "./panels.js";
 
@@ -169,63 +170,8 @@ async function open(
   await openPanel(page, "display");
 }
 
-/** The drawn arrows as `name: [tail, tip]`, to a thousandth of the spacecraft's size. */
-const arrows = (page: Page): Promise<Record<string, [Vec3, Vec3]>> =>
-  page.evaluate((id) => {
-    const w = window as unknown as {
-      __debug_get_force_arrows?: (
-        id: string,
-      ) => { name: string; tail: number[]; tip: number[] }[] | null;
-    };
-    const round = (v: number[]) => v.map((c) => Math.round(c * 1000) / 1000 + 0);
-    return Object.fromEntries(
-      (w.__debug_get_force_arrows?.(id) ?? []).map((a) => [a.name, [round(a.tail), round(a.tip)]]),
-    ) as Record<string, [[number, number, number], [number, number, number]]>;
-  }, SAT);
-
-/** The box around each drawn panel, as `[min, max]`. */
-const drawnPanels = (page: Page): Promise<[Vec3, Vec3][]> =>
-  page.evaluate((id) => {
-    type Node = {
-      name: string;
-      parent: Node | null;
-      children: Node[];
-      isMesh?: boolean;
-      geometry?: { attributes: { position: { array: ArrayLike<number> } } };
-      matrixWorld: { elements: number[] };
-    };
-    const w = window as unknown as {
-      __debug_direction_vector_registry?: Map<string, () => { origin: Node | null }[]>;
-    };
-    let root = w.__debug_direction_vector_registry?.get(id)?.()?.[0]?.origin;
-    if (root == null) return [];
-    while (root.parent != null) root = root.parent;
-    const boxes: [number[], number[]][] = [];
-    const walk = (node: Node, inside: boolean) => {
-      const within = inside || node.name === "panels";
-      if (within && node.isMesh && node.geometry) {
-        const { array } = node.geometry.attributes.position;
-        const m = node.matrixWorld.elements;
-        const min = [Infinity, Infinity, Infinity];
-        const max = [-Infinity, -Infinity, -Infinity];
-        for (let i = 0; i < array.length; i += 3) {
-          for (let k = 0; k < 3; k++) {
-            const c =
-              m[k] * array[i] + m[4 + k] * array[i + 1] + m[8 + k] * array[i + 2] + m[12 + k];
-            min[k] = Math.min(min[k], c);
-            max[k] = Math.max(max[k], c);
-          }
-        }
-        const round = (v: number[]) => v.map((c) => Math.round(c * 1000) / 1000 + 0);
-        boxes.push([round(min), round(max)]);
-      }
-      for (const child of node.children) walk(child, within);
-    };
-    walk(root, false);
-    return boxes as [[number, number, number], [number, number, number]][];
-  }, SAT);
-
-const toggle = (page: Page, id: "drag" | "srp" | "panels") => page.getByTestId(`force-${id}`);
+const arrows = (page: Page) => drawnArrows(page, SAT);
+const panelBoxes = (page: Page) => drawnPanels(page, SAT);
 
 test("each force is drawn where it acts, as long as it is large", async ({ page }) => {
   await open(page);
@@ -292,12 +238,12 @@ test("two forces that push the same way have an arrow each", async ({ page }) =>
 test("the panels stand in for the marker while a force is drawn", async ({ page }) => {
   await open(page);
   await expect(toggle(page, "panels")).toHaveAttribute("aria-pressed", "false");
-  expect(await drawnPanels(page)).toEqual([]);
+  expect(await panelBoxes(page)).toEqual([]);
 
   await toggle(page, "drag").click();
   await expect(toggle(page, "panels")).toHaveAttribute("aria-pressed", "true");
   await expect
-    .poll(() => drawnPanels(page))
+    .poll(() => panelBoxes(page))
     .toEqual([
       [
         [-0.167, 0.333, -0.333],
@@ -311,7 +257,7 @@ test("the panels stand in for the marker while a force is drawn", async ({ page 
 
   // The reader's own choice holds, whatever is drawn.
   await toggle(page, "panels").click();
-  await expect.poll(() => drawnPanels(page)).toEqual([]);
+  await expect.poll(() => panelBoxes(page)).toEqual([]);
   await expect.poll(async () => Object.keys(await arrows(page))).toContain("drag:0");
 });
 
@@ -327,10 +273,10 @@ test("a model of known size sets where the forces are drawn", async ({ page }) =
       [0, 0.167, 0],
     ]);
   await expect(toggle(page, "panels")).toHaveAttribute("aria-pressed", "false");
-  expect(await drawnPanels(page)).toEqual([]);
+  expect(await panelBoxes(page)).toEqual([]);
 
   await toggle(page, "panels").click();
-  await expect.poll(async () => (await drawnPanels(page)).length).toBe(2);
+  await expect.poll(async () => (await panelBoxes(page)).length).toBe(2);
 });
 
 test("a force the spacecraft does not have leaves its marker alone", async ({ page }) => {
@@ -342,7 +288,7 @@ test("a force the spacecraft does not have leaves its marker alone", async ({ pa
   await page.evaluate(() => (window as unknown as { __restart: () => void }).__restart());
   await expect(toggle(page, "drag")).toHaveAttribute("aria-disabled", "true");
   await expect(toggle(page, "panels")).toHaveAttribute("aria-pressed", "false");
-  await expect.poll(() => drawnPanels(page)).toEqual([]);
+  await expect.poll(() => panelBoxes(page)).toEqual([]);
 });
 
 test("a new run has a scale of its own", async ({ page }) => {

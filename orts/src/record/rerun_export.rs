@@ -4,7 +4,7 @@ use std::ops::Range;
 use re_chunk::TimeColumn;
 
 use crate::record::component::Component;
-use crate::record::components::Position3D;
+use crate::record::components::{Position3D, model_of_force_column};
 use crate::record::entity_path::EntityPath;
 use crate::record::recording::{
     ComponentColumn, EntityStore, Recording, RowMap, SimMetadata, TimelineColumn,
@@ -342,6 +342,12 @@ pub fn save_as_rrd(
             &re_sdk_types::archetypes::TextDocument::new(frame.as_str()),
         )?;
     }
+    if let Some(panels) = meta.panels_json() {
+        rec.log_static(
+            "meta/sim/panels",
+            &re_sdk_types::archetypes::TextDocument::new(panels),
+        )?;
+    }
 
     rec.flush_blocking()?;
     Ok(())
@@ -363,6 +369,19 @@ pub struct RrdRow {
     pub quaternion: Option<[f64; 4]>,
     /// Angular velocity in body frame [rad/s] (optional).
     pub angular_velocity: Option<[f64; 3]>,
+    /// What each model that has all its values at this row does to the spacecraft.
+    pub model_loads: Vec<ModelLoadRow>,
+}
+
+/// The force and the torque of one model, in the body frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelLoadRow {
+    /// The model's name. Two models may answer the same one.
+    pub model: String,
+    /// Force [N].
+    pub force: [f64; 3],
+    /// Torque about the centre of mass [N·m].
+    pub torque: [f64; 3],
 }
 
 /// Full data loaded from an .rrd file: trajectory rows + simulation metadata.
@@ -708,6 +727,7 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         body_name: meta_texts.get("meta/sim/body_name").cloned(),
         orbit_description: meta_texts.get("meta/sim/orbit_description").cloned(),
         frame: meta_texts.get("meta/sim/frame").cloned(),
+        panels: SimMetadata::panels_from_json(meta_texts.get("meta/sim/panels")),
     };
 
     // Find base entity paths that have x/y/z/vx/vy/vz sub-entities.
@@ -744,6 +764,26 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
         let vel_cols = (column("vx"), column("vy"), column("vz"));
         let quat_cols = (column("qw"), column("qx"), column("qy"), column("qz"));
         let omega_cols = (column("wx"), column("wy"), column("wz"));
+        let prefix = format!("{base}/");
+        let mut load_cols: Vec<(String, &str, [Option<&Column>; 6])> = scalars
+            .range(prefix.clone()..)
+            .map_while(|(path, _)| path.strip_prefix(&prefix))
+            .filter_map(model_of_force_column)
+            .map(|(model, key)| {
+                let cols = [
+                    "force_body_x_N",
+                    "force_body_y_N",
+                    "force_body_z_N",
+                    "torque_body_x_Nm",
+                    "torque_body_y_Nm",
+                    "torque_body_z_Nm",
+                ]
+                .map(|field| column(&format!("{key}.{field}")));
+                (model, key, cols)
+            })
+            .collect();
+        // The first of a name before its repeats, which the paths do not sort.
+        load_cols.sort_by(|(a, i, _), (b, j, _)| (a, i.len(), i).cmp(&(b, j.len(), j)));
 
         // A recording with no velocity column at all is position-only; one that
         // has velocity columns must supply all three at a time for the row to
@@ -774,6 +814,7 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
             omega_cols.2,
         ]
         .into_iter()
+        .chain(load_cols.iter().flat_map(|(_, _, cols)| *cols))
         .flatten()
         .collect();
 
@@ -835,6 +876,16 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 ])
             })();
             let angular_velocity = triple(omega_cols);
+            let model_loads = load_cols
+                .iter()
+                .filter_map(|(model, _, [fx, fy, fz, tx, ty, tz])| {
+                    Some(ModelLoadRow {
+                        model: model.clone(),
+                        force: triple((*fx, *fy, *fz))?,
+                        torque: triple((*tx, *ty, *tz))?,
+                    })
+                })
+                .collect();
 
             rows.push(RrdRow {
                 t: key.t_secs(),
@@ -847,6 +898,7 @@ pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> 
                 entity_path: Some(base.clone()),
                 quaternion,
                 angular_velocity,
+                model_loads,
             });
         }
     }
@@ -991,6 +1043,7 @@ pub fn load_as_recording(path: &str) -> Result<Recording, Box<dyn std::error::Er
         body_name: meta_texts.get("meta/sim/body_name").cloned(),
         orbit_description: meta_texts.get("meta/sim/orbit_description").cloned(),
         frame: meta_texts.get("meta/sim/frame").cloned(),
+        panels: SimMetadata::panels_from_json(meta_texts.get("meta/sim/panels")),
     };
 
     // Find all entity base paths (strip the leaf field name and leading slash)
@@ -1304,6 +1357,7 @@ mod tests {
     use super::*;
     use crate::record::archetypes::OrbitalState;
     use crate::record::components::{BodyRadius, GravitationalParameter, Position3D};
+    use crate::record::recording::{PanelGeometry, SatellitePanels};
     use crate::record::timeline::TimePoint;
     use nalgebra::Vector3;
 
@@ -1487,6 +1541,23 @@ mod tests {
                 "Initial orbit: circular at 400 km altitude (r = 6778.137 km)".to_string(),
             ),
             frame: Some("simple-eci".to_string()),
+            panels: vec![SatellitePanels {
+                entity: sat.to_string(),
+                panels: vec![
+                    PanelGeometry {
+                        center_m: [0.1, 0.2, 0.3],
+                        normal: [0.0, 0.0, 1.0],
+                        area_m2: 2.0,
+                        corners_m: Some(vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+                    },
+                    PanelGeometry {
+                        center_m: [0.0; 3],
+                        normal: [1.0, 0.0, 0.0],
+                        area_m2: 0.1 + 0.2,
+                        corners_m: None,
+                    },
+                ],
+            }],
         };
 
         for i in 0..3u64 {
@@ -1514,7 +1585,15 @@ mod tests {
         let path_str = path.to_str().unwrap();
         save_as_rrd(&rec, "test-roundtrip", path_str).expect("save failed");
 
+        assert_eq!(
+            load_rrd_data(path_str)
+                .expect("load failed")
+                .metadata
+                .panels,
+            rec.metadata.panels
+        );
         let loaded = load_as_recording(path_str).expect("load failed");
+        assert_eq!(loaded.metadata.panels, rec.metadata.panels);
 
         // Verify metadata roundtrip
         let m = &loaded.metadata;
@@ -1711,6 +1790,52 @@ mod tests {
     ///
     /// The recording lives in a directory of its own, removed when the call
     /// returns, so tests running in parallel cannot meet on one path.
+    /// Each model's force comes back with its torque, two models of one name apart,
+    /// and only where all six values are.
+    #[test]
+    fn model_loads_reach_the_row() {
+        use crate::record::components::{force_columns, torque_columns};
+        let models = ["panel_drag", "a-b", "panel_drag"];
+        let rows = load_written(|rec| {
+            for (t, recorded) in [(0.0, 18), (10.0, 0), (20.0, 5)] {
+                rec.set_duration_secs("sim_time", t);
+                let state = ["x", "y", "z"].map(|field| (field.to_string(), 1.0));
+                let loads = force_columns(models)
+                    .into_iter()
+                    .zip(torque_columns(models))
+                    .flat_map(|((_, force), (_, torque))| [force, torque].concat())
+                    .enumerate()
+                    .map(|(i, field)| (field, i as f64))
+                    .take(recorded);
+                for (field, value) in state.into_iter().chain(loads) {
+                    rec.log(
+                        format!("/world/sat/a/{field}"),
+                        &re_sdk_types::archetypes::Scalars::new([value]),
+                    )
+                    .expect("log");
+                }
+            }
+        });
+        let load = |model: &str, first: f64| ModelLoadRow {
+            model: model.to_string(),
+            force: [first, first + 1.0, first + 2.0],
+            torque: [first + 3.0, first + 4.0, first + 5.0],
+        };
+        let loads: Vec<_> = rows.iter().map(|row| row.model_loads.as_slice()).collect();
+        assert_eq!(
+            loads,
+            [
+                &[
+                    load("a-b", 6.0),
+                    load("panel_drag", 0.0),
+                    load("panel_drag", 12.0)
+                ][..],
+                &[],
+                &[]
+            ]
+        );
+    }
+
     fn load_written(write: impl FnOnce(&re_sdk::RecordingStream)) -> Vec<RrdRow> {
         let dir = std::env::temp_dir().join(format!(
             "orts_rrd_load_{}_{:?}",
