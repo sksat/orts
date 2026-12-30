@@ -1199,22 +1199,22 @@ test("a camera nobody can turn still looks at the centre from cameraFrom", async
   }
 });
 
+/** Distance of the camera from the scene centre, in scene units. */
+const cameraDistance = (page: Page) =>
+  page.evaluate(() => {
+    const view = (
+      window as unknown as { __debug_get_camera_view?: () => { position: number[] } | null }
+    ).__debug_get_camera_view?.();
+    return view ? Math.hypot(...view.position) : Number.NaN;
+  });
+
 test("disabled controls do not hold a placed camera to their distance limits", async ({ page }) => {
   await open(page, `sats=0:${SAT_A}&centre=0`);
-  const distance = () =>
-    page.evaluate(() => {
-      const view = (
-        window as unknown as {
-          __debug_get_camera_view?: () => { position: number[] } | null;
-        }
-      ).__debug_get_camera_view?.();
-      return view ? Math.hypot(...view.position) : 0;
-    });
   await page.evaluate(() => window.__fixture_set_props?.({ cameraFrom: { direction: [1, 0, 0] } }));
   await expect
     .poll(async () => alignment(await cameraDirection(page), [1, 0, 0]), { timeout: 15000 })
     .toBeGreaterThan(0.9999);
-  const framed = await distance();
+  const framed = await cameraDistance(page);
 
   await page.evaluate(
     (maxDistance) =>
@@ -1227,5 +1227,63 @@ test("disabled controls do not hold a placed camera to their distance limits", a
   await expect
     .poll(async () => alignment(await cameraDirection(page), [0, 1, 0]), { timeout: 15000 })
     .toBeGreaterThan(0.9999);
-  expect(await distance()).toBeCloseTo(framed, 6);
+  expect(await cameraDistance(page)).toBeCloseTo(framed, 6);
+});
+
+test("a drag cut short by disabling the controls does not go on when they are enabled", async ({
+  page,
+}) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // Until the camera is placed close up on the satellite.
+  await expect.poll(() => cameraDistance(page)).toBeLessThan(0.2);
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("the canvas has no box");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 300, cy);
+  await page.evaluate(() =>
+    window.__fixture_set_props?.({
+      controls: { enabled: false },
+      cameraFrom: { direction: [0, 1, 0] },
+    }),
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [0, 1, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+
+  await page.evaluate(async () => {
+    window.__fixture_set_props?.({ controls: { enabled: true } });
+    for (let i = 0; i < 60; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  expect(alignment(await cameraDirection(page), [0, 1, 0])).toBeGreaterThan(0.9999);
+});
+
+test("a switch of frames reports only the camera poses that are drawn", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  // Until the camera is placed close up on the satellite.
+  await expect.poll(() => cameraDistance(page)).toBeLessThan(0.2);
+  await page.evaluate(() => {
+    const distances: number[] = [];
+    (window as unknown as { __reported: number[] }).__reported = distances;
+    window.__fixture_set_props?.({
+      controls: {
+        onChange: (event) => {
+          if (event) distances.push(event.target.object.position.length());
+        },
+      },
+    });
+  });
+  const reported = () =>
+    page.evaluate(() => (window as unknown as { __reported: number[] }).__reported);
+  await page.evaluate(() =>
+    window.__fixture_set_props?.({
+      referenceFrame: { center: "centralBody", orientation: "inertial" },
+    }),
+  );
+  await expect.poll(async () => (await reported()).at(-1) ?? 0).toBeGreaterThan(5);
+  // From the close-up straight to the view of the whole body: on the way, the old
+  // pose would be pushed out to the new view's nearest distance.
+  expect((await reported()).filter((d) => d > 0.2 && d < 5)).toEqual([]);
 });

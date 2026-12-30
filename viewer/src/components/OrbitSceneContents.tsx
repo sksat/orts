@@ -233,14 +233,17 @@ interface CameraAim {
  * Drop the motion a drag left for damping to play out, which would carry a
  * camera placed now away again. The controls clear it in an undamped update,
  * which also moves the camera and its target by that motion, and the camera to
- * within their distance limits.
+ * within their distance limits. That pose is never drawn, so it is put back and
+ * not reported to `onChange`.
  */
 function stopDamping(controls: OrbitControlsHandle): void {
-  const { enableDamping, object: camera } = controls;
+  const { enableDamping, object: camera, dispatchEvent } = controls;
   const position = camera.position.clone();
   const target = controls.target.clone();
   controls.enableDamping = false;
+  controls.dispatchEvent = () => {};
   controls.update();
+  controls.dispatchEvent = dispatchEvent;
   controls.enableDamping = enableDamping;
   camera.position.copy(position);
   controls.target.copy(target);
@@ -292,7 +295,7 @@ function CameraDistanceTransition({
       const d = overrideDistance ?? profile.defaultCameraDistance;
       const controls = controlsRef.current;
       if (controls) {
-        if (controls.enabled) stopDamping(controls);
+        stopDamping(controls);
         // A pan moved the point the controls look at, by an offset in the frame
         // that is being left; the camera is placed around the centre of this one.
         if (!keepTarget) controls.target.set(0, 0, 0);
