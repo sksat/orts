@@ -217,3 +217,33 @@ describe("lerpPoint quaternion handling", () => {
     expect(usableAttitude(r)).toBeUndefined();
   });
 });
+
+describe("lerpPoint forces", () => {
+  // A quarter turn about Z between the samples. A force along inertial +X is along
+  // body +X before it and body -Y after, and halfway between the two in between.
+  const push = (force: [number, number, number]): OrbitPoint["forces"] => [
+    { kind: "srp", force, panels: [{ panel: 0, point: [0, 0, 1], force }] },
+  ];
+  const before = pt({ qw: 1, qx: 0, qy: 0, qz: 0, forces: push([1, 0, 0]) });
+  const after = { qw: S, qx: 0, qy: 0, qz: S, forces: push([0, -1, 0]) };
+
+  it.each([1, -1])("keep their size while the spacecraft turns (sign %i)", (sign) => {
+    // The same rotation with either sign: the slerp takes the short way for both.
+    const { qw, qz } = after;
+    const b = pt({ ...after, qw: sign * qw, qx: 0, qy: 0, qz: sign * qz });
+    const [srp] = lerpPoint(before, b, 0.5).forces ?? [];
+    for (const force of [srp.force, srp.panels[0].force]) {
+      expect(force[0]).toBeCloseTo(S, 12);
+      expect(force[1]).toBeCloseTo(-S, 12);
+      expect(force[2]).toBeCloseTo(0, 12);
+    }
+    // Where it acts is fixed to the spacecraft.
+    expect(srp.panels[0].point).toEqual([0, 0, 1]);
+  });
+
+  it("are mixed as they are where no attitude says how it turned", () => {
+    const [srp] =
+      lerpPoint(pt({ forces: push([1, 0, 0]) }), pt({ forces: push([3, 0, 0]) }), 0.5).forces ?? [];
+    expect(srp.force).toEqual([2, 0, 0]);
+  });
+});

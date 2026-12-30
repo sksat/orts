@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { resolveAttitude } from "./attitude.js";
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "./chartMetrics.js";
-import { lerpForces, type SurfaceForce } from "./surfaceForces.js";
+import { lerpForces, type SurfaceForce, type Turn } from "./surfaceForces.js";
 
 /**
  * Earth radius in km -- used as the scene scale factor.
@@ -221,6 +221,7 @@ export function lerpPoint(a: OrbitPoint, b: OrbitPoint, frac: number): OrbitPoin
     nu: a.nu * inv + b.nu * frac,
   };
 
+  let turns: [Turn, Turn] | undefined;
   // Quaternion slerp for attitude interpolation. Require a *complete* quaternion
   // on both points — guarding on qw alone would let a partial one (missing
   // qx/qy/qz, which Three defaults to 0) build an un-normalized rotation.
@@ -243,7 +244,9 @@ export function lerpPoint(a: OrbitPoint, b: OrbitPoint, frac: number): OrbitPoin
       if (qa.dot(qb) < 0) {
         qb.set(-qb.x, -qb.y, -qb.z, -qb.w);
       }
+      const start = qa.clone();
       qa.slerp(qb, frac);
+      turns = [turnBetween(start, qa), turnBetween(qb, qa)];
       result.qw = qa.w;
       result.qx = qa.x;
       result.qy = qa.y;
@@ -261,9 +264,15 @@ export function lerpPoint(a: OrbitPoint, b: OrbitPoint, frac: number): OrbitPoin
     carryClaimWithoutSlerp(result, a, b, frac);
   }
 
-  const forces = lerpForces(a.forces, b.forces, frac);
+  const forces = lerpForces(a.forces, b.forces, frac, turns);
   if (forces != null) result.forces = forces;
   return result;
+}
+
+/** Turns a vector in the body axes at attitude `from` into those at `to`. */
+function turnBetween(from: THREE.Quaternion, to: THREE.Quaternion): Turn {
+  const q = to.clone().conjugate().multiply(from);
+  return (v) => new THREE.Vector3(...v).applyQuaternion(q).toArray();
 }
 
 /** Carries an attitude claim onto a point that could not be slerped.

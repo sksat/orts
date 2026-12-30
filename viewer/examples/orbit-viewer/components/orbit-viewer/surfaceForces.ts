@@ -1,3 +1,4 @@
+import type { OrbitPoint } from "./orbit.js";
 import type { ModelLoad } from "./protocol/generated/ModelLoad.js";
 import type { PanelGeometry } from "./protocol/generated/PanelGeometry.js";
 import type { TrailBufferLike } from "./utils/TrailBuffer.js";
@@ -72,23 +73,38 @@ export function panelsAreDrawn(
   return options?.panels ?? (!hasModel && (forces ?? []).some(({ kind }) => options?.[kind]));
 }
 
-/** The forces among the loads a simulation reports, zero ones included. */
-export function forcesFromLoads(loads: readonly ModelLoad[] | undefined): SurfaceForce[] {
+/**
+ * One force of each kind from those the models of a spacecraft report: two models
+ * can compute the same kind, and both push.
+ */
+export function sumByKind(forces: readonly SurfaceForce[]): SurfaceForce[] {
   return FORCE_KINDS.flatMap((kind) => {
-    const load = loads?.find((l) => l.force === kind);
-    if (load == null) return [];
+    const same = forces.filter((f) => f.kind === kind);
+    if (same.length < 2) return same;
     return [
       {
         kind,
-        force: load.force_body_n,
-        panels: (load.panels ?? []).map((p) => ({
-          panel: p.panel,
-          point: p.point_body_m,
-          force: p.force_body_n,
-        })),
+        force: same.reduce<Vec3>((sum, { force }) => add(sum, force), NO_FORCE),
+        panels: same.flatMap(({ panels }) => panels),
       },
     ];
   });
+}
+
+/** The forces among the loads a simulation reports, zero ones included. */
+export function forcesFromLoads(loads: readonly ModelLoad[] | undefined): SurfaceForce[] {
+  return sumByKind(
+    (loads ?? []).flatMap((load) => {
+      const kind = FORCE_KINDS.find((k) => k === load.force);
+      if (kind == null) return [];
+      const panels = (load.panels ?? []).map((p) => ({
+        panel: p.panel,
+        point: p.point_body_m,
+        force: p.force_body_n,
+      }));
+      return [{ kind, force: load.force_body_n, panels }];
+    }),
+  );
 }
 
 /** The panels a server lists for a satellite. */
@@ -101,6 +117,8 @@ export function surfaceFromWire(panels: readonly PanelGeometry[] | undefined): S
   }));
 }
 
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
 const mix = (a: Vec3, b: Vec3, f: number): Vec3 => [
   a[0] + (b[0] - a[0]) * f,
   a[1] + (b[1] - a[1]) * f,
@@ -109,34 +127,57 @@ const mix = (a: Vec3, b: Vec3, f: number): Vec3 => [
 
 const NO_FORCE: Vec3 = [0, 0, 0];
 
+/** Which of the forces on its panel the one at `i` is: two models can push one panel. */
+const rank = (panels: readonly PanelForce[], i: number): number =>
+  panels.slice(0, i).filter((p) => p.panel === panels[i].panel).length;
+
+/** The force in `others` on the same panel as the one at `i`, of the same model. */
+const counterpart = (
+  panels: readonly PanelForce[],
+  i: number,
+  others: readonly PanelForce[],
+): PanelForce | undefined => others.filter((o) => o.panel === panels[i].panel)[rank(panels, i)];
+
+/** Turns a vector in the body axes of one time into those of another. */
+export type Turn = (v: Vec3) => Vec3;
+
+const NO_TURN: readonly [Turn, Turn] = [(v) => v, (v) => v];
+
 /**
  * The forces between two samples, `frac` (0..1) of the way from `a` to `b`. A
  * panel with a force at one end only has it fade in or out where it acts.
+ *
+ * `turns` bring the forces of `a` and of `b` into the body axes in between. Mixed
+ * without them, a force that keeps its direction in space while the spacecraft
+ * turns, as radiation pressure does, would shrink between the samples: by 30%
+ * halfway through a quarter turn.
  */
 export function lerpForces(
   a: readonly SurfaceForce[] | undefined,
   b: readonly SurfaceForce[] | undefined,
   frac: number,
+  turns: readonly [Turn, Turn] = NO_TURN,
 ): readonly SurfaceForce[] | undefined {
   if (frac <= 0 || a == null || b == null) return frac < 1 ? a : b;
   if (frac >= 1) return b;
+  const [turnA, turnB] = turns;
   return a.map((from) => {
     const to = b.find((f) => f.kind === from.kind);
     if (to == null) return from;
-    const kept = from.panels.map((p) => {
-      const q = to.panels.find((other) => other.panel === p.panel);
+    const kept = from.panels.map((p, i) => {
+      const q = counterpart(from.panels, i, to.panels);
       return {
         panel: p.panel,
         point: q ? mix(p.point, q.point, frac) : p.point,
-        force: mix(p.force, q?.force ?? NO_FORCE, frac),
+        force: mix(turnA(p.force), q ? turnB(q.force) : NO_FORCE, frac),
       };
     });
     const added = to.panels
-      .filter((q) => !from.panels.some((p) => p.panel === q.panel))
-      .map((q) => ({ ...q, force: mix(NO_FORCE, q.force, frac) }));
+      .filter((_, i) => !counterpart(to.panels, i, from.panels))
+      .map((q) => ({ ...q, force: mix(NO_FORCE, turnB(q.force), frac) }));
     return {
       kind: from.kind,
-      force: mix(from.force, to.force, frac),
+      force: mix(turnA(from.force), turnB(to.force), frac),
       panels: [...kept, ...added],
     };
   });
@@ -169,42 +210,70 @@ export function fullScaleForce(largest: number): number | null {
 /** Largest force of each kind, in newtons. */
 export type LargestForces = Partial<Record<ForceKind, number | undefined>>;
 
-interface Scan {
-  generation: number;
-  scanned: number;
-  largest: LargestForces;
-}
-const scans = new WeakMap<TrailBufferLike, Scan>();
+const largest = new WeakMap<TrailBufferLike, LargestForces>();
 
 /**
- * The largest force of each kind among the samples a trail buffer has held.
+ * Take a sample's forces into account, as it goes into its trail buffer.
  *
- * Reads only what was added since it was last asked, and keeps what it found when
- * the buffer drops old samples: an arrow's length then means the same wherever the
- * reader seeks to.
+ * On arrival rather than when drawing: a buffer drops its oldest samples, and in a
+ * background tab many arrive between two renders.
+ */
+export function noteForces(buffer: TrailBufferLike, point: OrbitPoint): void {
+  if (!point.forces) return;
+  let noted = largest.get(buffer);
+  if (!noted) {
+    noted = {};
+    largest.set(buffer, noted);
+  }
+  for (const force of point.forces) {
+    const n = largestArrow(force);
+    if (Number.isFinite(n) && n > (noted[force.kind] ?? 0)) noted[force.kind] = n;
+  }
+}
+
+/**
+ * The largest force of each kind among the samples a trail buffer was given.
+ *
+ * Those it has dropped since count too: an arrow's length then means the same
+ * wherever the reader seeks to.
  */
 export function largestForces(buffer: TrailBufferLike): LargestForces {
-  const points = buffer.getAll();
-  let scan = scans.get(buffer);
-  if (scan == null || points.length === 0) {
-    scan = { generation: buffer.generation, scanned: 0, largest: {} };
-    scans.set(buffer, scan);
-  } else if (scan.generation !== buffer.generation) {
-    scan.generation = buffer.generation;
-    scan.scanned = 0;
-  }
-  for (; scan.scanned < points.length; scan.scanned++) {
-    for (const force of points[scan.scanned].forces ?? []) {
-      const n = largestArrow(force);
-      if (n > (scan.largest[force.kind] ?? 0) && Number.isFinite(n)) scan.largest[force.kind] = n;
-    }
-  }
-  return scan.largest;
+  return largest.get(buffer) ?? {};
 }
 
 /** Start over with this buffer: what it is about to hold is of another run. */
 export function forgetLargestForces(buffer: TrailBufferLike): void {
-  scans.delete(buffer);
+  largest.delete(buffer);
+}
+
+/**
+ * How far to move each of two arrows that start `radius` from the centre along the
+ * unit vectors `a` and `b`, so that they start at least `gap` apart.
+ *
+ * Zero for two that already do. The others move apart sideways, by the same amount
+ * each: neither its direction nor its length says anything else for it.
+ */
+export function partArrows(a: Vec3, b: Vec3, radius: number, gap: number): [Vec3, Vec3] {
+  const between: Vec3 = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const apart = magnitude(between);
+  const move = (gap - apart * radius) / 2;
+  if (move <= 0) {
+    return [
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
+  }
+  const [x, y, z] = apart > 1e-6 ? between : perpendicular(a);
+  const n = move / Math.hypot(x, y, z);
+  return [
+    [x * n, y * n, z * n],
+    [-x * n, -y * n, -z * n],
+  ];
+}
+
+/** A vector at right angles to `v`, away from the axis `v` is closest to. */
+function perpendicular([x, y, z]: Vec3): Vec3 {
+  return Math.abs(x) < Math.abs(y) ? [0, z, -y] : [-z, 0, x];
 }
 
 const PREFIXES: readonly [number, string][] = [

@@ -46,6 +46,38 @@ describe("forcesFromLoads", () => {
   });
 });
 
+describe("two models of one kind", () => {
+  const panelLoad = (n: number, point: [number, number, number]) => ({
+    model: "panel_drag",
+    force: "drag",
+    force_body_n: [-n, 0, 0] as [number, number, number],
+    torque_body_nm: [0, 0, 0] as [number, number, number],
+    panels: [
+      { panel: 0, point_body_m: point, force_body_n: [-n, 0, 0] as [number, number, number] },
+    ],
+  });
+
+  it("push together, each where it acts", () => {
+    expect(forcesFromLoads([panelLoad(1, [0, 1, 0]), panelLoad(2, [0, 3, 0])])).toEqual([
+      drag(3, [
+        { panel: 0, point: [0, 1, 0], force: [-1, 0, 0] },
+        { panel: 0, point: [0, 3, 0], force: [-2, 0, 0] },
+      ]),
+    ]);
+  });
+
+  it("are interpolated each with itself", () => {
+    const a = forcesFromLoads([panelLoad(1, [0, 1, 0]), panelLoad(2, [0, 3, 0])]);
+    const b = forcesFromLoads([panelLoad(3, [0, 1, 0]), panelLoad(6, [0, 3, 0])]);
+    expect(lerpForces(a, b, 0.5)).toEqual([
+      drag(6, [
+        { panel: 0, point: [0, 1, 0], force: [-2, 0, 0] },
+        { panel: 0, point: [0, 3, 0], force: [-4, 0, 0] },
+      ]),
+    ]);
+  });
+});
+
 describe("lerpForces", () => {
   it("fades a panel's force where it acts when only one sample has it", () => {
     const a = [drag(4, [{ panel: 0, point: [0, 1, 0], force: [-4, 0, 0] }])];

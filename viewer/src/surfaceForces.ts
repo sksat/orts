@@ -81,23 +81,38 @@ export function panelsAreDrawn(
   return options?.panels ?? (!hasModel && (forces ?? []).some(({ kind }) => options?.[kind]));
 }
 
-/** The forces among the loads a simulation reports, zero ones included. */
-export function forcesFromLoads(loads: readonly ModelLoad[] | undefined): SurfaceForce[] {
+/**
+ * One force of each kind from those the models of a spacecraft report: two models
+ * can compute the same kind, and both push.
+ */
+export function sumByKind(forces: readonly SurfaceForce[]): SurfaceForce[] {
   return FORCE_KINDS.flatMap((kind) => {
-    const load = loads?.find((l) => l.force === kind);
-    if (load == null) return [];
+    const same = forces.filter((f) => f.kind === kind);
+    if (same.length < 2) return same;
     return [
       {
         kind,
-        force: load.force_body_n,
-        panels: (load.panels ?? []).map((p) => ({
-          panel: p.panel,
-          point: p.point_body_m,
-          force: p.force_body_n,
-        })),
+        force: same.reduce<Vec3>((sum, { force }) => add(sum, force), NO_FORCE),
+        panels: same.flatMap(({ panels }) => panels),
       },
     ];
   });
+}
+
+/** The forces among the loads a simulation reports, zero ones included. */
+export function forcesFromLoads(loads: readonly ModelLoad[] | undefined): SurfaceForce[] {
+  return sumByKind(
+    (loads ?? []).flatMap((load) => {
+      const kind = FORCE_KINDS.find((k) => k === load.force);
+      if (kind == null) return [];
+      const panels = (load.panels ?? []).map((p) => ({
+        panel: p.panel,
+        point: p.point_body_m,
+        force: p.force_body_n,
+      }));
+      return [{ kind, force: load.force_body_n, panels }];
+    }),
+  );
 }
 
 /** The panels a server lists for a satellite. */
@@ -110,6 +125,8 @@ export function surfaceFromWire(panels: readonly PanelGeometry[] | undefined): S
   }));
 }
 
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
 const mix = (a: Vec3, b: Vec3, f: number): Vec3 => [
   a[0] + (b[0] - a[0]) * f,
   a[1] + (b[1] - a[1]) * f,
@@ -118,34 +135,57 @@ const mix = (a: Vec3, b: Vec3, f: number): Vec3 => [
 
 const NO_FORCE: Vec3 = [0, 0, 0];
 
+/** Which of the forces on its panel the one at `i` is: two models can push one panel. */
+const rank = (panels: readonly PanelForce[], i: number): number =>
+  panels.slice(0, i).filter((p) => p.panel === panels[i].panel).length;
+
+/** The force in `others` on the same panel as the one at `i`, of the same model. */
+const counterpart = (
+  panels: readonly PanelForce[],
+  i: number,
+  others: readonly PanelForce[],
+): PanelForce | undefined => others.filter((o) => o.panel === panels[i].panel)[rank(panels, i)];
+
+/** Turns a vector in the body axes of one time into those of another. */
+export type Turn = (v: Vec3) => Vec3;
+
+const NO_TURN: readonly [Turn, Turn] = [(v) => v, (v) => v];
+
 /**
  * The forces between two samples, `frac` (0..1) of the way from `a` to `b`. A
  * panel with a force at one end only has it fade in or out where it acts.
+ *
+ * `turns` bring the forces of `a` and of `b` into the body axes in between. Mixed
+ * without them, a force that keeps its direction in space while the spacecraft
+ * turns, as radiation pressure does, would shrink between the samples: by 30%
+ * halfway through a quarter turn.
  */
 export function lerpForces(
   a: readonly SurfaceForce[] | undefined,
   b: readonly SurfaceForce[] | undefined,
   frac: number,
+  turns: readonly [Turn, Turn] = NO_TURN,
 ): readonly SurfaceForce[] | undefined {
   if (frac <= 0 || a == null || b == null) return frac < 1 ? a : b;
   if (frac >= 1) return b;
+  const [turnA, turnB] = turns;
   return a.map((from) => {
     const to = b.find((f) => f.kind === from.kind);
     if (to == null) return from;
-    const kept = from.panels.map((p) => {
-      const q = to.panels.find((other) => other.panel === p.panel);
+    const kept = from.panels.map((p, i) => {
+      const q = counterpart(from.panels, i, to.panels);
       return {
         panel: p.panel,
         point: q ? mix(p.point, q.point, frac) : p.point,
-        force: mix(p.force, q?.force ?? NO_FORCE, frac),
+        force: mix(turnA(p.force), q ? turnB(q.force) : NO_FORCE, frac),
       };
     });
     const added = to.panels
-      .filter((q) => !from.panels.some((p) => p.panel === q.panel))
-      .map((q) => ({ ...q, force: mix(NO_FORCE, q.force, frac) }));
+      .filter((_, i) => !counterpart(to.panels, i, from.panels))
+      .map((q) => ({ ...q, force: mix(NO_FORCE, turnB(q.force), frac) }));
     return {
       kind: from.kind,
-      force: mix(from.force, to.force, frac),
+      force: mix(turnA(from.force), turnB(to.force), frac),
       panels: [...kept, ...added],
     };
   });

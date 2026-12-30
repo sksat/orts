@@ -78,9 +78,10 @@ export function ForceArrows({
         return (
           <group key={kind}>
             {metre != null &&
-              panels.map((p) => (
+              panels.map((p, i) => (
                 <PanelArrow
-                  key={p.panel}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two models can push one panel, and an arrow has no state.
+                  key={i}
                   kind={kind}
                   panel={p.panel}
                   point={[p.point[0] * metre, p.point[1] * metre, p.point[2] * metre]}

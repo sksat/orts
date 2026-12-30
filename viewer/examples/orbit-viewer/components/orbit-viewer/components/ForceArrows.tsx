@@ -9,6 +9,7 @@ import {
   type ForceKind,
   type LargestForces,
   magnitude,
+  partArrows,
   type SurfaceForce,
 } from "../surfaceForces.js";
 import { Arrow } from "./Arrow.js";
@@ -68,6 +69,7 @@ export function ForceArrows({
   }, [debugId]);
 
   const [w, x, y, z] = quaternion;
+  const shifts = netArrowShifts(forces, fullScale, span, startRadius);
   return (
     <group ref={rootRef} quaternion={[x, y, z, w]}>
       {forces.map(({ kind, force, panels }) => {
@@ -76,9 +78,10 @@ export function ForceArrows({
         return (
           <group key={kind}>
             {metre != null &&
-              panels.map((p) => (
+              panels.map((p, i) => (
                 <PanelArrow
-                  key={p.panel}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two models can push one panel, and an arrow has no state.
+                  key={i}
                   kind={kind}
                   panel={p.panel}
                   point={[p.point[0] * metre, p.point[1] * metre, p.point[2] * metre]}
@@ -87,7 +90,15 @@ export function ForceArrows({
                   span={span}
                 />
               ))}
-            <NetArrow kind={kind} force={force} full={full} span={span} startRadius={startRadius} />
+            <group position={shifts[kind] ?? [0, 0, 0]}>
+              <NetArrow
+                kind={kind}
+                force={force}
+                full={full}
+                span={span}
+                startRadius={startRadius}
+              />
+            </group>
           </group>
         );
       })}
@@ -101,6 +112,30 @@ function drawn(force: Vec3, full: number): { direction: Vec3; fraction: number }
   const fraction = n / full;
   if (!(Number.isFinite(fraction) && fraction >= SHORTEST)) return null;
   return { direction: [force[0] / n, force[1] / n, force[2] / n], fraction };
+}
+
+/**
+ * Where to move the arrows of the whole forces so that two along one line, as drag
+ * and radiation pressure are with the Sun ahead, are seen as two with their names.
+ */
+function netArrowShifts(
+  forces: readonly SurfaceForce[],
+  fullScale: LargestForces,
+  span: number,
+  startRadius: number,
+): Partial<Record<ForceKind, Vec3>> {
+  const arrows = forces.flatMap(({ kind, force }) => {
+    const arrow = drawn(force, fullScale[kind] ?? 0);
+    return arrow == null ? [] : [{ kind, direction: arrow.direction }];
+  });
+  if (arrows.length !== 2) return {};
+  const [a, b] = arrows;
+  const widths = arrows.map(
+    ({ kind }) => labelTexture(FORCE_LABELS[kind], FORCE_COLORS[kind]).aspect,
+  );
+  const gap = arrowLabelHeight(span) * Math.max(...widths);
+  const [shiftA, shiftB] = partArrows(a.direction, b.direction, startRadius, gap);
+  return { [a.kind]: shiftA, [b.kind]: shiftB };
 }
 
 function PanelArrow({

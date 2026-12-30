@@ -120,11 +120,14 @@ async function open(
       headers: { "Access-Control-Allow-Origin": "*" },
     }),
   );
-  // The server starts another run on the connection it has.
+  // A run started from the viewer: the server reports the last one stopped, and
+  // sends the new one sample by sample, with no history first.
   let restart = () => {};
   await page.exposeFunction("__restart", () => restart());
   await page.routeWebSocket(/\/ws$/, (ws) => {
+    let first = true;
     const run = () => {
+      if (!first) ws.send(JSON.stringify({ type: "status", state: "idle" }));
       states = Array.from({ length: 11 }, (_, i) => sample(i * 20, at(i * 20), quaternion));
       ws.send(
         JSON.stringify({
@@ -139,8 +142,11 @@ async function open(
           satellites: [{ id: SAT, name: "default", altitude: 400, period: 5554, panels }],
         }),
       );
-      ws.send(JSON.stringify({ type: "history", states: states.slice(0, -1) }));
-      ws.send(JSON.stringify({ type: "state", ...states[states.length - 1] }));
+      if (first) ws.send(JSON.stringify({ type: "history", states: states.slice(0, -1) }));
+      for (const state of first ? states.slice(-1) : states) {
+        ws.send(JSON.stringify({ type: "state", ...state }));
+      }
+      first = false;
     };
     run();
     restart = run;
