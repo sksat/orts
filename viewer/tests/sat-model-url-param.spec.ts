@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 import { openPanel } from "./panels.js";
 
 /** One triangle, served in place of the remote model (see orbit-viewer-public.spec.ts). */
@@ -139,4 +140,54 @@ test("satModel without a native span is ignored, leaving the marker", async ({ p
 
   await expect.poll(() => visualOf(page)).toBe("marker");
   expect(fetched).toBe(0);
+});
+
+test("satModelClip plays a clip of the model over the times shown", async ({ page }) => {
+  await page.route(MODEL_URL, (route) =>
+    route.fulfill({
+      path: DEPLOYABLE_MODEL,
+      contentType: "model/gltf+json",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
+  await page.goto(query("&satModelNativeSpan=1&satModelClip=Deploy,1000,1500"));
+  await loadCsv(page);
+
+  /** The paddle's angle, and how far it is from the clip's at the time shown. */
+  const shown = () =>
+    page
+      .evaluate(
+        () =>
+          (
+            window as unknown as {
+              __debug_orbit_viewer?: { satellite: (id: string) => { t: number } | null };
+            }
+          ).__debug_orbit_viewer?.satellite("default")?.t ?? Number.NaN,
+      )
+      .then(async (t) => {
+        const [angle = Number.NaN] = await paddleAngles(page, "default");
+        const expected = 90 * Math.min(1, Math.max(0, (t - 1000) / 1500));
+        return { angle, error: Math.abs(angle - expected) };
+      });
+
+  // The file spans 3570 s: before the clip, inside it, after it, and back inside.
+  const slider = page.getByTestId("time-slider");
+  for (const [position, from, to] of [
+    [100, 0, 0],
+    [450, 30, 40],
+    [900, 90, 90],
+    [600, 60, 75],
+  ]) {
+    await slider.fill(String(position));
+    // Both of one reading: the frame before the seek agrees with its own time too.
+    await expect
+      .poll(
+        async () => {
+          const { angle, error } = await shown();
+          return error < 0.01 && angle > from - 0.01 && angle < to + 0.01;
+        },
+        { timeout: 20000 },
+      )
+      .toBe(true);
+  }
 });

@@ -3,6 +3,7 @@ import { type AttitudeState, resolveAttitude } from "../attitude.js";
 import { getBodyRadius, resolveBodyDefinitions } from "../bodies.js";
 import { OrbitSceneContents } from "../components/OrbitSceneContents.js";
 import { IS_DEV } from "../env.js";
+import type { ModelClipProgress } from "../modelClips.js";
 import type { OrbitPoint } from "../orbit.js";
 import { resolveModelSpec, type SatelliteModelConfig } from "../satelliteModels.js";
 import type { MarkerShape } from "../satelliteShapes.js";
@@ -130,6 +131,14 @@ export function OrbitScene({
     return map;
   }, [satellites]);
 
+  const satelliteClipProgress = useMemo(() => {
+    const map = new Map<string, ModelClipProgress>();
+    for (const sat of satellites) {
+      if (sat.modelClipProgress != null) map.set(sat.id, sat.modelClipProgress);
+    }
+    return map;
+  }, [satellites]);
+
   // Per-satellite colour overrides from the public SatelliteState.color.
   const satelliteColors = useMemo(() => {
     const map = new Map<string, number | undefined>();
@@ -222,6 +231,7 @@ export function OrbitScene({
       satelliteAttitudes={satelliteAttitudes}
       satelliteNames={satelliteNames}
       satelliteModels={satelliteModels}
+      satelliteClipProgress={satelliteClipProgress}
       satelliteColors={satelliteColors}
       satelliteShapes={satelliteShapes}
       defaultMarkerShape={defaultMarkerShape}

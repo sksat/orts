@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { drawnExtentForSpan, NOMINAL_SPACECRAFT_SPAN } from "../src/spacecraftScale.js";
+import { DEPLOYABLE_MODEL, paddleAngles } from "./paddle.js";
 
 /** The fixture's own id, which is what the debug registries are keyed by. */
 const SAT = "fixture-sat";
@@ -547,4 +548,30 @@ test("the spacecraft is drawn with the model it was given, one span across", asy
       return found ? Math.hypot(...found.matrixWorld.elements.slice(0, 3)) : Number.NaN;
     }, SAT);
   await expect.poll(scale, { timeout: 20000 }).toBeCloseTo(NOMINAL_SPACECRAFT_SPAN / nativeSpan, 9);
+});
+
+test("the spacecraft's moving parts are where they were given", async ({ page }) => {
+  await page.route("**/deployable.gltf", (route) =>
+    route.fulfill({ path: DEPLOYABLE_MODEL, contentType: "model/gltf+json" }),
+  );
+  await open(page, `position=${POSITION}&model=/deployable.gltf&deploy=0.5`);
+  await expect
+    .poll(async () => (await paddleAngles(page, SAT)).map(Math.round), { timeout: 20000 })
+    .toEqual([45]);
+});
+
+test("a canvas that draws on request shows moving parts where they are moved to", async ({
+  page,
+}) => {
+  await page.route("**/deployable.gltf", (route) =>
+    route.fulfill({ path: DEPLOYABLE_MODEL, contentType: "model/gltf+json" }),
+  );
+  await open(
+    page,
+    `position=${POSITION}&model=/deployable.gltf&deploy=0&controls=0&frameloop=demand`,
+  );
+  const drawnAngles = async () => (await paddleAngles(page, SAT)).map(Math.round);
+  await expect.poll(drawnAngles, { timeout: 20000 }).toEqual([0]);
+  await page.evaluate(() => window.__fixture_set_deploy?.(1));
+  await expect.poll(drawnAngles).toEqual([90]);
 });

@@ -1,5 +1,6 @@
 import type { TimeRange } from "@sksat/uneri";
 import type { CameraFrom } from "../cameraFrom.js";
+import type { ModelClipSchedule } from "../modelClips.js";
 import { encodeCenterKey, type FrameCenter, type ReferenceFrame } from "../referenceFrame.js";
 import { resolveModelSpec, type SatelliteModelSpec } from "../satelliteModels.js";
 
@@ -192,14 +193,13 @@ export interface SatModelParam {
   /** The satellite it draws; null draws it for every satellite. */
   satId: string | null;
   model: SatelliteModelSpec;
+  /** When the model's animation clips play. */
+  clips: ModelClipSchedule[];
 }
 
-/** The URL's model for this satellite, or undefined when it is not for it. */
-export function satModelFor(
-  param: SatModelParam | null,
-  satId: string,
-): SatelliteModelSpec | undefined {
-  return param != null && (param.satId == null || param.satId === satId) ? param.model : undefined;
+/** The URL's model when it is for this satellite, else null. */
+export function satModelFor(param: SatModelParam | null, satId: string): SatModelParam | null {
+  return param != null && (param.satId == null || param.satId === satId) ? param : null;
 }
 
 /**
@@ -217,6 +217,9 @@ export function satModelFor(
  *   the enlarged display (default: drawn about 0.034 radii across)
  * - `satModelRotation=rx,ry,rz` — degrees, XYZ Euler order, from the model's
  *   axes to the body axes (default 0,0,0)
+ * - `satModelClip=<clip>,<startSec>,<durationSec>` — play an animation clip of the
+ *   model (e.g. a paddle deploying) from `startSec` after the simulation epoch,
+ *   over `durationSec`. Repeated for several clips
  *
  * Returns null when `satModel` is absent. A value that cannot be used — a
  * malformed number or rotation, or no native span — also returns null, with a
@@ -259,6 +262,23 @@ export function readSatModelParam(): SatModelParam | null {
     rotation = [rad[0], rad[1], rad[2]];
   }
 
+  const clips: ModelClipSchedule[] = [];
+  for (const raw of params.getAll("satModelClip")) {
+    // The numbers are the last two fields, since a clip's name can have commas.
+    const [, clip, start, duration] = /^(.+),([^,]+),([^,]+)$/.exec(raw) ?? [];
+    const startSec = start == null || start.trim() === "" ? Number.NaN : Number(start);
+    const durationSec = positiveNumber(duration ?? "");
+    if (clip == null || !Number.isFinite(startSec) || durationSec == null) {
+      return reject(
+        "satModelClip must be <clip>,<startSec>,<durationSec>, with a positive duration",
+      );
+    }
+    if (clips.some((c) => c.clip === clip)) {
+      return reject(`satModelClip gives the clip "${clip}" twice`);
+    }
+    clips.push({ clip, startSec, durationSec });
+  }
+
   const model: SatelliteModelSpec = {
     url,
     nativeSpan,
@@ -273,5 +293,5 @@ export function readSatModelParam(): SatModelParam | null {
   }
 
   const satId = params.get("satModelFor");
-  return { satId: satId == null || satId === "" ? null : satId, model };
+  return { satId: satId == null || satId === "" ? null : satId, model, clips };
 }

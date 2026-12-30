@@ -268,6 +268,11 @@
           "target": "@components/orbit-viewer/lib/useTrailBuffers.ts"
         },
         {
+          "path": "src/modelClips.ts",
+          "type": "registry:lib",
+          "target": "@components/orbit-viewer/modelClips.ts"
+        },
+        {
           "path": "src/orbit.ts",
           "type": "registry:lib",
           "target": "@components/orbit-viewer/orbit.ts"

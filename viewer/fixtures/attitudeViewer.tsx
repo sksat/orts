@@ -26,11 +26,20 @@
  * | far         | camera far plane, in spacecraft spans           |
  * | model       | URL of a model to draw the spacecraft with      |
  * | modelSpan   | that model's native span (default 1)            |
+ * | deploy      | progress of that model's `Deploy` clip          |
+ * | frameloop   | `demand` mounts `AttitudeScene` in a canvas that draws only on request |
  */
-import { StrictMode } from "react";
+import { Canvas } from "@react-three/fiber";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AttitudeFrame, MarkerShape, Quat, Vec3 } from "../src/lib/index.js";
-import { AttitudeViewer, isArikaReady } from "../src/lib/index.js";
+import type {
+  AttitudeFrame,
+  AttitudeSceneProps,
+  MarkerShape,
+  Quat,
+  Vec3,
+} from "../src/lib/index.js";
+import { AttitudeScene, AttitudeViewer, isArikaReady, SCENE_UP } from "../src/lib/index.js";
 
 const params = new URLSearchParams(window.location.search);
 
@@ -45,6 +54,8 @@ const params = new URLSearchParams(window.location.search);
 declare global {
   interface Window {
     __fixture_arika_ready?: () => boolean;
+    /** Move the model's `Deploy` clip after mount, and nothing else. */
+    __fixture_set_deploy?: (progress: number) => void;
   }
 }
 window.__fixture_arika_ready = () => isArikaReady();
@@ -74,27 +85,43 @@ const zoom = params.get("zoom");
 const cameraPosition = vec3("campos");
 const far = params.get("far");
 const model = params.get("model");
+const deployParam = params.get("deploy");
 
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <StrictMode>
+function Fixture() {
+  const [deploy, setDeploy] = useState(deployParam == null ? null : Number(deployParam));
+  useEffect(() => {
+    window.__fixture_set_deploy = setDeploy;
+  }, []);
+  const scene: AttitudeSceneProps = {
+    centralBody: { id: params.get("body") ?? "earth" },
+    body: {
+      id: "fixture-sat",
+      attitude,
+      position: vec3("position"),
+      velocity: vec3("velocity"),
+      name: params.get("name") ?? undefined,
+      model:
+        model == null
+          ? undefined
+          : { url: model, nativeSpan: Number(params.get("modelSpan") ?? 1) },
+      modelClipProgress: deploy == null ? undefined : { Deploy: deploy },
+      markerShape: (params.get("shape") as MarkerShape | null) ?? undefined,
+    },
+    orientation: (params.get("orientation") as AttitudeFrame | null) ?? "inertial",
+    epochJd: epoch == null ? undefined : Number(epoch),
+    time: time == null ? undefined : Number(time),
+    controls: params.get("controls") !== "0",
+  };
+  if (params.get("frameloop") === "demand") {
+    return (
+      <Canvas frameloop="demand" camera={{ position: [3, 0, 1.5], up: SCENE_UP }}>
+        <AttitudeScene {...scene} />
+      </Canvas>
+    );
+  }
+  return (
     <AttitudeViewer
-      centralBody={{ id: params.get("body") ?? "earth" }}
-      body={{
-        id: "fixture-sat",
-        attitude,
-        position: vec3("position"),
-        velocity: vec3("velocity"),
-        name: params.get("name") ?? undefined,
-        model:
-          model == null
-            ? undefined
-            : { url: model, nativeSpan: Number(params.get("modelSpan") ?? 1) },
-        markerShape: (params.get("shape") as MarkerShape | null) ?? undefined,
-      }}
-      orientation={(params.get("orientation") as AttitudeFrame | null) ?? "inertial"}
-      epochJd={epoch == null ? undefined : Number(epoch)}
-      time={time == null ? undefined : Number(time)}
-      controls={params.get("controls") !== "0"}
+      {...scene}
       canvas={
         near == null && zoom == null && far == null && cameraPosition == null
           ? undefined
@@ -108,5 +135,11 @@ createRoot(document.getElementById("root") as HTMLElement).render(
             }
       }
     />
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(
+  <StrictMode>
+    <Fixture />
   </StrictMode>,
 );

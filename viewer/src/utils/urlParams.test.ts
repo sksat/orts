@@ -363,16 +363,16 @@ describe("readSatModelParam", () => {
   });
 
   it("draws the model for every satellite when it names none", () => {
-    const model = { url, nativeSpan: 1 };
-    expect(satModelFor({ satId: null, model }, "leo")).toBe(model);
-    expect(satModelFor({ satId: null, model }, "iss")).toBe(model);
+    const param = { satId: null, model: { url, nativeSpan: 1 }, clips: [] };
+    expect(satModelFor(param, "leo")).toBe(param);
+    expect(satModelFor(param, "iss")).toBe(param);
   });
 
   it("leaves the other satellites alone when it names one", () => {
-    const model = { url, nativeSpan: 1 };
-    expect(satModelFor({ satId: "leo", model }, "leo")).toBe(model);
-    expect(satModelFor({ satId: "leo", model }, "iss")).toBeUndefined();
-    expect(satModelFor(null, "leo")).toBeUndefined();
+    const param = { satId: "leo", model: { url, nativeSpan: 1 }, clips: [] };
+    expect(satModelFor(param, "leo")).toBe(param);
+    expect(satModelFor(param, "iss")).toBeNull();
+    expect(satModelFor(null, "leo")).toBeNull();
   });
 
   it("reads the rotation in degrees", () => {
@@ -389,6 +389,22 @@ describe("readSatModelParam", () => {
     expect(() => resolveModelSpec(readSatModelParam()!.model)).not.toThrow();
   });
 
+  it("reads when the model's animation clips play", () => {
+    expect(readSatModelParam()?.clips ?? []).toEqual([]);
+    history.replaceState(
+      null,
+      "",
+      q(
+        "&satModelNativeSpan=1&satModelClip=Deploy,600,30" +
+          `&satModelClip=${encodeURIComponent("Array.001, +Y,-60.5,1e2")}`,
+      ),
+    );
+    expect(readSatModelParam()?.clips).toEqual([
+      { clip: "Deploy", startSec: 600, durationSec: 30 },
+      { clip: "Array.001, +Y", startSec: -60.5, durationSec: 100 },
+    ]);
+  });
+
   it("refuses values it cannot use, rather than guessing a size or orientation", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const extra of [
@@ -403,6 +419,13 @@ describe("readSatModelParam", () => {
       "&satModelNativeSpan=1&satModelRotation=90,0",
       "&satModelNativeSpan=1&satModelRotation=90,,0",
       "&satModelNativeSpan=1&satModelRotation=90,x,0",
+      "&satModelNativeSpan=1&satModelClip=Deploy",
+      "&satModelNativeSpan=1&satModelClip=Deploy,600",
+      "&satModelNativeSpan=1&satModelClip=,600,30",
+      "&satModelNativeSpan=1&satModelClip=Deploy,,30",
+      "&satModelNativeSpan=1&satModelClip=Deploy,600,0",
+      "&satModelNativeSpan=1&satModelClip=Deploy,NaN,30",
+      "&satModelNativeSpan=1&satModelClip=Deploy,0,30&satModelClip=Deploy,60,30",
     ]) {
       history.replaceState(null, "", q(extra));
       expect(readSatModelParam(), extra).toBeNull();
