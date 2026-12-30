@@ -26,6 +26,7 @@ use orts::group::IndependentGroup;
 use orts::group::prop_group::{PropGroupOutcome, SatId};
 use orts::orbital::OrbitalSystem;
 use orts::orbital::gravity::GravityField;
+use orts::record::entity_path::EntityPath;
 use orts::spacecraft::{SpacecraftDynamics, SpacecraftState};
 
 use crate::config::SatelliteConfig;
@@ -42,10 +43,9 @@ use crate::sim::mode::{
 use crate::sim::params::SimParams;
 use orts::setup::{build_orbital_system, default_third_bodies};
 
-use super::compute::state_message;
 use super::history::HistoryBuffer;
 use super::pacing::Pacing;
-use super::protocol::WsMessage;
+use super::protocol::{WsMessage, state_json};
 use super::stream_bridge::{OutboundPush, StreamKey};
 
 /// The plugin cache this server's simulations share, in the async mode
@@ -99,6 +99,28 @@ struct SatSnapshot {
     /// What every model is doing to this satellite: accelerations per force,
     /// torques per model.
     loads: ModelLoads,
+}
+
+impl SatSnapshot {
+    /// This as the sample of the satellite at `entity_path` at sim time `t`.
+    fn into_history_state(
+        self,
+        entity_path: EntityPath,
+        t: f64,
+        mu: f64,
+        body_radius: f64,
+    ) -> HistoryState {
+        make_history_state(
+            entity_path,
+            t,
+            self.orbit.position(),
+            self.orbit.velocity(),
+            mu,
+            body_radius,
+            self.loads,
+            self.attitude,
+        )
+    }
 }
 
 impl SimGroup {
@@ -650,28 +672,14 @@ impl ServeEngine {
         // Emit initial states.
         #[allow(clippy::needless_range_loop)]
         for i in 0..group.len() {
-            let snap = group.snapshot(i, 0.0);
-            let hs = make_history_state(
+            let hs = group.snapshot(i, 0.0).into_history_state(
                 metas[i].spec.entity_path(),
                 0.0,
-                snap.orbit.position(),
-                snap.orbit.velocity(),
                 params.mu,
                 body_radius,
-                snap.loads.clone(),
-                snap.attitude.clone(),
             );
+            initial_broadcasts.push(state_json(&hs));
             history.push(hs);
-            let msg = state_message(
-                metas[i].spec.entity_path(),
-                0.0,
-                &snap.orbit,
-                params.mu,
-                body_radius,
-                snap.loads,
-                snap.attitude,
-            );
-            initial_broadcasts.push(msg);
         }
 
         // Validate every declared stream-io stream of this fleet. Registration
@@ -981,16 +989,11 @@ impl ServeEngine {
             } else {
                 self.group.sat_t(i)
             };
-            let snap = self.group.snapshot(i, t);
-            let hs = make_history_state(
+            let hs = self.group.snapshot(i, t).into_history_state(
                 self.metas[i].spec.entity_path(),
                 t,
-                snap.orbit.position(),
-                snap.orbit.velocity(),
                 self.params.mu,
                 body_radius,
-                snap.loads,
-                snap.attitude,
             );
 
             if hs.t >= self.metas[i].next_save_t - 1e-9 {
@@ -1286,32 +1289,13 @@ impl ServeEngine {
         self.sat_streams.push(Vec::new());
 
         let body_radius = self.params.body.properties().radius;
-        // Through the same snapshot every later sample goes through, so the
-        // first one carries the same breakdowns rather than an empty pair.
-        let loads = self
+        // Through the same snapshot every later sample goes through.
+        let hs = self
             .group
             .snapshot(self.metas.len() - 1, self.current_t)
-            .loads;
-        let hs = make_history_state(
-            sat_entity_path.clone(),
-            self.current_t,
-            initial.position(),
-            initial.velocity(),
-            self.params.mu,
-            body_radius,
-            loads.clone(),
-            None,
-        );
+            .into_history_state(sat_entity_path, self.current_t, self.params.mu, body_radius);
+        let state_msg = state_json(&hs);
         self.history.push(hs);
-        let state_msg = state_message(
-            sat_entity_path,
-            self.current_t,
-            &initial,
-            self.params.mu,
-            body_radius,
-            loads,
-            None,
-        );
 
         let added_msg = serde_json::to_string(&WsMessage::SatelliteAdded {
             satellite: sat_info.clone(),
@@ -1392,21 +1376,7 @@ impl ServeEngine {
         // `serve` routes no msg-io; see `ControlledSatellite`.
         new_sat.discards_messages = true;
 
-        let initial = new_sat.state.plant.orbit.clone();
-        let attitude_q = new_sat.state.plant.attitude.quaternion;
-        let attitude_w = new_sat.state.plant.attitude.angular_velocity;
-        let has_rw = new_sat.has_rw;
-        let rw_mom = if has_rw && !new_sat.state.aux.is_empty() {
-            Some(new_sat.state.aux.clone())
-        } else {
-            None
-        };
-
-        // Read before the satellite moves into the group: its first sample
-        // would otherwise report nothing, where every later one carries both
-        // breakdowns.
-        let initial_loads = spacecraft_loads(&new_sat.dynamics, self.current_t, &new_sat.state);
-        // Same reason, for the same reader: the models this satellite carries.
+        // Read before the satellite moves into the group.
         let perturbations: Vec<String> = new_sat
             .dynamics
             .model_names()
@@ -1436,32 +1406,13 @@ impl ServeEngine {
         self.sat_streams.push(Vec::new());
 
         let body_radius = self.params.body.properties().radius;
-        let attitude_payload = AttitudePayload {
-            quaternion_wxyz: [attitude_q[0], attitude_q[1], attitude_q[2], attitude_q[3]],
-            angular_velocity_body: [attitude_w[0], attitude_w[1], attitude_w[2]],
-            source: AttitudeSource::Propagated,
-            rw_momentum: rw_mom,
-        };
-        let hs = make_history_state(
-            sat_entity_path.clone(),
-            self.current_t,
-            initial.position(),
-            initial.velocity(),
-            self.params.mu,
-            body_radius,
-            initial_loads.clone(),
-            Some(attitude_payload.clone()),
-        );
+        // Through the same snapshot every later sample goes through.
+        let hs = self
+            .group
+            .snapshot(self.metas.len() - 1, self.current_t)
+            .into_history_state(sat_entity_path, self.current_t, self.params.mu, body_radius);
+        let state_msg = state_json(&hs);
         self.history.push(hs);
-        let state_msg = state_message(
-            sat_entity_path,
-            self.current_t,
-            &initial,
-            self.params.mu,
-            body_radius,
-            initial_loads,
-            Some(attitude_payload),
-        );
 
         let added_msg = serde_json::to_string(&WsMessage::SatelliteAdded {
             satellite: sat_info.clone(),

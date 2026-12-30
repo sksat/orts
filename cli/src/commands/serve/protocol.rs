@@ -210,6 +210,56 @@ pub enum WsMessage {
     Error { message: String },
 }
 
+/// A sample as it is sent while the simulation runs: the same fields as in a
+/// history, one by one so that a new one cannot be left out here.
+impl From<HistoryState> for WsMessage {
+    fn from(sample: HistoryState) -> Self {
+        let HistoryState {
+            entity_path,
+            t,
+            position,
+            velocity,
+            semi_major_axis,
+            eccentricity,
+            inclination,
+            raan,
+            argument_of_periapsis,
+            true_anomaly,
+            altitude,
+            specific_energy,
+            angular_momentum,
+            velocity_mag,
+            accelerations,
+            torques,
+            attitude,
+        } = sample;
+        WsMessage::State {
+            entity_path,
+            t,
+            position,
+            velocity,
+            semi_major_axis,
+            eccentricity,
+            inclination,
+            raan,
+            argument_of_periapsis,
+            true_anomaly,
+            altitude,
+            specific_energy,
+            angular_momentum,
+            velocity_mag,
+            accelerations,
+            torques,
+            attitude,
+        }
+    }
+}
+
+/// `sample` as the JSON of a `state` message.
+pub fn state_json(sample: &HistoryState) -> String {
+    serde_json::to_string(&WsMessage::from(sample.clone())).expect("failed to serialize state")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
