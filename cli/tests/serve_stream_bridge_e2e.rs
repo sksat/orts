@@ -9,7 +9,7 @@
 //!
 //! ```sh
 //! cd plugin-sdk/examples
-//! cargo +1.91.0 component build -p orts-example-plugin-stream-framed-commander --release
+//! cargo component build -p orts-example-plugin-stream-framed-commander --release
 //! ```
 
 #![cfg(feature = "plugin-wasm-async")]
@@ -46,7 +46,7 @@ fn framed_commander_wasm() -> Option<std::path::PathBuf> {
     } else {
         eprintln!(
             "WASM not found: {}\n\
-             Build: cd plugin-sdk/examples && cargo +1.91.0 component build \
+             Build: cd plugin-sdk/examples && cargo component build \
              -p orts-example-plugin-stream-framed-commander --release\n\
              Skipping stream bridge e2e test.",
             wasm_path.display()

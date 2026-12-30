@@ -603,7 +603,7 @@ fn test_controlled_simulation_via_config() {
     if !guest_wasm.exists() {
         eprintln!(
             "WASM not found: {}\n\
-             Build: cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release\n\
+             Build: cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control --release\n\
              Skipping this test.",
             guest_wasm.display()
         );

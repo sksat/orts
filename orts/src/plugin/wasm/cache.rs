@@ -397,7 +397,7 @@ mod tests {
             Err(_) => {
                 eprintln!(
                     "WASM not found: {}\nBuild: cd plugin-sdk/examples && \
-                     cargo +1.91.0 component build --release -p orts-example-plugin-pd-rw-control",
+                     cargo component build --release -p orts-example-plugin-pd-rw-control",
                     path.display()
                 );
                 None

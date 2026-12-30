@@ -31,10 +31,10 @@ clamped per-axis to `±max_moment`. On the first sample, the command is zero (no
 cargo install cargo-component
 
 # Add the WASM target (cargo-component uses wasip1 adapter internally):
-rustup target add wasm32-wasip1 --toolchain 1.91.0
+rustup target add wasm32-wasip1
 
 # Build the guest component:
-cargo +1.91.0 component build --release
+cargo component build --release
 ```
 
 The output is `target/wasm32-wasip1/release/orts_example_plugin_bdot_finite_diff.wasm` (~70 KB).

@@ -68,7 +68,7 @@ fn framed_commander_wasm() -> Option<std::path::PathBuf> {
     } else {
         eprintln!(
             "WASM not found: {}\n\
-             Build: cd plugin-sdk/examples && cargo +1.91.0 component build \
+             Build: cd plugin-sdk/examples && cargo component build \
              -p orts-example-plugin-stream-framed-commander --release\n\
              Skipping real-kble e2e test.",
             wasm_path.display()

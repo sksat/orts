@@ -14,7 +14,7 @@
 //!
 //! ```sh
 //! cd plugin-sdk/examples
-//! cargo +1.91.0 component build \
+//! cargo component build \
 //!   -p orts-example-plugin-commandable-mode-ff \
 //!   -p orts-example-plugin-commandable-mode-rr --release
 //! ```
@@ -59,7 +59,7 @@ fn load(binary: &str) -> Option<WasmController> {
         Err(_) => {
             eprintln!(
                 "WASM not found: {path}\n\
-                 Build: cd plugin-sdk/examples && cargo +1.91.0 component build -p {binary_pkg} --release\n\
+                 Build: cd plugin-sdk/examples && cargo component build -p {binary_pkg} --release\n\
                  Skipping this test.",
                 binary_pkg = binary.replace('_', "-")
             );

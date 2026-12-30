@@ -9,7 +9,7 @@
 //! been built:
 //!
 //! ```sh
-//! cd plugin-sdk/examples && cargo +1.91.0 component build --release -p orts-test-guest-misbehaving
+//! cd plugin-sdk/examples && cargo component build --release -p orts-test-guest-misbehaving
 //! ```
 
 #![cfg(feature = "plugin-wasm-async")]
@@ -39,7 +39,7 @@ fn fixture() -> Option<PathBuf> {
         Some(path)
     } else {
         eprintln!(
-            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo +1.91.0 component \
+            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo component \
              build --release -p orts-test-guest-misbehaving",
             path.display()
         );

@@ -4,7 +4,7 @@
 //!
 //! ```sh
 //! # Build the guest first:
-//! cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release && cd -
+//! cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control --release && cd -
 //!
 //! # Run the simulation:
 //! cargo run --example wasm-pd-rw --features plugin-wasm --release
@@ -50,7 +50,7 @@ fn main() {
         panic!(
             "Guest WASM not found at {wasm_path}: {e}\n\
              Build it first:\n  cd plugin-sdk/examples\n  \
-             cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release"
+             cargo component build -p orts-example-plugin-pd-rw-control --release"
         )
     });
     let component = Component::new(engine.inner(), &wasm_bytes).expect("Component compile failed");

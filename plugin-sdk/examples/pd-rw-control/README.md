@@ -30,10 +30,10 @@ $$
 
 ```sh
 cargo install cargo-component  # 未インストールの場合
-rustup target add wasm32-wasip1 --toolchain 1.91.0
+rustup target add wasm32-wasip1
 
 cd plugin-sdk/examples/pd-rw-control
-cargo +1.91.0 component build --release
+cargo component build --release
 ```
 
 出力: `target/wasm32-wasip1/release/orts_example_plugin_pd_rw_control.wasm`

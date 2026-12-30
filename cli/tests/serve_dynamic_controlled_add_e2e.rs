@@ -62,7 +62,7 @@ fn pd_rw_guest_wasm() -> Option<std::path::PathBuf> {
     } else {
         eprintln!(
             "WASM not found: {}\n\
-             Build: cd plugin-sdk/examples && cargo +1.91.0 component build -p orts-example-plugin-pd-rw-control --release\n\
+             Build: cd plugin-sdk/examples && cargo component build -p orts-example-plugin-pd-rw-control --release\n\
              Skipping serve dynamic-add e2e test.",
             wasm_path.display()
         );
@@ -81,7 +81,7 @@ fn misbehaving_guest_wasm() -> Option<std::path::PathBuf> {
         Some(path)
     } else {
         eprintln!(
-            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo +1.91.0 component \
+            "WASM not found: {}\nBuild: cd plugin-sdk/examples && cargo component \
              build --release -p orts-test-guest-misbehaving",
             path.display()
         );
