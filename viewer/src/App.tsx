@@ -39,6 +39,7 @@ import { useMediaQuery } from "./hooks/useMediaQuery.js";
 import { useRealtimePlayback } from "./hooks/useRealtimePlayback.js";
 import { useSimInfoDerived } from "./hooks/useSimInfoDerived.js";
 import { useSimulationData } from "./hooks/useSimulationData.js";
+import { jointClipProgress } from "./joints.js";
 import {
   type AttitudeBodyState,
   type AttitudeFrame,
@@ -683,7 +684,13 @@ export function App() {
         model: picked ?? given?.model,
         // At the satellite's own time, so that one frozen at its last sample stops
         // moving with it.
-        modelClipProgress: given ? clipProgressAt(given.clips, pos.t) : undefined,
+        // What the simulation reports of a joint goes before what the URL schedules.
+        modelClipProgress: given
+          ? {
+              ...clipProgressAt(given.clips, pos.t),
+              ...jointClipProgress(given.jointClips, pos.joints ?? []),
+            }
+          : undefined,
         markerShape: markerShapeOverrides.get(id) ?? satelliteSimShapes?.get(id),
         trailBuffer: buf,
         trailDisplay,
@@ -827,10 +834,11 @@ export function App() {
     [spacecraft, satModel, modelFailures],
   );
 
-  const attitudeForces =
-    attitudeSubjectId == null
-      ? undefined
-      : snapshot.satellitePositions.get(attitudeSubjectId)?.forces;
+  /** The sample of a satellite at the time shown. */
+  const sampleOf = (id: string | null) =>
+    id == null ? undefined : snapshot.satellitePositions.get(id);
+
+  const attitudeForces = sampleOf(attitudeSubjectId)?.forces;
   const attitudeSurface = useMemo(
     () => simInfo?.satellites.find((s) => s.id === attitudeSubjectId)?.panels ?? NO_PANELS,
     [simInfo, attitudeSubjectId],
@@ -1323,6 +1331,8 @@ export function App() {
               centreIsPlaceable={
                 centredSatellite != null && centrePositionIsUsable(centredSatellite.position)
               }
+              joints={sampleOf(centredSatelliteId)?.joints}
+              mechanisms={sampleOf(centredSatelliteId)?.mechanisms}
             />
           ) : (
             <AttitudeOverlay
@@ -1349,6 +1359,8 @@ export function App() {
               forceOptions={forceOptions}
               onForceOptionsChange={setForceOptions}
               forces={attitudeForces}
+              joints={sampleOf(attitudeSubjectId)?.joints}
+              mechanisms={sampleOf(attitudeSubjectId)?.mechanisms}
               forceScale={forceScale}
               hasPanels={attitudeSurface.length > 0}
               panelsDrawn={attitudePanelsDrawn}

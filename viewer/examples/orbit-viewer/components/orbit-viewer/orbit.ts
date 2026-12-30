@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { resolveAttitude } from "./attitude.js";
 import { TORQUE_AXES, TORQUE_CHART_MODELS } from "./chartMetrics.js";
+import { holdMechanisms, lerpJoints } from "./joints.js";
+import type { JointState } from "./protocol/generated/JointState.js";
+import type { MechanismState } from "./protocol/generated/MechanismState.js";
 import { lerpForces, type SurfaceForce, type Turn } from "./surfaceForces.js";
 
 /**
@@ -70,6 +73,9 @@ export interface OrbitPoint {
   wz?: number;
   /** The forces on its surface; absent when the source does not report them. */
   forces?: readonly SurfaceForce[];
+  /** The joints its mechanisms move; absent when it has none. */
+  joints?: readonly JointState[];
+  mechanisms?: readonly MechanismState[];
 }
 
 /** One `torque_<model>_<axis>` component, read by column name.
@@ -268,6 +274,10 @@ export function lerpPoint(a: OrbitPoint, b: OrbitPoint, frac: number): OrbitPoin
 
   const forces = lerpForces(a.forces, b.forces, frac, turns);
   if (forces != null) result.forces = forces;
+  const joints = lerpJoints(a.joints, b.joints, frac);
+  if (joints != null) result.joints = joints;
+  const mechanisms = holdMechanisms(a.mechanisms, b.mechanisms, frac);
+  if (mechanisms != null) result.mechanisms = mechanisms;
   return result;
 }
 

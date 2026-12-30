@@ -1,6 +1,8 @@
 import type { DirectionVectorOptions } from "../directionVectors.js";
 import type { AttitudeFrame } from "../lib/types.js";
 import type { OverlayPanelId } from "../panelState.js";
+import type { JointState } from "../protocol/generated/JointState.js";
+import type { MechanismState } from "../protocol/generated/MechanismState.js";
 import {
   type ForceKind,
   type LargestForces,
@@ -12,6 +14,7 @@ import { DirectionVectorControls } from "./DirectionVectorControls.js";
 import { ForceControls } from "./ForceControls.js";
 import { ForceReadout } from "./ForceReadout.js";
 import selectorStyles from "./FrameSelector.module.css";
+import { JointReadout } from "./JointReadout.js";
 import { type ModelOverride, ModelSelector, type ModelSubject } from "./ModelSelector.js";
 import { type OverlayPanel, OverlayPanels } from "./OverlayPanels.js";
 import styles from "./OverlayPanels.module.css";
@@ -71,6 +74,9 @@ export interface AttitudeOverlayProps {
   onForceOptionsChange: (value: SurfaceForceOptions) => void;
   /** The forces on the spacecraft shown, when the source reports them. */
   forces?: readonly SurfaceForce[];
+  /** Where the joints of the spacecraft shown are, when it has any. */
+  joints?: readonly JointState[];
+  mechanisms?: readonly MechanismState[];
   /** The force an arrow of full length stands for. */
   forceScale: LargestForces;
   /** Whether the simulation says which panels the spacecraft is made of. */
@@ -112,6 +118,8 @@ export function AttitudeOverlay({
   forceOptions,
   onForceOptionsChange,
   forces,
+  joints,
+  mechanisms,
   forceScale,
   hasPanels,
   panelsDrawn,
@@ -238,6 +246,7 @@ export function AttitudeOverlay({
           panelForcesMissing={panelForcesAreMissing(hasPanels, drawnForces)}
         />
       )}
+      <JointReadout joints={joints} mechanisms={mechanisms} />
       <div className={styles.notice} data-testid="attitude-info">
         Attitude view — no central body or trails
       </div>

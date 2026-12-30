@@ -10,6 +10,7 @@ export type { CameraFrom } from "../cameraFrom.js";
 export type { DirectionVectorOptions } from "../directionVectors.js";
 // 3D model for a satellite (SatelliteState.model / AttitudeBodyState.model) and
 // where its moving parts are (modelClipProgress).
+export { jointClipProgress, type ModelJointClip } from "../joints.js";
 export { clipProgressAt, type ModelClipProgress, type ModelClipSchedule } from "../modelClips.js";
 // Who made the built-in models being drawn (onModelCreditsChange).
 export type { ModelCreditsListener } from "../modelCredits.js";

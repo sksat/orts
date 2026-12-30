@@ -205,7 +205,15 @@ satellites={[{ id: "sat-1", position, model, modelClipProgress: { Deploy: 0.5 } 
 ```
 
 The scene plays nothing on its own clock, so the value goes with the time you are
-showing. `clipProgressAt` computes it for clips that play at a set time:
+showing. `jointClipProgress` computes it from the angles of joints, such as those in
+the messages of `orts serve`:
+
+```ts
+const clips = [{ clip: "Deploy", joint: "wing_hinge", fromRad: 0, toRad: Math.PI / 2 }];
+const modelClipProgress = jointClipProgress(clips, [{ name: "wing_hinge", rotation_rad: 0.6 }]);
+```
+
+`clipProgressAt` computes it for clips that play at a set time:
 
 ```ts
 const schedule = [{ clip: "Deploy", startSec: 600, durationSec: 30 }];
