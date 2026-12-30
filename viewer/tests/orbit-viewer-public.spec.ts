@@ -1198,3 +1198,34 @@ test("a camera nobody can turn still looks at the centre from cameraFrom", async
     await expect.poll(towardCentre).toBeGreaterThan(0.9999);
   }
 });
+
+test("disabled controls do not hold a placed camera to their distance limits", async ({ page }) => {
+  await open(page, `sats=0:${SAT_A}&centre=0`);
+  const distance = () =>
+    page.evaluate(() => {
+      const view = (
+        window as unknown as {
+          __debug_get_camera_view?: () => { position: number[] } | null;
+        }
+      ).__debug_get_camera_view?.();
+      return view ? Math.hypot(...view.position) : 0;
+    });
+  await page.evaluate(() => window.__fixture_set_props?.({ cameraFrom: { direction: [1, 0, 0] } }));
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [1, 0, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+  const framed = await distance();
+
+  await page.evaluate(
+    (maxDistance) =>
+      window.__fixture_set_props?.({
+        controls: { enabled: false, maxDistance },
+        cameraFrom: { direction: [0, 1, 0] },
+      }),
+    framed / 2,
+  );
+  await expect
+    .poll(async () => alignment(await cameraDirection(page), [0, 1, 0]), { timeout: 15000 })
+    .toBeGreaterThan(0.9999);
+  expect(await distance()).toBeCloseTo(framed, 6);
+});
