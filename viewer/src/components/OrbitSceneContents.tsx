@@ -621,11 +621,16 @@ export function OrbitSceneContents({
   useEffect(() => {
     if (!IS_DEV) return;
     const w = window as unknown as Record<string, unknown>;
-    w.__debug_scene_frame = { lvlhActive, cameraTracking, originPosition };
+    w.__debug_scene_frame = {
+      orientation: referenceFrame.orientation,
+      lvlhActive,
+      cameraTracking,
+      originPosition,
+    };
     return () => {
       delete w.__debug_scene_frame;
     };
-  }, [lvlhActive, cameraTracking, originPosition]);
+  }, [referenceFrame.orientation, lvlhActive, cameraTracking, originPosition]);
 
   // The epoch the Sun direction and the body rotation are evaluated at.
   //

@@ -101,6 +101,35 @@ test("the chosen body is back once the file's data is gone", async ({ page }, te
   await expect(page.locator(bodySelect)).toHaveValue("moon");
 });
 
+test("the chosen body is seen from outside after a close-up of a satellite", async ({
+  page,
+}, testInfo) => {
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    ws.send(JSON.stringify({ type: "status", state: "idle" }));
+  });
+  await page.goto("/?noAutoConnect=1&body=moon");
+  const csv = testInfo.outputPath("earth-orbit.csv");
+  writeFileSync(csv, orbitCsv(EARTH));
+  await page.locator('input[type="file"]').setInputFiles(csv);
+  await openPanel(page, "frame");
+  await page.getByTestId("frame-selector-select").selectOption("satellite:default");
+  /** Distance of the camera from the scene's centre, in radii of the central body. */
+  const distance = () =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __debug_get_camera_view?: () => { position: number[] } | null;
+      };
+      return Math.hypot(...(w.__debug_get_camera_view?.()?.position ?? [Number.NaN]));
+    });
+  await expect.poll(distance).toBeLessThan(1);
+
+  await page.locator('[data-testid="ws-connect-btn"]').click();
+  await expect(page.locator('[data-testid="ws-status-text"]')).toHaveText("Connected (Idle)");
+  await expect(page.locator(bodySelect)).toHaveValue("moon");
+  await expect.poll(distance).toBeGreaterThan(1.5);
+  await expect(page.locator('[data-testid="panel-frame-btn"]')).toContainText("Moon");
+});
+
 test("an unknown body warns and shows the Earth", async ({ page }) => {
   const warnings: string[] = [];
   page.on("console", (message) => {
@@ -138,9 +167,26 @@ test("a body whose texture does not load is not drawn with the last one's", asyn
     }, png);
   };
   await page.route(/\/textures\/mars/, (route) => route.abort());
-  const moon = page.waitForResponse(/\/textures\/moon/);
+  // Without its texture the Moon is plain grey, so its colour cannot tell that the
+  // texture is on it: wait for the image to reach the GPU.
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    for (const name of ["texImage2D", "texSubImage2D"] as const) {
+      const upload = gl[name] as (...args: unknown[]) => void;
+      (gl as unknown as Record<string, unknown>)[name] = function (
+        this: WebGL2RenderingContext,
+        ...args: unknown[]
+      ) {
+        const image = args.at(-1);
+        if (image instanceof ImageBitmap || image instanceof HTMLImageElement) {
+          if (image.width >= 1024) document.documentElement.dataset.textured = "";
+        }
+        upload.apply(this, args);
+      };
+    }
+  });
   await page.goto("/?noAutoConnect=1&body=moon");
-  await moon;
+  await expect(page.locator("html")).toHaveAttribute("data-textured");
   await expect.poll(redOverBlue).toBeLessThan(1.3); // grey
   await openPanel(page, "frame");
   await page.locator(bodySelect).selectOption("mars");
@@ -165,6 +211,14 @@ test("the rotating frame is offered for the Earth only", async ({ page }, testIn
   await expect(frame).toContainText("Moon");
   await expect(frame).toContainText("Inertial");
   await expect(rotating).toBeDisabled();
+  // And what the scene was given, which turns any body at the Earth's rate.
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __debug_scene_frame?: { orientation: string } }).__debug_scene_frame
+          ?.orientation,
+    ),
+  ).toBe("inertial");
 });
 
 test("a run about the Moon keeps its altitudes after it ends", async ({ page }) => {

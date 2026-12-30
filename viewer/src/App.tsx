@@ -142,7 +142,8 @@ export function App() {
     arikaReady.then(() => setWasmReady(true));
   }, []);
 
-  const [referenceFrame, setReferenceFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
+  // What the reader asked for; `referenceFrame` below is what is shown.
+  const [requestedFrame, setRequestedFrame] = useState<ReferenceFrame>(DEFAULT_FRAME);
 
   // A frame centred on a satellite or a recorded body that the `center` and
   // `frame` URL parameters asked for, until the source has it. Both arrive after
@@ -155,9 +156,9 @@ export function App() {
   );
   const handleReferenceFrameChange = useCallback((frame: ReferenceFrame) => {
     setPendingUrlFrame(null);
-    setReferenceFrame(frame);
+    setRequestedFrame(frame);
   }, []);
-  const urlFrame = pendingUrlFrame ?? referenceFrame;
+  const urlFrame = pendingUrlFrame ?? requestedFrame;
   useEffect(() => {
     writeCenterParam(urlFrame.center);
     writeFrameParam(urlFrame);
@@ -238,6 +239,12 @@ export function App() {
     setActiveSourceId,
     resetBuffers,
   } = runtime;
+
+  // Without data there is only a central body to look at, and it is looked at from
+  // outside: a satellite the last source had would leave the camera where it was,
+  // inside the body. The request stands, for when that satellite is back.
+  const hasSource = simInfo != null || trailBuffersMap.size > 0;
+  const referenceFrame = hasSource ? requestedFrame : DEFAULT_FRAME;
 
   // A loaded file is a finished recording: it rests at its end and is replayed,
   // never followed live (viewer/DESIGN.md, the file source policy).
@@ -690,7 +697,7 @@ export function App() {
     if (pendingUrlFrame?.center.type !== "satellite") return;
     const id = pendingUrlFrame.center.id;
     if (![...(simInfo?.satellites ?? []), ...centreBodies].some((s) => s.id === id)) return;
-    setReferenceFrame(pendingUrlFrame);
+    setRequestedFrame(pendingUrlFrame);
     setPendingUrlFrame(null);
   }, [pendingUrlFrame, simInfo, centreBodies]);
 
@@ -1158,9 +1165,7 @@ export function App() {
               satellites={simInfo?.satellites}
               bodies={centreBodies}
               centralBody={centralBody}
-              centralBodyOptions={
-                simInfo == null && satellites.length === 0 ? APP_BODY_OPTIONS : undefined
-              }
+              centralBodyOptions={hasSource ? undefined : APP_BODY_OPTIONS}
               onCentralBodyChange={handleChosenBodyChange}
               epochJd={epoch ?? undefined}
               centreName={centreName}
