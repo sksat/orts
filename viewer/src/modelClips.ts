@@ -71,10 +71,12 @@ export function createModelInstance(
   const skinned: THREE.SkinnedMesh[] = [];
   object.traverse((node) => {
     if (node instanceof THREE.SkinnedMesh) skinned.push(node);
+    // Three.js culls a mesh by bounds that do not follow a clip bending it with bones
+    // or morph targets. Measuring each pose would cost more than drawing the model.
+    if (node instanceof THREE.SkinnedMesh || (node as THREE.Mesh).morphTargetInfluences) {
+      node.frustumCulled = false;
+    }
   });
-  // Three.js culls a skinned mesh by the bounds of the pose it was first drawn in.
-  // Measuring them again in each pose would cost more than drawing the model.
-  for (const mesh of skinned) mesh.frustumCulled = false;
 
   const mixer = new THREE.AnimationMixer(object);
   let selection: string | null = null;

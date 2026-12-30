@@ -199,6 +199,14 @@ describe("createModelInstance", () => {
     expect(drawn()).toBe(true);
   });
 
+  it("does not cull a mesh with morph targets by its unmorphed bounds", () => {
+    const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(1, 0, 0)]);
+    geometry.morphAttributes.position = [new THREE.Float32BufferAttribute([0, 1, 0], 3)];
+    const scene = new THREE.Group().add(new THREE.Mesh(geometry), new THREE.Mesh());
+    const [morphed, rigid] = createModelInstance(scene, []).object.children;
+    expect([morphed.frustumCulled, rigid.frustumCulled]).toEqual([false, true]);
+  });
+
   it("names the clips the model has when asked for one it does not", () => {
     const warnings: string[] = [];
     const model = createModelInstance(spacecraft(), [hingeClip("Deploy", "left")], (m) =>

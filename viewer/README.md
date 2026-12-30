@@ -166,9 +166,10 @@ const schedule = [{ clip: "Deploy", startSec: 600, durationSec: 30 }];
 const modelClipProgress = clipProgressAt(schedule, time);
 ```
 
-Clips that move different parts can be given together. When two move the same
-part, the later one in the glTF is not shown, with a warning. Nor is a name the
-file does not have, or gives to several clips. Take `nativeSpan` and `spanKm` in the same pose, deployed or stowed.
+Clips that move different parts can be given together. When two set the same
+property of a part, such as its rotation, the later one in the glTF is not shown,
+with a warning. Nor is a name the file does not have, or gives to several clips.
+Take `nativeSpan` and `spanKm` in the same pose, deployed or stowed.
 
 ### Trails
 
