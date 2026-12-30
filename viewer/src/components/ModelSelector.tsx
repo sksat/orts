@@ -57,7 +57,7 @@ export function ModelSelector({ satellites, overrides, onOverrideChange }: Model
           </label>
           {sat.failed && (
             <div role="status" data-testid={`model-failed-${sat.id}`}>
-              Could not load this model; the marker is drawn.
+              Could not load the 3D model.
             </div>
           )}
         </Fragment>
