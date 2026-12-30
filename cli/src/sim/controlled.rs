@@ -1026,15 +1026,15 @@ fn body_field_is_modelled(body: arika::body::KnownBody) -> bool {
     orts::magnetic::field_is_modelled(body)
 }
 
-/// How many warnings [`warn_no_field_model`] has emitted on this thread.
-///
-/// The MTQ assembly is rebuilt on every tick that carries a command, so the
-/// warning has to sit outside that path. A test drives the rebuild and reads
-/// this back: the count stays where construction left it. Per-thread because
-/// tests run in parallel in one process, and each warning happens on the
-/// thread that built the device.
 #[cfg(test)]
 thread_local! {
+    /// How many warnings [`warn_no_field_model`] has emitted on this thread.
+    ///
+    /// The MTQ assembly is rebuilt on every tick that carries a command, so the
+    /// warning has to sit outside that path. A test drives the rebuild and reads
+    /// this back: the count stays where construction left it. Per-thread because
+    /// tests run in parallel in one process, and each warning happens on the
+    /// thread that built the device.
     static FIELD_WARNINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
