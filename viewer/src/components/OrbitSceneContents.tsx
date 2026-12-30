@@ -312,7 +312,11 @@ function CameraDistanceTransition({
       }
       // Controls that are enabled do this every frame, but disabled ones never,
       // and an update would hold them to distance limits that otherwise do not apply.
-      if (controls) camera.lookAt(controls.target);
+      if (controls) {
+        camera.lookAt(controls.target);
+        // Nor would disabled ones report where it was placed.
+        controls.dispatchEvent({ type: "change", target: controls });
+      }
     }
   }, -2);
 
