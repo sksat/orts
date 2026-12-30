@@ -6,6 +6,8 @@ import type { MechanismState } from "./protocol/generated/MechanismState.js";
 /**
  * An animation clip of a satellite's glTF model that shows a joint of the
  * simulation: which angle the clip's first frame has the joint at, and which its last.
+ * The clip turns the joint at one rate in between: one that eases or pauses is drawn at
+ * another angle than the simulation has.
  */
 export interface ModelJointClip {
   /** Name of the animation clip in the glTF. */
