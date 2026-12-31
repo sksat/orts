@@ -94,7 +94,9 @@ export default defineConfig({
   integrations: [
     // Must come BEFORE starlight so ```mermaid fenced blocks are transformed
     // before Starlight's markdown pipeline treats them as plain code.
-    mermaid(),
+    // Mermaid 12 lays diagrams out with ELK and draws them in the "neo" look by
+    // default. The diagrams here were arranged with dagre, so keep it.
+    mermaid({ mermaidConfig: { layout: "dagre", look: "classic" } }),
     react(),
     starlight({
       title: "orts",
