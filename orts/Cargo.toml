@@ -25,13 +25,17 @@ include = [
     "tests/fixtures/orekit_panel_drag_reference.json",
 ]
 
+# The API docs keep `record::rerun_export`, which is behind the feature.
+[package.metadata.docs.rs]
+features = ["rerun"]
+
 [dependencies]
 nalgebra.workspace = true
-re_sdk.workspace = true
-re_sdk_types.workspace = true
-re_log_encoding.workspace = true
-re_chunk.workspace = true
-re_log_types.workspace = true
+re_sdk = { workspace = true, optional = true }
+re_sdk_types = { workspace = true, optional = true }
+re_log_encoding = { workspace = true, optional = true }
+re_chunk = { workspace = true, optional = true }
+re_log_types = { workspace = true, optional = true }
 arika.workspace = true
 utsuroi.workspace = true
 tobari.workspace = true
@@ -51,6 +55,16 @@ tokio = { version = "1", default-features = false, features = [
 ], optional = true }
 
 [features]
+# Writing and reading `.rrd` files via `record::rerun_export`. Opt-in because
+# the Rerun crates are most of this crate's dependencies and nothing else in it
+# uses them.
+rerun = [
+    "dep:re_sdk",
+    "dep:re_sdk_types",
+    "dep:re_log_encoding",
+    "dep:re_chunk",
+    "dep:re_log_types",
+]
 fetch-weather = ["tobari/fetch-cssi"]
 fetch-horizons = ["arika/fetch-horizons"]
 # Phase P1: load WASM Component guest controllers at runtime via

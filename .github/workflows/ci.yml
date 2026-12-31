@@ -371,6 +371,13 @@ jobs:
       - name: Test (all except orts)
         run: cargo test --locked --workspace --exclude orts
 
+      # rust-test-orts builds orts without `rerun`, so the .rrd tests run here.
+      # `--workspace` keeps the features that rust-build compiled the lib tests
+      # with, so its cached binary is reused; `-p orts` would rebuild the graph.
+      # Quoted, since YAML would read the trailing `::` as a mapping.
+      - name: Test (orts rerun export)
+        run: "cargo test --locked --workspace --features orts/rerun --lib record::rerun_export::"
+
       # The SGP4 propagation tests (Vallado verification vectors) live behind
       # arika's optional `sgp4` feature; run them explicitly so they execute
       # regardless of which workspace members enable the feature.
@@ -760,8 +767,8 @@ jobs:
 
       - name: Test (orts unit + doc)
         run: |
-          cargo test --locked -p orts --lib
-          cargo test --locked -p orts --doc
+          cargo test --locked -p orts --features rerun --lib
+          cargo test --locked -p orts --features rerun --doc
 
   # macOS portability gate on macos-latest (arm64).
   #
@@ -800,8 +807,8 @@ jobs:
 
       - name: Test (orts unit + doc)
         run: |
-          cargo test --locked -p orts --lib
-          cargo test --locked -p orts --doc
+          cargo test --locked -p orts --features rerun --lib
+          cargo test --locked -p orts --features rerun --doc
 
   # Windows portability gate on windows-latest (x86_64 msvc).
   #
@@ -837,8 +844,8 @@ jobs:
 
       - name: Test (orts unit + doc)
         run: |
-          cargo test --locked -p orts --lib
-          cargo test --locked -p orts --doc
+          cargo test --locked -p orts --features rerun --lib
+          cargo test --locked -p orts --features rerun --doc
 
   rust-dist:
     if: >-

@@ -155,7 +155,7 @@ export default defineConfig({
         }),
         starlightRustdoc({
           crates: [
-            { name: "orts", features: ["fetch-weather", "fetch-horizons"] },
+            { name: "orts", features: ["fetch-weather", "fetch-horizons", "rerun"] },
             { name: "arika", allFeatures: true },
             "utsuroi",
             { name: "tobari", features: ["fetch"] },

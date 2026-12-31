@@ -347,6 +347,7 @@ impl SimMetadata {
 
     /// The panels [`panels_json`](Self::panels_json) wrote. A text it cannot have
     /// written reads as none, so that the rest of the recording still opens.
+    #[cfg(feature = "rerun")]
     pub(crate) fn panels_from_json(json: Option<&String>) -> Vec<SatellitePanels> {
         json.and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default()
