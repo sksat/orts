@@ -149,6 +149,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `rerun` が要る (`orts = { version = "…", features = ["rerun"] }`)。有効にしなければ、
   `orts` の build で Rerun の crate を build しなくなる。`orts` command には影響しない。
   ([#314](https://github.com/sksat/orts/pull/314))
+- **破壊的変更:** `record::rerun_export::save_as_rrd` は、`app_id` が空文字のときに error を返す。
+  空の id で以前に書いた `.rrd` も、Rerun 0.36 が受け付けないので読めなくなる。
+  Rerun 0.36 からは application id に使える文字も制限され、たとえば `.` や `/` は `-` に
+  置き換わり、末尾に短い hash が付いて書き込まれる。`orts` command と example が使う id は、
+  これまでと同じまま書き込まれる。
 - **BREAKING**: `plugin::Command` に、on/off の出力線に設定する値を並べる `discrete_outputs` を追加した。
   `plugin::TickInput` には、入力線の値を並べる `discrete_inputs` を追加した。struct literal ではどちらも
   書く必要がある。空の list を渡せば挙動は変わらない
@@ -2229,7 +2234,7 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - Rust toolchain → 1.96.0。
 - MSRV が、`wasmtime` 48 に合わせて 1.91 から 1.95 に上がった。
   どの crate も同じ MSRV を宣言する。
-- Rust: `wasmtime` / `wasmtime-wasi` 44 (security)、`rerun` 0.34、
+- Rust: `wasmtime` / `wasmtime-wasi` 44 (security)、`rerun` 0.36、
   `tokio-tungstenite` 0.29、`nalgebra` 0.35、`tokio` 1.52、`axum` 0.8.9。
 - `notalawyer` 0.3 — 埋め込む third-party ライセンス NOTICE を、`cargo about`
   バイナリでなく cargo-about **ライブラリ**(`orts-cli` の build-dependency)で

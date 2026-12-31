@@ -11,6 +11,9 @@ accepted = [
     # wasmtime / cranelift / rustix etc. ship with the LLVM exception.
     "Apache-2.0 WITH LLVM-exception",
     "BSD-3-Clause",
+    # zstd-sys bundles zstd's decoders for legacy formats, which include code
+    # under BSD-2-Clause. It is in the binary through re_sdk (re_mcap -> mcap).
+    "BSD-2-Clause",
     "ISC",
     "MPL-2.0",
     "Unicode-3.0",
