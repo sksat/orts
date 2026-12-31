@@ -1,5 +1,8 @@
 [workspace]
-resolver = "2"
+# "3" is "2" plus: `cargo update` picks versions that build with `rust-version`
+# below, where there is one. An update that names a version (`--precise`) is not
+# held back; the `msrv` CI job catches those.
+resolver = "3"
 members = [
     "utsuroi",
     "arika",
