@@ -3,9 +3,10 @@
   "extends": ["github>sksat/renovate-config"],
   "platformAutomerge": false,
   "constraints": {
-    "pnpm": "11"
+    "pnpm": "^11.0.4"
   },
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgePackageManagerSync": true,
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
@@ -85,7 +86,7 @@
     }
   ],
   "lockFileMaintenance": {
-    "description": "Lockfile refreshes re-resolve the whole tree, so they pull transitive updates wholesale. pnpm enforces minimumReleaseAge on the npm side even for --frozen-lockfile installs, but cargo has no release-age gate at all, so these are reviewed by a human instead of auto-merged",
+    "description": "Lockfile refreshes re-resolve the whole tree, so they pull transitive updates wholesale. minimumReleaseAgePackageManagerSync has cargo (1.100 or later) and pnpm (11.0.4 or later, hence the constraint) skip versions younger than minimumReleaseAge while they do. A human still reviews the result, since crates and packages new to the tree arrive this way",
     "enabled": true,
     "automerge": false
   },
