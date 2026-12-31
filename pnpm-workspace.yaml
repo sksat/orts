@@ -35,3 +35,9 @@ minimumReleaseAgeExclude:
   - mermaid@11.16.1
   # Renovate security update: katex@0.18.2
   - katex@0.18.2
+
+overrides:
+  # @astrojs/mdx 8.2 requires @astrojs/markdown-satteri 0.5 as a peer, while
+  # @astrojs/starlight 0.43 depends on 0.4 and brings in the latest mdx 8.
+  # Remove this once starlight depends on markdown-satteri 0.5.
+  "@astrojs/mdx": "~8.1.6"

@@ -106,6 +106,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # `pnpm install` only warns when a package gets a peer dependency outside
+      # the range it declares, so the update passes CI without anyone knowing the
+      # combination is unsupported. This reads the lockfile and exits non-zero.
+      - name: Peer dependencies
+        run: pnpm peers check
+
       - name: Format check
         run: pnpm format:check
 
