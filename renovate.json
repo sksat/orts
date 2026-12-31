@@ -78,9 +78,10 @@
       "minimumReleaseAge": "14 days"
     },
     {
-      "description": "One lockfile refresh branch per ecosystem, so a break on one side does not hold back the other",
+      "description": "One lockfile refresh PR per ecosystem, so a break on one side does not hold back the other; the title names the ecosystem to tell them apart",
       "matchUpdateTypes": ["lockFileMaintenance"],
-      "additionalBranchPrefix": "{{manager}}-"
+      "additionalBranchPrefix": "{{manager}}-",
+      "commitMessageAction": "{{manager}} lock file maintenance"
     }
   ],
   "lockFileMaintenance": {
