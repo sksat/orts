@@ -74,7 +74,7 @@ notalawyer-build = "0.3"
 # notalawyer-build. These are already in the tree via notalawyer-build.
 cargo-about = { version = "0.9", default-features = false }
 camino = "1.2"
-krates = "0.21"
+krates = "0.22"
 toml-span = "0.7"
 codespan-reporting = "0.13"
 
