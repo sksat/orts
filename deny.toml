@@ -36,6 +36,11 @@ ignore = [
   # serde-saphyr) and drop this entry. That swap changes the config parser, so
   # it gets its own change with the YAML config tests.
   { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is archived; reached only via serde_yaml for local config files; replacing serde_yaml is a separate change" },
+  # paste is archived. It is a proc macro, so it runs at build time and is not
+  # in the shipped binary. Two dependencies of the re_* crates behind
+  # `orts::record` require it: re_string_interner (every release since 0.35) and
+  # mcap (through re_sdk). Drop this entry when both stop using it.
+  { id = "RUSTSEC-2024-0436", reason = "paste is archived; a build-time proc macro required by the rerun crates since 0.35, no release without it" },
 ]
 
 [bans]

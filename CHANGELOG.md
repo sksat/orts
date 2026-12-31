@@ -236,6 +236,12 @@ section is subdivided by package.
   `rerun` feature: `orts = { version = "…", features = ["rerun"] }`. Without it,
   `orts` no longer builds the Rerun crates. The `orts` command is not affected.
   ([#314](https://github.com/sksat/orts/pull/314))
+- **BREAKING**: `record::rerun_export::save_as_rrd` returns an error for an empty
+  `app_id`, and an `.rrd` written earlier with an empty one no longer loads:
+  Rerun 0.36 refuses it. It also restricts the characters of an application id: one
+  with a `.` or a `/`, for example, is written with `-` in their place and a
+  short hash at the end. The ids the `orts` command and the examples use are
+  written as before.
 - **BREAKING**: `plugin::Command` has a `discrete_outputs` field, the on-off lines
   to set, and `plugin::TickInput` has `discrete_inputs`, the ones to read. A struct
   literal has to name them; an empty list keeps the previous behaviour.
@@ -2868,7 +2874,7 @@ section is subdivided by package.
 - Rust toolchain → 1.96.0.
 - The MSRV is now 1.95, up from 1.91, for `wasmtime` 48. All crates declare the
   same one.
-- Rust: `wasmtime` / `wasmtime-wasi` 44 (security), `rerun` 0.34,
+- Rust: `wasmtime` / `wasmtime-wasi` 44 (security), `rerun` 0.36,
   `tokio-tungstenite` 0.29, `nalgebra` 0.35, `tokio` 1.52, `axum` 0.8.9.
 - `notalawyer` 0.3 — the embedded third-party license NOTICE is generated
   through the cargo-about *library* (an `orts-cli` build-dependency) instead

@@ -155,11 +155,17 @@ fn chunk_ranges_by_axes(index: &EntityIndex, logical_rows: &[usize]) -> Vec<Rang
 ///
 /// As a convenience for Rerun 3D Viewer, entities that contain a
 /// `Position3D` component also get a `Points3D` archetype logged.
+///
+/// `app_id` must not be empty; an empty one is an error, and no file is
+/// written. Rerun accepts up to 180 ASCII alphanumerics, `_`, `-`, spaces,
+/// brackets and colons. It rewrites any other id, replacing each unsupported
+/// character with `-` and appending a short hash, and logs a warning.
 pub fn save_as_rrd(
     recording: &Recording,
     app_id: &str,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let app_id = re_log_types::ApplicationId::try_new(app_id)?;
     let rec = re_sdk::RecordingStreamBuilder::new(app_id).save(path)?;
 
     for entity_path in recording.entity_paths() {
@@ -1508,6 +1514,18 @@ mod tests {
         assert!(metadata.len() > 0, ".rrd file should not be empty");
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn save_refuses_an_empty_application_id() {
+        let path = std::env::temp_dir().join(format!("orts-empty-id-{}.rrd", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+
+        let err = save_as_rrd(&Recording::new(), "", path.to_str().unwrap())
+            .expect_err("an empty application id must be refused");
+
+        assert!(err.to_string().contains("Application ID"), "{err}");
+        assert!(!path.exists(), "a refused save must not leave a file");
     }
 
     #[test]
