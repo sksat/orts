@@ -648,6 +648,7 @@ impl<'de> Deserialize<'de> for F64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alloc_count::{self, Allocations};
 
     const TEST_MU: f64 = 398600.4418;
     const TEST_BODY_RADIUS: f64 = 6378.137;
@@ -856,45 +857,38 @@ mod tests {
     }
 
     #[test]
-    fn overview_cost_is_constant_regardless_of_disk_segments() {
-        // Regression gate. With the old `load_all()` based implementation the
-        // cost scaled with the number of flushed segments (disk I/O + decode +
-        // sort). The incremental overview buffer must answer from memory in
-        // ~O(OVERVIEW_MAX_POINTS_PER_ENTITY) time however many segments exist,
-        // so pushing 4x as much must not cost more — which is what makes this a
-        // raw-time check rather than a millisecond budget.
-        let pushes = [5_000usize, 10_000, 20_000];
-
-        assert_scaling_stable("overview vs segments", 3, || {
-            let samples = typical_per_size(&pushes, pushes.len(), |n| {
-                let dir = temp_data_dir(&format!("overview-perf-{n}"));
-                let mut buf = HistoryBuffer::new(1_000, dir.clone(), TEST_MU, TEST_BODY_RADIUS);
-                for i in 0..n {
+    fn overview_work_does_not_depend_on_the_segments_on_disk() {
+        // Every buffer sees the same pushes, so each holds the same overview and
+        // only the number of segments behind it differs. An overview built from
+        // `load_all()` would read every one of them.
+        let measured: Vec<(u32, Allocations)> = [4_000usize, 1_000, 250]
+            .iter()
+            .map(|&capacity| {
+                let dir = temp_data_dir(&format!("overview-segments-{capacity}"));
+                let mut buf = HistoryBuffer::new(capacity, dir.clone(), TEST_MU, TEST_BODY_RADIUS);
+                for i in 0..10_000 {
                     buf.push(make_state(i as f64));
                 }
-                assert!(
-                    buf.segment_count >= 5,
-                    "precondition: enough flushes to make load_all expensive, got {}",
-                    buf.segment_count
-                );
-
-                let start = std::time::Instant::now();
-                let ov = buf.overview();
-                let elapsed = start.elapsed();
-
+                let (ov, work) = alloc_count::count(|| buf.overview());
                 assert!(
                     ov.len() <= OVERVIEW_MAX_POINTS_PER_ENTITY,
                     "overview must stay bounded, got {}",
                     ov.len()
                 );
+                assert_eq!(buf.load_all_calls.get(), 0, "overview must stay in memory");
                 cleanup_dir(&dir);
-                elapsed.as_micros()
-            });
-            // Same bar and reasoning as the downsample check: the samples are
-            // small, so timer granularity and cache effects weigh more than they
-            // do on the millisecond-scale ones.
-            check_raw_time_flat(&samples, 3.0)
-        });
+                (buf.segment_count, work)
+            })
+            .collect();
+
+        assert!(
+            measured[0].0 > 0 && measured[2].0 >= 10 * measured[0].0,
+            "precondition: the segment counts must differ widely: {measured:?}"
+        );
+        assert!(
+            measured.iter().all(|(_, work)| *work == measured[0].1),
+            "(segments, allocations): {measured:?}"
+        );
     }
 
     #[test]
@@ -904,11 +898,6 @@ mod tests {
         // with the number of entities. This guards against accidental O(N^2) or
         // disk-touching regressions if `OVERVIEW_MAX_POINTS_PER_ENTITY` is
         // bumped, or if `overview()` grows auxiliary computation.
-        //
-        // Behaviour is checked at every entity count below; the cost check is a
-        // ratio across counts rather than a millisecond ceiling, because a
-        // ceiling here failed once in five runs under deliberate CPU load with
-        // nothing wrong.
         let dir = temp_data_dir("overview-multi-perf");
         // Small capacity keeps `flush()` I/O bounded during setup; the
         // per-entity overview fills up regardless of flush cadence.
@@ -952,19 +941,18 @@ mod tests {
         }
         cleanup_dir(&dir);
 
-        // Cost per entity must not climb as entities are added. Measured with
-        // the same push count per satellite at each width, so only the entity
+        // Work per entity must not climb as entities are added. Each satellite
+        // gets the same number of pushes at every width, so only the entity
         // count varies.
-        let widths = [5usize, 10, 20];
-        assert_scaling_stable("overview vs entities", 3, || {
-            let samples = typical_per_size(&widths, widths.len(), |w| {
+        let (_, one_clone) = alloc_count::count(|| ov[0].clone());
+        let samples: Vec<(usize, Allocations)> = [5usize, 10, 20]
+            .iter()
+            .map(|&w| {
                 let dir = temp_data_dir(&format!("overview-width-{w}"));
                 let pushes = w * 2_000;
-                // Capacity above the push count so nothing flushes: this check is
-                // about `overview()` scaling with entities, and writing hundreds
-                // of .rrd segments during setup made it a 60-second test. The
-                // sibling test above covers the disk-touching claim with real
-                // segments.
+                // Capacity above the push count so nothing flushes: this check
+                // is about `overview()` scaling with entities. The sibling test
+                // above covers the segments on disk.
                 let mut buf =
                     HistoryBuffer::new(pushes + 1, dir.clone(), TEST_MU, TEST_BODY_RADIUS);
                 let names: Vec<String> = (0..w).map(|i| format!("sat-{i}")).collect();
@@ -973,32 +961,25 @@ mod tests {
                 }
                 assert_eq!(buf.segment_count, 0, "setup must not flush");
 
-                let start = std::time::Instant::now();
-                let ov = buf.overview();
-                let elapsed = start.elapsed();
-
+                let (ov, work) = alloc_count::count(|| buf.overview());
                 assert!(
                     ov.len() <= w * OVERVIEW_MAX_POINTS_PER_ENTITY,
                     "overview size must be bounded, got {} for {w} entities",
                     ov.len()
                 );
+                // One clone per returned state, and a few more requests for the
+                // list that holds them.
+                assert!(
+                    work.count <= ov.len() * one_clone.count + 50,
+                    "overview must clone each state once: {work:?} for {} states \
+                     at {one_clone:?} each",
+                    ov.len()
+                );
                 cleanup_dir(&dir);
-                elapsed.as_micros()
-            });
-            // Looser than SCALING_BAR, because this cost legitimately grows a
-            // little with entity count. `overview()` concatenates every entity's
-            // buffer into one Vec and sorts that whole vector by `t`, so adding
-            // entities adds both length and interleaving.
-            //
-            // Measured rather than derived: on an idle machine across this 4x
-            // range the cost is 173.0 / 181.1 / 251.8 us per entity, a 1.46x
-            // rise, and under 16-way CPU load the same ratio reached 2.0-2.15x.
-            // SCALING_BAR at 2.0 sits inside that, so this check takes 3.0 —
-            // 2.1x clear of the idle measurement, 1.4x clear of the loaded one,
-            // and still below the 4x or more that quadratic work would show
-            // over this range.
-            check_cost_per_unit_flat(&samples, 3.0)
-        });
+                (w, work)
+            })
+            .collect();
+        assert_work_per_unit_flat("overview", &samples);
     }
 
     // query_range in-memory fast path
@@ -1308,463 +1289,144 @@ mod tests {
         assert_eq!(ds.len(), 5);
     }
 
-    /// Typical measurement per size, in microseconds.
+    /// How much the allocations per unit may rise between sizes.
     ///
-    /// `measure` does its own setup for the size it is handed and returns only
-    /// the timed part, so growing inputs do not charge their construction to
-    /// the measurement.
+    /// The counts are the same on every run, so this leaves room only for the
+    /// steps in which a growing `Vec` asks for memory. Quadratic work would show
+    /// 2x between neighbouring sizes.
+    const WORK_BAR: f64 = 1.1;
+
+    /// Assert that the allocations per unit of input do not climb as the input
+    /// grows, for work that should stay linear.
     ///
-    /// Two things keep measurement order from masquerading as scale.
-    ///
-    /// Every repetition covers every size and the starting point rotates, so
-    /// with `reps == sizes.len()` each size occupies each position exactly once
-    /// — size 0 lands in positions 0, 2, 1 over three repetitions, and the
-    /// others likewise. Without that, running every repetition of the smallest
-    /// input before starting the largest would tie time order to input size,
-    /// and a runner that slows down partway through would look exactly like
-    /// cost climbing with size.
-    ///
-    /// The samples are then reduced by their median rather than their minimum.
-    /// The minimum looks attractive — scheduling noise only ever adds time —
-    /// but it undoes the balance the rotation just bought: under a monotonic
-    /// slowdown the fastest sample for every size is its first occurrence, and
-    /// the first repetition runs the sizes in ascending order, so the minima
-    /// come back ordered by size again. The median draws on the whole balanced
-    /// set and still discards a single spike.
-    fn typical_per_size(
-        sizes: &[usize],
-        reps: usize,
-        mut measure: impl FnMut(usize) -> u128,
-    ) -> Vec<(usize, u128)> {
-        let mut samples: Vec<Vec<u128>> = vec![Vec::with_capacity(reps); sizes.len()];
-        for rep in 0..reps {
-            for offset in 0..sizes.len() {
-                let i = (offset + rep) % sizes.len();
-                samples[i].push(measure(sizes[i]));
+    /// Each sample is an input size and the allocations made for it, in
+    /// increasing order of size. A cost that falls is fine: that is a fixed cost
+    /// spread over more input.
+    fn assert_work_per_unit_flat(label: &str, samples: &[(usize, Allocations)]) {
+        let of = |f: fn(&Allocations) -> usize| -> Vec<f64> {
+            samples
+                .iter()
+                .map(|(n, work)| f(work) as f64 / *n as f64)
+                .collect()
+        };
+        for (what, per_unit) in [("count", of(|w| w.count)), ("bytes", of(|w| w.bytes))] {
+            let mut least = f64::INFINITY;
+            for (cost, (n, _)) in per_unit.iter().zip(samples) {
+                assert!(
+                    *cost <= least * WORK_BAR,
+                    "{label}: allocation {what} per unit rose {:.2}x at n={n}: {samples:?}",
+                    cost / least
+                );
+                least = least.min(*cost);
             }
         }
-        sizes
-            .iter()
-            .copied()
-            .zip(samples.into_iter().map(|mut s| {
-                s.sort_unstable();
-                s[s.len() / 2]
-            }))
-            .collect()
     }
 
-    /// Default ratio the checks below allow between their worst and best
-    /// sample. Callers pass their own where the work has a shape this does not
-    /// fit — `overview()` across entity counts and `downsample` across input
-    /// sizes both take 3.0, each with its measurements recorded at the call.
-    ///
-    /// Quadratic growth over a 4x size range shows up as ~4x in cost per unit;
-    /// n log n over the same range is ~1.3x. 2.0 sits between them.
-    const SCALING_BAR: f64 = 2.0;
-
-    /// Assert the cost per unit of input does not climb as the input grows —
-    /// that is, the work stays about linear.
-    ///
-    /// This says nothing about absolute speed, deliberately. The same flush
-    /// measured 364-400ms on a Linux runner, 642-717ms on a Windows one, and
-    /// 705-1610ms once the rest of the test suite was running alongside it;
-    /// Windows also moved 2x between runs of the same image. A millisecond
-    /// budget across that spread reports how busy the machine was. A ratio
-    /// between sizes measured back to back on one machine does not: both halves
-    /// absorb the same noise.
-    ///
-    /// The blind spot is a constant-factor regression — ten times slower per
-    /// unit, still linear, still passes. Catching that needs a stable machine
-    /// and a history to compare against rather than a single CI run.
-    fn check_cost_per_unit_flat(samples: &[(usize, u128)], bar: f64) -> Result<(), String> {
-        let per_unit: Vec<f64> = samples
-            .iter()
-            .map(|(n, us)| *us as f64 / *n as f64)
-            .collect();
-
-        let detail: Vec<String> = samples
-            .iter()
-            .zip(&per_unit)
-            .map(|((n, us), c)| format!("n={n}: {us}us ({c:.4}us/unit)"))
-            .collect();
-
-        // Only a *rise* against an earlier, smaller size is a problem, and each
-        // size is checked so a spike in the middle cannot hide between its
-        // neighbours.
-        //
-        // The direction matters. A per-unit cost that falls as the input grows
-        // is what amortising a fixed cost looks like, and `load_all` does
-        // exactly that: it pays per-segment decode for a segment count this
-        // fixture holds constant, so the smallest input carries the largest
-        // share of it. Measured under deliberate CPU load, that legitimately
-        // produced 215.6 / 139.0 / 71.0 us per state — a 3.04x spread with
-        // nothing wrong. Comparing the extremes regardless of direction failed
-        // it; comparing only upward movement passes it and still catches 1, 5, 1.
-        let mut best_so_far = f64::INFINITY;
-        for (i, &cost) in per_unit.iter().enumerate() {
-            if cost / best_so_far > bar {
-                return Err(format!(
-                    "cost per unit rose {:.2}x at n={} against the cheapest smaller \
-                     input (bar {bar:.1}x). Samples — {}",
-                    cost / best_so_far,
-                    samples[i].0,
-                    detail.join(", ")
-                ));
-            }
-            best_so_far = best_so_far.min(cost);
-        }
-        Ok(())
+    fn work(count: usize, bytes: usize) -> Allocations {
+        Allocations { count, bytes }
     }
 
-    /// Run `attempt` until it reports no violation, failing only if every
-    /// attempt does.
-    ///
-    /// This is what separates the two things a timing gate can see. Work that
-    /// became super-linear trips the bar every time; a runner that stalled for a
-    /// moment trips it once. Rotating the order and taking a median per size
-    /// reduce the second without removing it — measured under 16-way saturation,
-    /// one size came out at 340us/unit while its neighbours sat at 140 and 119,
-    /// which is noise wearing the shape of a regression.
-    ///
-    /// Each attempt is reported as it happens, so a genuine regression leaves
-    /// the full trail in the log rather than only its last measurement.
-    ///
-    /// The bar is enforced on Linux, where every call site's margins were
-    /// measured, and reported elsewhere. What the retries cannot separate is a
-    /// machine whose own cost curve for the same code is steeper: `overview()`
-    /// over a 4x entity range grew 1.46x per entity on the Linux runner and
-    /// 3.25-4.28x on the macOS one, across all three attempts. Its cost is
-    /// dominated by cloning every state — an `EntityPath` (`Vec<String>`) and a
-    /// `HashMap` each — so
-    /// what the ratio measures on that runner is the allocator, and quadratic
-    /// work over the same range would show 4x. No bar separates them there.
-    /// Whatever `attempt` asserts about behaviour still runs on every platform.
-    fn assert_scaling_stable(
-        label: &str,
-        attempts: u32,
-        attempt: impl FnMut() -> Result<(), String>,
-    ) {
-        judge_scaling(label, attempts, attempt, SCALING_BAR_ENFORCED);
+    #[test]
+    fn the_work_check_accepts_linear_work_and_a_fixed_cost() {
+        assert_work_per_unit_flat("linear", &[(100, work(100, 900)), (200, work(200, 1800))]);
+        assert_work_per_unit_flat("fixed", &[(100, work(500, 5000)), (200, work(500, 5000))]);
+        assert_work_per_unit_flat("none", &[(100, work(0, 0)), (200, work(0, 0))]);
     }
 
-    /// Whether a bar that stays tripped fails the test on this platform.
-    const SCALING_BAR_ENFORCED: bool = cfg!(target_os = "linux");
+    #[test]
+    #[should_panic(expected = "allocation count per unit rose")]
+    fn the_work_check_rejects_a_rise_from_zero() {
+        assert_work_per_unit_flat("zero", &[(100, work(0, 0)), (200, work(200, 0))]);
+    }
 
-    /// The retry loop of [`assert_scaling_stable`], with the enforcement
-    /// decision passed in rather than read from the platform, so the tests below
-    /// exercise both sides of it wherever they run.
-    fn judge_scaling(
-        label: &str,
-        attempts: u32,
-        mut attempt: impl FnMut() -> Result<(), String>,
-        enforced: bool,
-    ) {
-        // One measurement is enough to report; the repetition exists to tell a
-        // busy machine from a regression, which only matters where it fails.
-        let attempts = if enforced { attempts } else { 1 };
-        let mut last = String::new();
-        for i in 1..=attempts {
-            match attempt() {
-                Ok(()) => return,
-                Err(msg) => {
-                    eprintln!("{label}: attempt {i}/{attempts} tripped the bar — {msg}");
-                    last = msg;
-                }
+    #[test]
+    #[should_panic(expected = "allocation count per unit rose 5.00x at n=200")]
+    fn the_work_check_rejects_a_rise_between_two_equal_ends() {
+        assert_work_per_unit_flat(
+            "spike",
+            &[
+                (100, work(100, 100)),
+                (200, work(1000, 200)),
+                (400, work(400, 400)),
+            ],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "allocation bytes per unit rose 2.00x at n=200")]
+    fn the_work_check_rejects_a_rise_in_bytes_alone() {
+        assert_work_per_unit_flat("bytes", &[(100, work(100, 100)), (200, work(200, 400))]);
+    }
+
+    #[test]
+    fn downsample_touches_only_the_points_it_returns() {
+        // With only `T: Clone`, `downsample_states` reads an element by cloning
+        // it, so a pass that reads the whole input clones the whole input. A pass
+        // that walks the references without reading them is not counted.
+        #[derive(Debug)]
+        struct Counted<'a>(usize, &'a std::cell::Cell<usize>);
+        impl Clone for Counted<'_> {
+            fn clone(&self) -> Self {
+                self.1.set(self.1.get() + 1);
+                Counted(self.0, self.1)
             }
         }
-        if !enforced {
-            eprintln!(
-                "{label}: tripped the bar, reported rather than enforced — the margins \
-                 are measured on Linux. Last — {last}"
-            );
-            return;
+
+        for n in [2_000usize, 200_000] {
+            let clones = std::cell::Cell::new(0);
+            let input: Vec<Counted> = (0..n).map(|i| Counted(i, &clones)).collect();
+            let ds = crate::sim::core::downsample_states(&input, 1000);
+            assert_eq!(clones.get(), 1000, "clones for {n} states");
+            assert_eq!((ds.len(), ds[0].0, ds[999].0), (1000, 0, n - 1));
         }
-        panic!(
-            "{label}: all {attempts} attempts tripped the bar, so this is the shape of \
-             the work rather than a busy machine. Last — {last}"
-        );
     }
 
-    /// Assert the raw time does not grow with the input — for work whose cost is
-    /// set by something other than the input length.
-    ///
-    /// `downsample_states` is the case that needs this: it performs
-    /// `max_points - 2` stride-indexed clones, so a larger input changes the
-    /// index arithmetic and nothing else. Measured at a fixed `max_points` of
-    /// 1000, it takes 164 / 167 / 165 / 180us for 100k / 200k / 400k / 800k
-    /// states — 1.10x across an 8x size range.
-    ///
-    /// Normalising that by input length would make the check vacuous, and worse
-    /// than vacuous: an accidental full-input scan would turn raw time linear,
-    /// which flattens cost-per-state and looks like success. Holding raw time
-    /// flat catches it, since such a regression grows with the size range.
-    fn check_raw_time_flat(samples: &[(usize, u128)], bar: f64) -> Result<(), String> {
-        let times: Vec<f64> = samples.iter().map(|(_, us)| *us as f64).collect();
-        let best = times.iter().copied().fold(f64::INFINITY, f64::min);
-        let worst = times.iter().copied().fold(0.0_f64, f64::max);
-
-        let detail: Vec<String> = samples
+    #[test]
+    fn flush_work_per_row_stays_flat() {
+        let samples: Vec<(usize, Allocations)> = [625usize, 1250, 2500]
             .iter()
-            .map(|(n, us)| format!("n={n}: {us}us"))
-            .collect();
-
-        if worst / best > bar {
-            return Err(format!(
-                "raw time spread {:.2}x across sizes (bar {bar:.1}x) for work whose \
-                 cost should not depend on input length. Samples — {}",
-                worst / best,
-                detail.join(", ")
-            ));
-        }
-        Ok(())
-    }
-
-    // The gates above are only as good as these two functions, and the timing
-    // tests exercise whichever branch the machine happens to produce. These feed
-    // them fixed samples so a regression in the logic itself cannot pass
-    // unnoticed.
-
-    #[test]
-    fn cost_per_unit_check_rejects_a_rise_at_any_size() {
-        // Flat cost per unit: 1us per unit at every size.
-        assert!(
-            check_cost_per_unit_flat(&[(100, 100), (200, 200), (400, 400)], 2.0).is_ok(),
-            "a flat series must pass"
-        );
-
-        // A spike in the middle. This is the case an endpoint comparison misses,
-        // since the first and last samples are identical.
-        let err = check_cost_per_unit_flat(&[(100, 100), (200, 1000), (400, 400)], 2.0)
-            .expect_err("a 5x spike in the middle must fail");
-        assert!(
-            err.contains("n=200"),
-            "the message must name the size: {err}"
-        );
-
-        // A rise only at the largest size.
-        assert!(
-            check_cost_per_unit_flat(&[(100, 100), (200, 200), (400, 1600)], 2.0).is_err(),
-            "a 4x rise at the largest size must fail"
-        );
-
-        // Falling cost per unit is what amortising a fixed cost looks like, and
-        // must pass however far it falls.
-        assert!(
-            check_cost_per_unit_flat(&[(100, 1000), (200, 800), (400, 400)], 2.0).is_ok(),
-            "a decreasing series must pass"
-        );
-
-        // Right at the bar, and just past it.
-        assert!(
-            check_cost_per_unit_flat(&[(100, 100), (200, 400)], 2.0).is_ok(),
-            "exactly 2.0x must pass at a 2.0 bar"
-        );
-        assert!(
-            check_cost_per_unit_flat(&[(100, 100), (200, 420)], 2.0).is_err(),
-            "2.1x must fail at a 2.0 bar"
-        );
-    }
-
-    #[test]
-    fn raw_time_check_rejects_growth_in_either_direction() {
-        // Constant work: the input grows 8x and the time does not.
-        assert!(
-            check_raw_time_flat(&[(100, 500), (200, 510), (800, 520)], 3.0).is_ok(),
-            "flat raw time must pass"
-        );
-
-        // The O(n) regression this guards against.
-        let err = check_raw_time_flat(&[(100, 500), (200, 1000), (800, 4000)], 3.0)
-            .expect_err("8x growth must fail");
-        assert!(
-            err.contains("n=800"),
-            "the message must carry the samples: {err}"
-        );
-
-        // Unlike the per-unit check, this one is a spread: a dip is as
-        // interesting as a rise, since either means the cost tracks the input.
-        assert!(
-            check_raw_time_flat(&[(100, 4000), (200, 1000), (800, 500)], 3.0).is_err(),
-            "an 8x fall must fail too"
-        );
-    }
-
-    #[test]
-    fn scaling_retry_needs_every_attempt_to_trip() {
-        // Trips once, then passes: the machine was busy, not the code.
-        let mut calls = 0;
-        judge_scaling(
-            "transient",
-            3,
-            || {
-                calls += 1;
-                if calls == 1 {
-                    Err("first attempt".to_string())
-                } else {
-                    Ok(())
-                }
-            },
-            true,
-        );
-        assert_eq!(calls, 2, "must stop as soon as an attempt passes");
-
-        // Passes first time: no repetition at all.
-        let mut calls = 0;
-        judge_scaling(
-            "clean",
-            3,
-            || {
-                calls += 1;
-                Ok(())
-            },
-            true,
-        );
-        assert_eq!(calls, 1);
-    }
-
-    #[test]
-    #[should_panic(expected = "all 3 attempts tripped the bar")]
-    fn scaling_retry_fails_when_every_attempt_trips() {
-        judge_scaling("persistent", 3, || Err("every time".to_string()), true);
-    }
-
-    /// Where the bar is not enforced, a tripped bar is reported once.
-    ///
-    /// Measuring three times to report the same thing three times is waste, and
-    /// the repetition exists only to justify failing.
-    #[test]
-    fn an_unenforced_bar_measures_once_and_does_not_fail() {
-        let mut calls = 0;
-        judge_scaling(
-            "reported",
-            3,
-            || {
-                calls += 1;
-                Err("every time".to_string())
-            },
-            false,
-        );
-        assert_eq!(calls, 1, "one measurement is enough to report");
-    }
-
-    #[test]
-    fn typical_per_size_rotates_and_takes_the_median() {
-        // Record the order the sizes are measured in, and hand back a value that
-        // identifies which call it was, so the median is checkable.
-        let mut order = Vec::new();
-        let mut nth = 0u128;
-        let samples = typical_per_size(&[10usize, 20, 30], 3, |n| {
-            order.push(n);
-            nth += 1;
-            // size 20's three calls return 5, 1, 3 -> median 3
-            match n {
-                20 => [5u128, 1, 3][(order.iter().filter(|&&s| s == 20).count()) - 1],
-                _ => nth,
-            }
-        });
-
-        assert_eq!(
-            order,
-            vec![10, 20, 30, 20, 30, 10, 30, 10, 20],
-            "each size must occupy each position exactly once"
-        );
-        let mid = samples.iter().find(|(n, _)| *n == 20).expect("size 20");
-        assert_eq!(mid.1, 3, "the median of 5, 1, 3 is 3");
-    }
-
-    #[test]
-    fn downsample_cost_stays_independent_of_input_size() {
-        // Sizes span 8x. A 4x range leaves too little margin: an injected
-        // full-input scan measured 3.06x against a 3.0x bar, because the
-        // constant part of the work dilutes the ratio. Over 8x the same fault
-        // lands far clear of the bar while the clean measurement stays at 1.10x.
-        let sizes = [100_000usize, 200_000, 400_000, 800_000];
-
-        // Built once up front: this operation only reads, so the same input can
-        // be measured repeatedly, and construction stays out of the timings.
-        let inputs: Vec<Vec<HistoryState>> = sizes
-            .iter()
-            .map(|&n| (0..n).map(|i| make_state(i as f64)).collect())
-            .collect();
-
-        // Looser than SCALING_BAR at 3.0: these samples are a few hundred
-        // microseconds, where timer granularity and cache effects weigh more.
-        // Measured 1.10x across an 8x range, and an injected full-input scan
-        // came out at 5.88x — so the bar is 2.7x clear of the clean measurement
-        // and 2.0x below the fault it has to catch.
-        assert_scaling_stable("downsample", 3, || {
-            let samples = typical_per_size(&sizes, sizes.len(), |n| {
-                let states = &inputs[sizes.iter().position(|&s| s == n).expect("known size")];
-                let start = std::time::Instant::now();
-                let ds = HistoryBuffer::downsample(states, 1000);
-                let elapsed = start.elapsed();
-                assert_eq!(ds.len(), 1000, "downsample must hit its target size");
-                elapsed.as_micros()
-            });
-            check_raw_time_flat(&samples, 3.0)
-        });
-    }
-
-    #[test]
-    fn flush_cost_per_row_stays_flat() {
-        // `flush` drains half the buffer, so twice the target is pushed. Sizes
-        // stay modest because each flush encodes and writes a real .rrd.
-        let sizes = [625usize, 1250, 2500];
-
-        assert_scaling_stable("flush", 3, || {
-            let samples = typical_per_size(&sizes, sizes.len(), |rows| {
+            .map(|&rows| {
                 let dir = temp_data_dir(&format!("flush-scale-{rows}"));
                 let mut buf = HistoryBuffer::new(10_000, dir.clone(), TEST_MU, TEST_BODY_RADIUS);
+                // `flush` writes the oldest half of the buffer.
                 for i in 0..(rows * 2) {
                     buf.states.push_back(make_state(i as f64));
                 }
 
-                let start = std::time::Instant::now();
-                buf.flush();
-                let elapsed = start.elapsed();
+                let ((), work) = alloc_count::count(|| buf.flush());
 
                 assert_eq!(buf.segment_count, 1, "one flush must write one segment");
+                assert_eq!(buf.states.len(), rows, "the written half must be gone");
                 cleanup_dir(&dir);
-                elapsed.as_micros()
-            });
-            check_cost_per_unit_flat(&samples, SCALING_BAR)
-        });
+                (rows, work)
+            })
+            .collect();
+        assert_work_per_unit_flat("flush", &samples);
     }
 
     #[test]
-    fn load_all_cost_per_state_stays_flat() {
-        // The capacity scales with the input, which keeps two things fixed that
-        // would otherwise move with it. Measured against this fixture: every
-        // size ends with 18 segments on disk and exactly `capacity` states in
-        // memory, i.e. 10% of the input.
-        //
-        // A fixed capacity fails this test on unchanged code. Measured at
-        // capacity 2000, the in-memory share runs 60% / 40% / 20% across these
-        // three sizes (1 / 3 / 8 segments), so the work migrates from the cheap
-        // in-memory tail to the far more expensive per-segment rerun decode and
-        // the cost per state climbs for reasons that have nothing to do with
-        // complexity. Holding the mix still leaves rows-per-segment as the only
-        // thing varying.
-        let sizes = [2_500usize, 5_000, 10_000];
-
-        assert_scaling_stable("load_all", 3, || {
-            let samples = typical_per_size(&sizes, sizes.len(), |n| {
+    fn load_all_work_per_state_stays_flat() {
+        // The capacity scales with the input, so every size has the same number
+        // of segments on disk and the same share of its states in memory. With a
+        // fixed capacity, more of a larger input would come from the segments,
+        // where a state costs more than the clone of one in memory.
+        let samples: Vec<(usize, Allocations)> = [2_500usize, 5_000, 10_000]
+            .iter()
+            .map(|&n| {
                 let dir = temp_data_dir(&format!("load-scale-{n}"));
                 let mut buf = HistoryBuffer::new(n / 10, dir.clone(), TEST_MU, TEST_BODY_RADIUS);
                 for i in 0..n {
                     buf.push(make_state(i as f64));
                 }
 
-                let start = std::time::Instant::now();
-                let all = buf.load_all();
-                let elapsed = start.elapsed();
+                let (all, work) = alloc_count::count(|| buf.load_all());
 
                 assert_eq!(all.len(), n, "load_all must return every pushed state");
                 cleanup_dir(&dir);
-                elapsed.as_micros()
-            });
-            check_cost_per_unit_flat(&samples, SCALING_BAR)
-        });
+                (n, work)
+            })
+            .collect();
+        assert_work_per_unit_flat("load_all", &samples);
     }
 
     #[test]

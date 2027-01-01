@@ -273,7 +273,10 @@ pub fn make_history_state(
 }
 
 /// Downsample a list of states to at most `max_points`, always preserving first and last.
-pub fn downsample_states(states: &[HistoryState], max_points: usize) -> Vec<HistoryState> {
+///
+/// Generic so that a test can count the clones: with only `T: Clone`, cloning an
+/// element is the one way to read it.
+pub fn downsample_states<T: Clone>(states: &[T], max_points: usize) -> Vec<T> {
     let n = states.len();
     if n <= max_points || max_points < 2 {
         return states.to_vec();
