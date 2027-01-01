@@ -2872,8 +2872,8 @@ section is subdivided by package.
 ### Dependencies
 
 - Rust toolchain → 1.96.0.
-- The MSRV is now 1.95, up from 1.91, for `wasmtime` 48. All crates declare the
-  same one.
+- The MSRV is now 1.98, up from 1.91: `wasmtime` 48 needs 1.95, and `rerun` 0.47
+  needs 1.98. All crates declare the same one.
 - Rust: `wasmtime` / `wasmtime-wasi` 44 (security), `rerun` 0.36,
   `tokio-tungstenite` 0.29, `nalgebra` 0.35, `tokio` 1.52, `axum` 0.8.9.
 - `notalawyer` 0.3 — the embedded third-party license NOTICE is generated
