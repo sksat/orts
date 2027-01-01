@@ -18,10 +18,10 @@ members = [
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-# The MSRV, the same for every crate: what the dependency that needs the most
-# (wasmtime 48) asks for. rust-toolchain.toml is the version developed with.
-# The `msrv` CI job builds every crate with this version.
-rust-version = "1.95.0"
+# The MSRV, the same for every crate: what Rerun 0.47 asks for, the most of any
+# dependency in use or about to be. rust-toolchain.toml is the version developed
+# with. The `msrv` CI job builds every crate with this version.
+rust-version = "1.98.0"
 license = "MIT"
 repository = "https://github.com/sksat/orts"
 homepage = "https://sksat.github.io/orts/"
@@ -98,9 +98,8 @@ ts-rs = { version = "12", features = ["serde-json-impl"] }
 #
 # 48 is a wasmtime LTS (a major divisible by 12 gets security fixes for 24
 # months; any other major for 2). 49 was a normal release whose support ended,
-# so the 2026-12 advisories have no 49.x fix, and 50.0.4+ needs Rust 1.97 while
-# rust-toolchain.toml is on 1.96.1. An LTS never raises its MSRV (48.0.11 needs
-# 1.95), so staying on 48 keeps security fixes without a toolchain bump. The
+# so the 2026-12 advisories have no 49.x fix. An LTS never raises its MSRV
+# either (48 needs 1.95), so its security fixes never wait for a newer Rust. The
 # floor is `.12` so the lockfile cannot resolve below the fix.
 # https://docs.wasmtime.dev/stability-release.html
 wasmtime-wasi = { version = "~48.0.12", default-features = false }
