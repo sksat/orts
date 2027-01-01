@@ -635,7 +635,7 @@ impl ChunkKeys {
 pub fn load_rrd_data(path: &str) -> Result<RrdData, Box<dyn std::error::Error>> {
     use re_chunk::Chunk;
     use re_log_encoding::DecoderApp;
-    use re_log_types::LogMsg;
+    use re_log_msg::LogMsg;
 
     let file = std::fs::File::open(path)?;
     let reader = std::io::BufReader::new(file);
@@ -1047,7 +1047,7 @@ pub fn load_from_rrd(path: &str) -> Result<Vec<RrdRow>, Box<dyn std::error::Erro
 pub fn load_as_recording(path: &str) -> Result<Recording, Box<dyn std::error::Error>> {
     use re_chunk::Chunk;
     use re_log_encoding::DecoderApp;
-    use re_log_types::LogMsg;
+    use re_log_msg::LogMsg;
     use std::borrow::Cow;
     use std::collections::BTreeSet;
 
@@ -3444,7 +3444,7 @@ mod tests {
     /// Decode every Arrow chunk in an .rrd file, in file order.
     fn decode_chunks(path: &str) -> Vec<re_chunk::Chunk> {
         use re_log_encoding::DecoderApp;
-        use re_log_types::LogMsg;
+        use re_log_msg::LogMsg;
 
         let file = std::fs::File::open(path).expect("open .rrd");
         let reader = std::io::BufReader::new(file);

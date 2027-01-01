@@ -35,6 +35,7 @@ re_sdk = { workspace = true, optional = true }
 re_sdk_types = { workspace = true, optional = true }
 re_log_encoding = { workspace = true, optional = true }
 re_chunk = { workspace = true, optional = true }
+re_log_msg = { workspace = true, optional = true }
 re_log_types = { workspace = true, optional = true }
 arika.workspace = true
 utsuroi.workspace = true
@@ -63,6 +64,7 @@ rerun = [
     "dep:re_sdk_types",
     "dep:re_log_encoding",
     "dep:re_chunk",
+    "dep:re_log_msg",
     "dep:re_log_types",
 ]
 fetch-weather = ["tobari/fetch-cssi"]
