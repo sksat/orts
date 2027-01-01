@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 # Minimal rerun subcrate dependencies for decoding only — no rerun umbrella
 re_log_encoding = { version = "0.47", features = ["decoder"] }
 re_chunk = "0.47"
-re_log_types = "0.47"
+re_log_msg = "0.47"
 # `default-features = false` drops the default `ecolor` feature, and with it the
 # ecolor crate: this crate decodes scalars and text and never touches a colour
 # type.
