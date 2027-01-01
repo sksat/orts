@@ -41,9 +41,9 @@ pv.global_theme.font.color = "white"
 
 # Earth sidereal rotation rate [deg/hour]
 EARTH_ROT_RATE = 360.0 / 23.9345
-# GMST at epoch (1969-07-16T13:43:49 UTC) — needed to align texture with ECI frame.
-# Without this, the prime meridian is ~325° off from the vernal equinox direction (+X).
-GMST_AT_EPOCH = 324.61  # degrees
+# Earth rotation angle at the epoch (1969-07-16T13:32:00 UTC): how far east of
+# the GCRS x-axis the prime meridian is.
+ERA_AT_EPOCH = 137.60  # degrees
 
 
 def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
@@ -57,7 +57,7 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
 
     lats = np.linspace(-np.pi / 2, np.pi / 2, n_lat)
     # Start at -π so u=0.5 (texture center) maps to +X direction,
-    # matching the convention used by the RotateZ tidal-lock and GMST rotations.
+    # matching the convention used by the RotateZ tidal-lock and Earth rotations.
     lons = np.linspace(-np.pi, np.pi, n_lon + 1)  # +1 for seam
     lon_g, lat_g = np.meshgrid(lons, lats)
 
@@ -296,7 +296,7 @@ def render_overview_animation(d, earth_tex_path, moon_tex_path, idx_float, fps=3
 
         # Earth rotation
         et = vtk.vtkTransform()
-        et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * t_hi[fi])
+        et.RotateZ(ERA_AT_EPOCH + EARTH_ROT_RATE * t_hi[fi])
         earth_actor.SetUserTransform(et)
 
         # Moon position + tidal lock rotation
@@ -406,7 +406,7 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
 
         # Earth rotation
         et = vtk.vtkTransform()
-        et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
+        et.RotateZ(ERA_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
         earth_actor.SetUserTransform(et)
 
         # Moon: translate + tidal lock
@@ -534,7 +534,7 @@ def render_single_frame(d, earth_tex_path, moon_tex_path, idx_float, get_h):
     ea = pl.add_mesh(e_mesh, texture=e_tex, smooth_shading=True)
     _set_actor_ambient(ea, cam.ambient)
     et = vtk.vtkTransform()
-    et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
+    et.RotateZ(ERA_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
     ea.SetUserTransform(et)
 
     ma = pl.add_mesh(m_mesh, texture=m_tex, smooth_shading=True)

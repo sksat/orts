@@ -12,7 +12,8 @@ import numpy as np
 
 R_EARTH = 6378.137
 R_MOON = 1737.4
-EPOCH_UTC = datetime(1969, 7, 16, 13, 43, 49)
+# Range zero: the recording's times are ground elapsed times (GET).
+EPOCH_UTC = datetime(1969, 7, 16, 13, 32, 0)
 # EPOCH_UTC as a Julian Date, counted from J2000.0 (JD 2451545.0)
 EPOCH_JD = 2451545.0 + (EPOCH_UTC - datetime(2000, 1, 1, 12)).total_seconds() / 86400
 
@@ -53,8 +54,14 @@ def load_data():
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)
         sys.exit(1)
+    lines = result.stdout.strip().split("\n")
+    epochs = [float(line.split("=")[1]) for line in lines if line.startswith("# epoch_jd =")]
+    if not epochs or abs(epochs[0] - EPOCH_JD) * 86400 > 1:
+        print(f"{RRD_PATH.name} does not count time from {EPOCH_UTC} UTC. Write it again:\n"
+              "  cargo run --example apollo11 -p orts --features rerun", file=sys.stderr)
+        sys.exit(1)
     sat_rows, moon_rows = [], []
-    for line in result.stdout.strip().split("\n"):
+    for line in lines:
         if line.startswith("#") or not line:
             continue
         entity, *cells = line.split(",")
