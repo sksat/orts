@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["numpy>=1.24"]
 # ///
 """Shared data loading and constants for Apollo 11 visualization scripts."""

@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["matplotlib>=3.8", "numpy>=1.24"]
 # ///
 """Artemis 1 — 2D trajectory + error plots.

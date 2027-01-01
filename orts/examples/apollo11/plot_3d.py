@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["plotly>=5.18", "kaleido>=0.2", "numpy>=1.24", "pillow>=10.0"]
 # ///
 """Apollo 11 — 3D visualization (Plotly).
