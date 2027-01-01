@@ -797,7 +797,7 @@ dependencies = [
  "codespan",
  "codespan-reporting",
  "ignore",
- "krates",
+ "krates 0.21.2",
  "libc",
  "log",
  "memchr",
@@ -2614,6 +2614,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "krates"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64514bd69d5334fe02a871bc669c15b37f32f84ac417e36b4e1d37e0d12d7d4b"
+dependencies = [
+ "camino",
+ "cfg-expr",
+ "petgraph",
+ "semver",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3007,7 +3021,7 @@ dependencies = [
  "camino",
  "cargo-about",
  "codespan-reporting",
- "krates",
+ "krates 0.21.2",
  "rustls",
  "serde",
  "toml-span",
@@ -3194,7 +3208,7 @@ dependencies = [
  "futures-util",
  "image",
  "kble-socket",
- "krates",
+ "krates 0.22.1",
  "log",
  "nalgebra",
  "notalawyer-build",
