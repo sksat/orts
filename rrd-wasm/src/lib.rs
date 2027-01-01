@@ -9,7 +9,7 @@ use std::io::Read;
 
 use re_chunk::Chunk;
 use re_log_encoding::DecoderApp;
-use re_log_types::LogMsg;
+use re_log_msg::LogMsg;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
