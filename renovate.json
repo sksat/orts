@@ -3,7 +3,7 @@
   "extends": ["github>sksat/renovate-config"],
   "platformAutomerge": false,
   "constraints": {
-    "pnpm": "^11.0.4"
+    "pnpm": "^12.0.0"
   },
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgePackageManagerSync": true,
