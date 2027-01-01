@@ -63,17 +63,17 @@ futures-util = "0.3"
 #
 # re_sdk itself requires re_lenses, which since 0.36 requires re_mcap: the MCAP
 # and video crates come with it, and no feature turns them off.
-re_sdk = "0.36"
+re_sdk = "0.47"
 # `default-features = false` leaves out re_sdk_types' default `ecolor` feature:
 # orts uses only Scalars / Points3D / TextDocument / Scalar / Text, none of which
 # need a colour type. re_mcap turns `ecolor` back on wherever re_sdk is built;
 # rrd-wasm, which ships without re_sdk, stays free of it.
-re_sdk_types = { version = "0.36", default-features = false }
+re_sdk_types = { version = "0.47", default-features = false }
 # `decoder` is orts' own requirement (DecoderApp); `encoder` comes from re_sdk
 # anyway but is named here because save_as_rrd depends on it directly.
-re_log_encoding = { version = "0.36", features = ["encoder", "decoder"] }
-re_chunk = "0.36"
-re_log_types = "0.36"
+re_log_encoding = { version = "0.47", features = ["encoder", "decoder"] }
+re_chunk = "0.47"
+re_log_types = "0.47"
 ureq = "3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "tiff"] }
 toml = "1.0"
