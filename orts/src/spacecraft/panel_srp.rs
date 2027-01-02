@@ -345,14 +345,13 @@ impl PanelSrp {
                     let force = panel_force(panel, &s_body, base_pressure) * lit.fraction;
 
                     total_force_body += force;
-                    let arm = lit.centroid - center_of_mass;
-                    total_torque_body += arm.cross(&force);
+                    total_torque_body += (lit.centroid - center_of_mass).cross(&force);
                     if let Some(surface) = surface.as_deref_mut()
                         && force != Vector3::zeros()
                     {
                         surface.push(SurfaceLoad {
                             panel: index,
-                            point_body: arika::frame::Vec3::from_raw(arm),
+                            point_body: arika::frame::Vec3::from_raw(lit.centroid),
                             force_body: arika::frame::Vec3::from_raw(force),
                         });
                     }

@@ -151,13 +151,16 @@ impl<F: frame::Eci> AddAssign for ExternalLoads<F> {
 ///
 /// What [`Model::eval_with_surface_loads`] reports beside the total, for a
 /// caller that shows where a force acts. The model's force is the sum of
-/// `force_body`, and its torque the sum of `point_body × force_body`.
+/// `force_body`, and its torque the sum of `(point_body - c) × force_body` with
+/// the centre of mass `c` of the spacecraft's [`MassPropertiesTable`], which is
+/// zero for a spacecraft given an inertia tensor alone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SurfaceLoad {
     /// The panel, as an index into the shape's list of panels.
     pub panel: usize,
-    /// Where the force acts, from the centre of mass [m]. The centroid of the
-    /// part of the panel that is exposed, so it moves as a shadow does.
+    /// Where the force acts [m], from the point that the positions of the panels
+    /// are from. The centroid of the part of the panel that is exposed, so it
+    /// moves as a shadow does.
     pub point_body: Vec3<Body>,
     /// The force on the spacecraft [N].
     pub force_body: Vec3<Body>,

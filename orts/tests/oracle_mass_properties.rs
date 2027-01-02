@@ -188,7 +188,10 @@ fn panels_push_about_the_centre_of_mass() {
         let sum: Vector3<f64> = moved.surface_loads[0]
             .1
             .iter()
-            .map(|load| load.point_body.into_inner().cross(load.force_body.inner()))
+            .map(|load| {
+                let arm = load.point_body.into_inner() - center_of_mass;
+                arm.cross(load.force_body.inner())
+            })
             .sum();
         assert!((sum - expected).norm() < 1e-12 * expected.norm());
     };

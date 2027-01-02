@@ -781,14 +781,13 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                         -0.5 * rho * panel.cd * a_proj * v_body_mag_m * v_body_mag_m * v_hat_body;
 
                     total_force_body += force;
-                    let arm = lit.centroid - center_of_mass;
-                    total_torque_body += arm.cross(&force);
+                    total_torque_body += (lit.centroid - center_of_mass).cross(&force);
                     if let Some(surface) = surface.as_deref_mut()
                         && force != Vector3::zeros()
                     {
                         surface.push(SurfaceLoad {
                             panel: index,
-                            point_body: arika::frame::Vec3::from_raw(arm),
+                            point_body: arika::frame::Vec3::from_raw(lit.centroid),
                             force_body: arika::frame::Vec3::from_raw(force),
                         });
                     }
