@@ -32,13 +32,15 @@ import pyvista as pv
 import vtk
 
 sys.path.insert(0, str(Path(__file__).parent))
-from plot_common import (EPOCH_UTC, OUTPUT_DIR, R_EARTH, R_MOON,
-                         compute_derived, get_textures, load_data,
-                         parse_quality_arg, states_at, sun_direction_eci)
+from plot_common import (EPOCH_UTC, FLATTENING, OUTPUT_DIR, R_EARTH, R_MOON,
+                         compute_derived, earth_radius_below, get_textures,
+                         load_data, parse_quality_arg, states_at,
+                         sun_direction_eci)
 from body_orientation import earth_to_gcrs, moon_to_gcrs
 from camera_policy import (CameraSchedule, build_camera_schedule,
                            build_trajectory_context)
 from film import caption, frame_times, frame_times_around
+import launch_view
 from spacecraft_model import SpacecraftLayer, in_sunlight
 
 pv.global_theme.background = "black"
@@ -101,6 +103,14 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
     tex = pv.read_texture(texture_path)
     tex.SetInterpolate(True)
     return mesh, tex
+
+
+def make_textured_earth(radius, texture_path):
+    """A sphere, flattened: else the launch pad, 5 km nearer to the centre than
+    the equator, would be under the ground."""
+    mesh, texture = make_textured_sphere((0, 0, 0), radius, texture_path, 181, 360)
+    mesh.points[:, 2] *= 1 - FLATTENING
+    return mesh, texture
 
 
 def setup_sun_light(pl, t_hours, ambient_intensity=0.5):
@@ -213,7 +223,7 @@ def render_static_views(d, earth_tex_path, moon_tex_path):
         # Earth
         if view["earth"]:
             e = view["earth"]
-            sphere, tex = make_textured_sphere(e["center"], e["r"], earth_tex_path)
+            sphere, tex = make_textured_earth(e["r"], earth_tex_path)
             pl.add_mesh(sphere, texture=tex, smooth_shading=True)
 
         # Moon
@@ -266,11 +276,13 @@ def render_overview_animation(d, full, earth_tex_path, moon_tex_path, fps=30):
     track = np.column_stack([full["sx"], full["sy"], full["sz"]]) / s
     track_from_moon = np.column_stack([full["mc_x"], full["mc_y"], full["mc_z"]]) / s
     near_moon = np.flatnonzero(full["r_moon"] < 20_000.0)
+    climb = full["t_h"] <= launch_view.INSERTION
+    over_ground = launch_view.track_over_ground(track[climb], full["t_h"][climb])
     moon_c = moon[np.argmin(d["r_moon"])]
     n_frames = len(sc)
     t_hi = d["t_h"]
 
-    e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
+    e_mesh, e_tex = make_textured_earth(er, earth_tex_path)
     m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 60, 120)
 
     out = OUTPUT_DIR / "apollo11_overview.mp4"
@@ -316,7 +328,13 @@ def render_overview_animation(d, full, earth_tex_path, moon_tex_path, fps=30):
         if dot_actor is not None:
             pl.remove_actor(dot_actor)
         end = np.searchsorted(full["t_h"], t_hi[fi])
-        if at_moon:
+        if t_hi[fi] <= launch_view.INSERTION:
+            look, up, _ = launch_view.side_view(
+                np.array([sc[fi], track[climb][-1]]), full["v"][climb][-1])
+            focal, camera = launch_view.overview(
+                sc[fi], look[0], up[0], t_hi[fi] / launch_view.INSERTION)
+            pts, here = over_ground[:end] @ earth_to_gcrs(t_hi[fi]).T, sc[fi]
+        elif at_moon:
             pts, here = track_from_moon[near_moon[0]:end], sc[fi] - moon[fi]
         else:
             pts, here = track[:end], sc[fi]
@@ -336,7 +354,7 @@ def render_overview_animation(d, full, earth_tex_path, moon_tex_path, fps=30):
 
         pl.camera.position = tuple(camera)
         pl.camera.focal_point = tuple(focal)
-        pl.camera.up = (0.0, 0.0, 1.0)
+        pl.camera.up = tuple(up[0]) if t_hi[fi] <= launch_view.INSERTION else (0.0, 0.0, 1.0)
         pl.reset_camera_clipping_range()
         pl.write_frame()
 
@@ -358,7 +376,7 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, fps=30):
     schedule = build_camera_schedule(ctx, fps)
     n_frames = len(schedule)
 
-    e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
+    e_mesh, e_tex = make_textured_earth(er, earth_tex_path)
     m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 120, 240)
 
     # --- Render loop ---
@@ -418,8 +436,8 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, fps=30):
         pl.camera.position = tuple(cam.position)
         pl.camera.focal_point = tuple(cam.focal_point)
         pl.camera.up = tuple(cam.up)
-        pl.camera.clipping_range = (0.001, 10000.0)
         pl.camera.view_angle = cam.fov
+        set_near_ground(pl, ctx, fi)
         draw_craft(craft, ctx, cam, fi)
 
         # Text
@@ -451,7 +469,15 @@ def draw_craft(layer, ctx, cam, fi):
     """Draw the craft over frame `fi`, in the light it is in."""
     sun = sun_direction_eci(ctx.t_hours[fi])
     bodies = [(ctx.earth[fi], ctx.er), (ctx.moon[fi], ctx.mr)]
-    layer.update(ctx.t_hours[fi], cam, sun, in_sunlight(ctx.sc[fi], sun, bodies))
+    nose = ctx.nose[fi] if ctx.t_hours[fi] <= launch_view.INSERTION else None
+    layer.update(ctx.t_hours[fi], cam, sun, in_sunlight(ctx.sc[fi], sun, bodies), nose)
+
+
+def set_near_ground(plotter, ctx, fi):
+    """What is different close to the ground: the sky, and how near things are."""
+    altitude = ctx.r_earth_km[fi] - earth_radius_below(ctx.sc[fi])
+    plotter.set_background(launch_view.sky(altitude))
+    plotter.camera.clipping_range = (np.clip(altitude / 3000.0, 1e-5, 0.001), 10000.0)
 
 
 def combine_videos():
@@ -488,7 +514,7 @@ def render_single_frame(d, earth_tex_path, moon_tex_path, get_h, fps):
     print(f"Rendering the frame at GET {ctx.t_hours[fi]:.3f}h...")
     cam = schedule[fi]
 
-    e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
+    e_mesh, e_tex = make_textured_earth(er, earth_tex_path)
     m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 120, 240)
 
     pl = pv.Plotter(off_screen=True, window_size=[1280, 896])
@@ -507,8 +533,8 @@ def render_single_frame(d, earth_tex_path, moon_tex_path, get_h, fps):
     pl.camera.position = tuple(cam.position)
     pl.camera.focal_point = tuple(cam.focal_point)
     pl.camera.up = tuple(cam.up)
-    pl.camera.clipping_range = (0.001, 10000.0)
     pl.camera.view_angle = cam.fov
+    set_near_ground(pl, ctx, fi)
     draw_craft(SpacecraftLayer(pl), ctx, cam, fi)
 
     out = OUTPUT_DIR / f"test_get{get_h:g}.png"
@@ -543,6 +569,7 @@ if __name__ == "__main__":
         frame_get = min(max(frame_get, times[0]), times[-1])
         times = frame_times_around(frame_get, times)
     film = compute_derived(states_at(sat, times * 3600), moon)
+    film["nose"] = launch_view.nose_directions(sat, times * 3600)
     print(f"Frames: {len(times)}, FPS: {fps}, Duration: {len(times) / fps:.0f}s")
 
     if frame_get is not None:

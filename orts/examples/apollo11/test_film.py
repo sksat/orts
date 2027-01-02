@@ -13,7 +13,7 @@ from plot_common import states_at
 
 AT = craft.EVENTS
 SECOND = 1 / 3600
-START, END = 0.2, 195.05
+START, END = 0.63 * SECOND, 195.05
 
 
 def position(part, t_hours):
@@ -21,9 +21,9 @@ def position(part, t_hours):
     return None if placed is None else placed[0]
 
 
-def test_film_runs_forward_from_end_to_end_in_three_minutes():
+def test_film_runs_forward_from_end_to_end_in_three_and_a_half_minutes():
     times = frame_times(START, END, fps=30)
-    assert len(times) == 180 * 30
+    assert len(times) == 210 * 30
     assert (times[0], times[-1]) == (START, END)
     assert np.all(np.diff(times) > 0)
 
@@ -33,9 +33,9 @@ def test_single_frames_are_those_of_the_film_where_it_has_them(fps):
     times = frame_times(START, END, fps)
     for shown in [START, AT["docking"], 27.318, 80.399, 98.2, 150.0, END]:
         assert frame_times_around(shown, times) is times, shown
-    for skipped in [80.4, 110.0]:
+    for skipped in [0.2, 80.4, 110.0]:
         left_out = frame_times_around(skipped, times)
-        assert left_out[-1] == skipped
+        assert left_out[-1] == skipped and left_out[0] >= START
         assert np.diff(left_out).max() < 10 * SECOND
 
 
@@ -62,6 +62,16 @@ def test_parts_separate_and_dock_at_the_published_times():
         t = AT[event]
         assert gap(ahead, behind, t + before) == pytest.approx(gap(ahead, behind, t))
         assert gap(ahead, behind, t + after) > gap(ahead, behind, t) + 1.0, event
+    # These are gone within seconds.
+    for event, ahead, behind in [
+        ("first stage separation", "interstage", "first stage"),
+        ("interstage jettison", "second stage", "interstage"),
+        ("escape tower jettison", "escape tower", "command module"),
+        ("second stage separation", "S-IVB", "second stage"),
+    ]:
+        t = AT[event]
+        assert gap(ahead, behind, t + before) == pytest.approx(gap(ahead, behind, t))
+        assert gap(ahead, behind, t + 3 * SECOND) > gap(ahead, behind, t) + 10.0, event
     for event, a, b in [("docking", "command module", "ascent stage"),
                         ("ascent docking", "command module", "returning ascent stage")]:
         t = AT[event]
@@ -76,6 +86,10 @@ def test_which_parts_are_there():
     def shown(t):
         return {part for part in craft.PARTS if craft.placement(part, t)}
 
+    stack = {"first stage", "interstage", "second stage", "S-IVB", "service module",
+             "command module", "escape tower"}
+    assert shown(0.01) == stack
+    assert shown(0.1) == stack - {"first stage", "interstage", "escape tower"}
     assert shown(1.0) == {"command module", "service module", "S-IVB"}
     assert shown(50.0) == {"command module", "service module", "descent stage", "ascent stage"}
     assert shown(110.0) == {"command module", "service module"}

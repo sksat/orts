@@ -15,7 +15,7 @@ use orts::perturbations::{ThirdBodyGravity, ZonalGravity};
 use utsuroi::{Crossing, Dop853, RootEvent, RootSearch, RootSet, RootSlot, Tolerances};
 
 use crate::frames::{Craft, angle_difference, ephemeris_epoch};
-use crate::nasa::{LANDING_SITE_RADIUS, Manoeuvre, SPS_RATED_THRUST};
+use crate::nasa::{LANDING_SITE_RADIUS, Manoeuvre, ORBIT_INSERTION, SPS_RATED_THRUST};
 
 /// Distance from the Moon at which the centre of integration changes [km]: the
 /// radius of its sphere of influence.
@@ -29,8 +29,14 @@ const TOLERANCES: Tolerances = Tolerances {
     atol: 1e-10,
     rtol: 1e-11,
 };
-/// Interval between recorded states [s].
-pub const OUTPUT_INTERVAL: f64 = 60.0;
+/// Interval between recorded states [s], shorter on the way to orbit, where the
+/// acceleration changes.
+pub fn output_interval(get: f64) -> f64 {
+    match get < ORBIT_INSERTION.get {
+        true => 5.0,
+        false => 60.0,
+    }
+}
 
 /// Gravity around `body` from ground elapsed time `start` on.
 pub fn gravity(body: KnownBody, start: f64) -> OrbitalSystem<Gcrs> {
@@ -132,7 +138,7 @@ impl Model<OrbitalState<Gcrs>> for Thrust {
     }
 }
 
-/// What was flown, every [`OUTPUT_INTERVAL`] and at the end of each step.
+/// What was flown, every [`output_interval`] and at the end of each step.
 pub type Track = Vec<Craft>;
 
 /// A quantity that ends a coast where it rises through zero.
@@ -164,7 +170,7 @@ fn integrate(
 ) -> (Craft, Option<usize>) {
     let mut stepper = Dop853.stepper(system, from.state.clone(), 0.0, 1.0, TOLERANCES);
     if track.is_some() {
-        stepper = stepper.sample_every(OUTPUT_INTERVAL);
+        stepper = stepper.sample_every(output_interval(from.get));
     }
     let rises: Vec<_> = events
         .iter()
@@ -237,7 +243,12 @@ pub fn coast(from: &Craft, until: f64) -> Craft {
 }
 
 /// Fire for `duration` seconds.
-pub fn fire(from: &Craft, thrust: Thrust, duration: f64, track: Option<&mut Track>) -> Craft {
+pub fn fire(
+    from: &Craft,
+    thrust: impl Model<OrbitalState<Gcrs>> + 'static,
+    duration: f64,
+    track: Option<&mut Track>,
+) -> Craft {
     let system = gravity(from.body, from.get).with_model(thrust);
     integrate(from, from.get + duration, &system, track, &[]).0
 }

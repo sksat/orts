@@ -14,6 +14,7 @@ from camera_policy import (
     build_trajectory_context,
     compute_policy_weights,
 )
+from plot_common import earth_radius_below
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +81,7 @@ class TestScheduleSmoothness:
     def test_turns_slowly_enough_to_follow(self, apollo_ctx, apollo_schedule):
         """The view turns within a second or two, except where the film cuts."""
         cuts = np.diff(apollo_ctx.t_hours) > CUT_HOURS
-        assert cuts.sum() == 3
+        assert cuts.sum() == 4
         per_frame = apollo_schedule.angular_rate()[~cuts]
         i = per_frame.argmax()
         assert per_frame[i] < 12.0, f"{per_frame[i]:.1f}° at frame {i}"
@@ -117,7 +118,7 @@ def test_horizon_in_view_in_earth_orbit(apollo_ctx, apollo_schedule):
     nadir = apollo_ctx.earth - apollo_ctx.sc
     distance = np.linalg.norm(nadir, axis=1)
     cosine = np.sum(nadir * apollo_schedule.look_direction(), axis=1) / distance
-    horizon = np.degrees(np.arcsin(apollo_ctx.er / distance))
+    horizon = np.degrees(np.arcsin(earth_radius_below(apollo_ctx.sc) / 1000.0 / distance))
     above = np.degrees(np.arccos(cosine)) - horizon  # of the picture's middle
     near = distance < 8.0
     assert near.sum() > 300
@@ -341,8 +342,8 @@ class TestGeometry:
                 f"camera is {-moon_margin:.1f} km inside Moon"
             )
             earth_dist = np.linalg.norm(apollo_ctx.sc[fi] - apollo_ctx.earth[fi])
-            earth_margin = (earth_dist - apollo_ctx.er) * 1000.0
-            assert earth_margin > -1.0, (
+            earth_margin = earth_dist * 1000.0 - earth_radius_below(apollo_ctx.sc[fi])
+            assert earth_margin > 0.0, (
                 f"Frame {fi} (GET {apollo_ctx.t_hours[fi]:.1f}h): "
                 f"camera is {-earth_margin:.1f} km inside Earth"
             )

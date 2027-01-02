@@ -1,16 +1,25 @@
-"""How the three minutes of video are spent on the eight days of the flight.
+"""How the three and a half minutes of video are spent on the eight days of the flight.
 
-Coasting passes in hours per second, what happens in minutes is slowed down to be
-seen, and most of the thirty orbits around the Moon are left out.
+The climb to orbit takes 12 minutes, coasting passes in hours per second, what
+happens in minutes is slowed down to be seen, and most of the thirty orbits around the Moon are left out.
 """
 import numpy as np
 
+from launch_view import INSERTION
 from spacecraft_model import EVENTS as AT
 
+_SECOND = 1 / 3600
 _START, _END = -np.inf, np.inf  # of the recording
 # From and to a ground elapsed time [h], seconds of video, caption.
 _SCENES = [
-    (_START, 2.70, 10, "Earth orbit"),
+    (_START, 60 * _SECOND, 6, "Lift-off"),
+    (60 * _SECOND, 155 * _SECOND, 4, "First stage"),
+    (155 * _SECOND, 172 * _SECOND, 5, "Separation of the first stage"),
+    (172 * _SECOND, 206 * _SECOND, 5, "Jettison of the interstage and the escape tower"),
+    (206 * _SECOND, 540 * _SECOND, 4, "Second stage"),
+    (540 * _SECOND, 566 * _SECOND, 5, "Separation of the second stage"),
+    (566 * _SECOND, INSERTION, 4, "Third stage, to orbit"),
+    (1.25, 2.70, 7, "Earth orbit"),
     (2.70, 2.90, 6, "Translunar injection"),
     (2.90, AT["CSM separation"] - 0.01, 3, "To the Moon"),
     (AT["CSM separation"] - 0.01, AT["docking"] + 0.02, 16, "Transposition and docking"),
@@ -50,7 +59,7 @@ def frame_times_around(t_hours, times):
     """
     if any(since <= t_hours < until for since, until, *_ in _SCENES):
         return times
-    return np.linspace(t_hours - 0.5, t_hours, 300)
+    return np.linspace(max(t_hours - 0.5, times[0]), t_hours, 300)
 
 
 def caption(t_hours):

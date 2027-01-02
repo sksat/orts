@@ -12,6 +12,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from launch_view import INSERTION, side_view
+from plot_common import R_EARTH, R_MOON, earth_radius_below
+
 # ---------------------------------------------------------------------------
 # Data structures
 # ---------------------------------------------------------------------------
@@ -77,6 +80,7 @@ class TrajectoryContext:
     t_hours: np.ndarray     # (N,) GET in hours
     mr: float               # Moon radius [×1000 km]
     er: float               # Earth radius [×1000 km]
+    nose: np.ndarray | None = None  # (N, 3) where the craft points, up to orbit
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +114,6 @@ def _normalize_rows(v):
 
 def build_trajectory_context(d: dict) -> TrajectoryContext:
     """Build TrajectoryContext from the trajectory data at each frame."""
-    from plot_common import R_EARTH, R_MOON
     s = 1000.0
     sc = np.column_stack([d["sx"], d["sy"], d["sz"]]) / s
     moon = np.column_stack([d["mx"], d["my"], d["mz"]]) / s
@@ -123,7 +126,7 @@ def build_trajectory_context(d: dict) -> TrajectoryContext:
         r_moon=d["r_moon"] / s, r_earth=d["r_earth"] / s,
         r_moon_km=d["r_moon"], r_earth_km=d["r_earth"],
         t_hours=d["t_h"],
-        mr=R_MOON / s, er=R_EARTH / s,
+        mr=R_MOON / s, er=R_EARTH / s, nose=d.get("nose"),
     )
 
 
@@ -178,6 +181,16 @@ def _earth_orbit_policy(ctx: TrajectoryContext):
     fov = np.full(ctx.n_frames, EARTH_ORBIT_FOV)
     ambient = np.full(ctx.n_frames, 0.35)
     return focal, up, fov, ambient
+
+
+def _launch_view(ctx: TrajectoryContext, climb):
+    """From beside the vehicle, level but for what the horizon sinks."""
+    last = np.flatnonzero(climb)[-1]
+    look, up, _ = side_view(ctx.sc[climb], ctx.vel_dir[last])
+    ratio = np.clip(earth_radius_below(ctx.sc[climb]) / ctx.r_earth_km[climb], 0.0, 1.0)
+    pitch = np.arccos(ratio)[:, None] * 0.6
+    return (look * np.cos(pitch) - up * np.sin(pitch),
+            up * np.cos(pitch) + look * np.sin(pitch), EARTH_ORBIT_FOV)
 
 
 def _transit_policy(ctx: TrajectoryContext):
@@ -397,6 +410,12 @@ def build_camera_schedule(ctx: TrajectoryContext, fps: int = 30) -> CameraSchedu
 
         smooth_fov[fi] = a * fov[fi] + (1 - a) * smooth_fov[fi - 1]
         smooth_ambient[fi] = a * ambient[fi] + (1 - a) * smooth_ambient[fi - 1]
+
+    # The film cuts after the climb, and the climb itself is smooth.
+    climb = ctx.t_hours <= INSERTION
+    if climb.any():
+        look, up, fov = _launch_view(ctx, climb)
+        smooth_look[climb], smooth_up[climb], smooth_fov[climb] = look, up, fov
 
     # Reconstruct focal points from smoothed directions
     smooth_focal = ctx.sc + smooth_look * 2.0

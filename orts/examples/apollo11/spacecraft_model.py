@@ -14,6 +14,7 @@ import pyvista as pv
 import trimesh
 import vtk
 
+from launch_view import INSERTION
 from plot_common import download_cached
 
 _NASA = "https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model"
@@ -31,6 +32,10 @@ def _get(hours, minutes, seconds=0.0):
 # Ground elapsed times [h].
 # https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_11i_Timeline.htm
 EVENTS = {
+    "first stage separation": _get(0, 2, 42.30),
+    "interstage jettison": _get(0, 3, 12.3),
+    "escape tower jettison": _get(0, 3, 17.9),
+    "second stage separation": _get(0, 9, 9.0),
     "CSM separation": _get(3, 15, 23.0),
     "docking": _get(3, 24, 3.7),
     "ejection": _get(4, 17, 3.0),
@@ -66,7 +71,8 @@ _S_IVB = -_TIP - _ADAPTER  # front end of the S-IVB
 _ROOF = _S_IVB + 6.65  # of the lunar module, standing on it
 _DOCKED = _ROOF + _TIP - 0.5  # the tip has the docking tunnel where the cone ends
 
-_SEPARATION, _DOCKING, _EJECTION, _UNDOCKING, _RETURN, _JETTISON, _LAST = EVENTS.values()
+(_FIRST_STAGE, _INTERSTAGE, _TOWER, _SECOND_STAGE,
+ _SEPARATION, _DOCKING, _EJECTION, _UNDOCKING, _RETURN, _JETTISON, _LAST) = EVENTS.values()
 _SECOND, _MINUTE = 1 / 3600, 1 / 60
 _ALWAYS = (-np.inf, np.inf)
 
@@ -79,6 +85,17 @@ _CSM_KEYS = [
     (150.0, _DOCKED, 180),  # on the way home, to face the heat shield forward
     (175.0, _DOCKED, 360),
 ]
+
+
+def _left_behind(at, seconds, gone):
+    """Keys of a part of the launch vehicle that drops back, `gone` metres by then."""
+    return ((-np.inf, at + seconds * _SECOND), [
+        (at, _S_IVB, 0),
+        (at + seconds / 3 * _SECOND, _S_IVB - gone / 6, 0),
+        (at + seconds * _SECOND, _S_IVB - gone, 0),
+    ])
+
+
 _LM_KEYS = [
     (_UNDOCKING, _ROOF, 0),
     (_UNDOCKING + 8 * _MINUTE, _ROOF - 25.0, 0),
@@ -91,6 +108,14 @@ PARTS = {
     "service module": ((-np.inf, _LAST + 6 * _MINUTE), _CSM_KEYS + [
         (_LAST, _DOCKED, 360),
         (_LAST + 6 * _MINUTE, _DOCKED - 60.0, 420),
+    ]),
+    "first stage": _left_behind(_FIRST_STAGE, 10, 250.0),
+    "interstage": _left_behind(_INTERSTAGE, 8, 200.0),
+    "second stage": _left_behind(_SECOND_STAGE, 15, 300.0),
+    "escape tower": ((-np.inf, _TOWER + 6 * _SECOND), [
+        (_TOWER, _S_IVB, 0),
+        (_TOWER + 2 * _SECOND, _S_IVB + 20.0, 0),
+        (_TOWER + 6 * _SECOND, _S_IVB + 200.0, 0),
     ]),
     "S-IVB": ((-np.inf, _EJECTION + 20 * _MINUTE), [
         (_EJECTION, _S_IVB, 0),
@@ -111,8 +136,45 @@ PARTS = {
 # The adapter's four panels fly off as the command and service modules leave.
 _PANELS_GONE = _SEPARATION + 2 * _MINUTE
 
+# The launch vehicle's model, along its height: where the parts begin and end, and
+# the third stage's front end. Its first two stages are shorter than in reality.
+_HEIGHTS = {
+    "first stage": (-1.0, 5.5),
+    "interstage": (5.5, 5.9),
+    "second stage": (5.9, 8.43),
+    "S-IVB": (8.43, 10.22),
+    "escape tower": (11.5, 13.0),
+}
+_FRONT = 10.22
+_SCALE = 6.6 / 0.854  # the third stage is 6.6 m across
+_TAIL = (-0.14 - _FRONT) * _SCALE  # of the whole vehicle, behind the front end
+
+# What burns: from and to [h], the part it is on, the end of its nozzles behind
+# the front end of the S-IVB, length and radii at the two ends [m], colour and
+# opacity. Hydrogen burns almost without a light.
+_FLAMES = [
+    (0.0, _get(0, 2, 41.63), "first stage", _TAIL, 55.0, (4.0, 6.0), "#ffb347", 1.0),
+    (_get(0, 2, 44.0), _get(0, 9, 8.22), "second stage", (5.9 - _FRONT) * _SCALE, 22.0,
+     (3.5, 7.0), "#9fc4ff", 0.5),
+    (_get(0, 9, 12.2), _get(0, 11, 42.6), "S-IVB", (8.43 - _FRONT) * _SCALE, 14.0,
+     (1.2, 4.0), "#9fc4ff", 0.5),
+    (_get(2, 44, 16.2), _get(2, 50, 3.0), "S-IVB", (8.43 - _FRONT) * _SCALE, 14.0,
+     (1.2, 4.0), "#9fc4ff", 0.5),
+]
+
 # The middle [m] and the length [m] of what the picture shows.
 _FRAMING = [
+    (_FIRST_STAGE, -40.0, 105.0),
+    (_FIRST_STAGE + 4 * _SECOND, -45.0, 125.0),
+    (_FIRST_STAGE + 9 * _SECOND, -18.0, 65.0),
+    (_INTERSTAGE, -18.0, 65.0),
+    (_TOWER + 2 * _SECOND, -14.0, 80.0),
+    (_TOWER + 7 * _SECOND, -18.0, 60.0),
+    (_SECOND_STAGE, -18.0, 60.0),
+    (_SECOND_STAGE + 5 * _SECOND, -24.0, 75.0),
+    (_SECOND_STAGE + 14 * _SECOND, -11.0, 36.0),
+    (INSERTION, -11.0, 36.0),
+    (1.2, -11.0, 30.0),
     (_SEPARATION, -11.0, 30.0),
     (_SEPARATION + 1.5 * _MINUTE, -3.0, 50.0),
     (_SEPARATION + 5.5 * _MINUTE, -3.0, 50.0),
@@ -208,14 +270,16 @@ def _load():
             parts["ascent stage"].append(piece)
             parts["returning ascent stage"].append(piece)
 
-    # The third stage is 6.6 m across, from y = 8.43 to 10.22. The adapter, on to
-    # 11.01, comes in quarters.
+    # The adapter, from the third stage on to 11.01, comes in quarters.
     axis = (-0.01, 0.743)
-    s_ivb = _to_metres([0, 1, 0], [1, 0, 0], 6.6 / 0.854, [axis[0], 10.22, axis[1]])
+    s_ivb = _to_metres([0, 1, 0], [1, 0, 0], _SCALE, [axis[0], _FRONT, axis[1]])
+
+    def between(mesh, low, high):
+        return mesh.clip("y", origin=(0, low, 0), invert=False).clip("y", origin=(0, high, 0))
+
     for _, _, mesh, look in _meshes("saturn_v.glb"):
-        stage = mesh.clip("y", origin=(0, 8.43, 0), invert=False).clip("y", origin=(0, 10.22, 0))
-        adapter = mesh.clip("y", origin=(0, 10.22, 0), invert=False).clip("y", origin=(0, 11.01, 0))
-        pieces = {"S-IVB": stage}
+        pieces = {name: between(mesh, *heights) for name, heights in _HEIGHTS.items()}
+        adapter = between(mesh, _FRONT, 11.01)
         for k in range(4):
             half = adapter.clip("x", origin=(axis[0], 0, 0), invert=k in (1, 2))
             pieces[f"panel {k}"] = half.clip("z", origin=(0, 0, axis[1]), invert=k in (2, 3))
@@ -257,6 +321,18 @@ def _turn(degrees):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
+def _flame(length, radii, colour, opacity):
+    """A cone along -x from the origin that fades to its end."""
+    flame = pv.Cylinder(center=(-length / 2, 0, 0), direction=(1, 0, 0), radius=1.0,
+                        height=length, resolution=32, capping=False)
+    along = -flame.points[:, 0] / length
+    flame.points[:, 1:] *= (radii[0] + along * (radii[1] - radii[0]))[:, None]
+    flame["colour"] = np.column_stack([
+        np.tile(pv.Color(colour).int_rgb, (flame.n_points, 1)), 255 * opacity * (1 - along),
+    ]).astype(np.uint8)
+    return flame
+
+
 class SpacecraftLayer:
     """The craft, rendered over a plotter's scene.
 
@@ -280,6 +356,14 @@ class SpacecraftLayer:
         self._sun.SetPositional(False)
         self._renderer.AddLight(self._sun)
         self._actors = {name: self._add(pieces) for name, pieces in _load().items()}
+        for k, (*_, length, radii, colour, opacity) in enumerate(_FLAMES):
+            actor = pv.Actor(mapper=pv.DataSetMapper(_flame(length, radii, colour, opacity)))
+            actor.mapper.dataset.set_active_scalars("colour")
+            actor.mapper.color_mode = "direct"
+            actor.mapper.scalar_visibility = True
+            actor.prop.lighting = False
+            self._renderer.AddActor(actor)
+            self._actors[f"flame {k}"] = [actor]
 
     def _add(self, pieces):
         actors = []
@@ -296,11 +380,24 @@ class SpacecraftLayer:
             actors.append(actor)
         return actors
 
-    def update(self, t_hours, camera, sun, sunlit):
-        """Draw the craft at `t_hours`, lit as the scene's camera sees it."""
+    def update(self, t_hours, camera, sun, sunlit, nose=None):
+        """Draw the craft at `t_hours`, lit as the scene's camera sees it.
+
+        It points to `nose`, or else, as it pleases the eye, to `_AXIS`.
+        """
+        look = camera.focal_point - camera.position
+        look = look / np.linalg.norm(look)
+        right = np.cross(look, camera.up)
+        right /= np.linalg.norm(right)
+        view = np.array([right, np.cross(right, look), -look])
+
         middle, length = _between(_FRAMING, t_hours)
         scale = _LENGTH / length
-        picture = _transform(scale * _axes(_AXIS, np.array([0.0, 1.0, 0.0])), 0.0)
+        if nose is None:
+            axes = _axes(_AXIS, np.array([0.0, 1.0, 0.0]))
+        else:
+            axes = _axes(view @ nose, np.array([0.0, 0.0, 1.0]))
+        picture = _transform(scale * axes, 0.0)
         picture[:3, 3] = (*_PLACE, -_DISTANCE) - picture[:3, 0] * middle
 
         for name in PARTS:
@@ -314,11 +411,13 @@ class SpacecraftLayer:
             self._place(f"panel {k}", picture @ _transform(_turn(2.0 * away), position)
                         if t_hours < _PANELS_GONE else None)
 
-        look = camera.focal_point - camera.position
-        look = look / np.linalg.norm(look)
-        right = np.cross(look, camera.up)
-        right /= np.linalg.norm(right)
-        self._sun.SetPosition(sun @ right, sun @ np.cross(right, look), -(sun @ look))
+        for k, (since, until, part, nozzle, *_) in enumerate(_FLAMES):
+            placed = placement(part, t_hours)
+            burns = placed is not None and since <= t_hours < until
+            self._place(f"flame {k}", picture @ _transform(np.eye(3), (placed[0] + nozzle, 0, 0))
+                        if burns else None)
+
+        self._sun.SetPosition(*(view @ sun))
         self._sun.SetFocalPoint(0, 0, 0)
         self._sun.SetIntensity(1.0 if sunlit else 0.0)
 
