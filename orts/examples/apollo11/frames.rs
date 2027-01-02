@@ -9,11 +9,12 @@ use arika::body::KnownBody;
 use arika::earth::Geodetic;
 use arika::earth::eop::{GcrsEopStorage, NutationCorrections, PolarMotion, Ut1Offset};
 use arika::earth::transform::{EarthFixedTransform, EarthOrientation, EarthRotationPole};
+use arika::ephemeris::AnalyticalEphemeris;
 use arika::epoch::Epoch;
 use arika::frame::{Gcrs, Itrs, MeanEquinoxOfDate, Rotation, Vec3};
 use arika::moon::{moon_orientation, moon_position_eci};
 use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector3};
-use orts::orbital::OrbitalState;
+use orts::orbital::{BodyCentricState, OrbitalState};
 
 use crate::nasa::{Checkpoint, LANDING_SITE, LANDING_SITE_RADIUS};
 
@@ -62,17 +63,6 @@ impl NutationCorrections for NoCorrections {
 /// Moon relative to Earth [km].
 pub fn moon_position(get: f64) -> Vector3<f64> {
     moon_position_eci(&ephemeris_epoch(get).to_tdb()).into_inner()
-}
-
-/// Velocity of the Moon relative to Earth [km/s], by the five-point difference.
-///
-/// An [`Epoch`] resolves about 40 µs, in which the Moon moves 4 cm. Over a
-/// minute that is an error of 1 mm/s, which changes from call to call and moves
-/// the arrival at Earth by a kilometre; hence the long interval.
-fn moon_velocity(get: f64) -> Vector3<f64> {
-    let h = 1800.0;
-    let difference = |h: f64| moon_position(get + h) - moon_position(get - h);
-    (difference(h) * 8.0 - difference(2.0 * h)) / (12.0 * h)
 }
 
 /// The spacecraft at one instant.
@@ -193,28 +183,21 @@ impl Craft {
         }
     }
 
+    /// The state that the ephemerides go with.
+    pub fn body_centric(&self) -> BodyCentricState<Gcrs> {
+        BodyCentricState::new(self.body, ephemeris_epoch(self.get), self.state.clone())
+    }
+
     /// The same state relative to `body`.
     pub fn relative_to(&self, body: KnownBody) -> Self {
-        let sign = match (self.body, body) {
-            (from, to) if from == to => return self.clone(),
-            (KnownBody::Earth, _) => -1.0,
-            _ => 1.0,
-        };
+        let moved = self
+            .body_centric()
+            .relative_to(body, &AnalyticalEphemeris)
+            .expect("Earth and the Moon have an ephemeris");
         Self {
             body,
             get: self.get,
-            state: OrbitalState::new_in_frame(
-                self.state.position() + moon_position(self.get) * sign,
-                self.state.velocity() + moon_velocity(self.get) * sign,
-            ),
-        }
-    }
-
-    /// Distance to the Moon's centre [km].
-    pub fn distance_to_moon(&self) -> f64 {
-        match self.body {
-            KnownBody::Moon => self.state.position().norm(),
-            _ => (self.state.position() - moon_position(self.get)).norm(),
+            state: moved.state().clone(),
         }
     }
 

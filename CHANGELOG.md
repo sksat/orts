@@ -14,6 +14,14 @@ section is subdivided by package.
 ### `orts` (Rust, crates.io)
 
 #### Added
+- A propagation can change the body it goes around, such as from Earth to the
+  Moon. `orbital::BodyCentricState` holds a state with its central body and
+  epoch, and `relative_to` gives it relative to another body.
+  `orbital::central_body::SphereCrossing` is a root event that stops a stepper
+  where the trajectory enters or leaves a sphere around a body, and
+  `sphere_of_influence` the radius to give it. Building the forces around the
+  new body and starting a stepper there is up to the caller. The Apollo 11
+  example flies to the Moon and back with them.
 - `SpacecraftDynamics::load_breakdown` also says where each model pushes the
   spacecraft: `LoadBreakdown::forces` is each model's force in the body frame
   [N], and `LoadBreakdown::surface_loads` the force on each panel and the point
@@ -1744,6 +1752,11 @@ section is subdivided by package.
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `ephemeris::BodyEphemeris` gives the position and the velocity of one body
+  relative to another. `ephemeris::AnalyticalEphemeris` implements it with the
+  series of this crate, for the Sun, the Moon and Mercury to Saturn. Implement
+  it yourself to use another source: only `position` is required, and the
+  velocity then follows from it.
 - `tle::parse_all` reads every element set of a TLE catalog, in order, as
   CelesTrak's group queries return them (`GROUP=stations&FORMAT=3LE` or
   `FORMAT=2LE`); the two forms may mix. Each element set is read as
