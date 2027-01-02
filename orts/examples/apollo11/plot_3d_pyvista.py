@@ -1,10 +1,12 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "pyvista>=0.43",
+#     "pyvista>=0.47",
 #     "numpy>=1.24",
 #     "pillow>=10.0",
 #     "imageio[ffmpeg]>=2.31",
+#     "trimesh>=4.0",
+#     "dracopy>=1.4",
 # ]
 # ///
 """Apollo 11 — 3D visualization with PyVista (GPU-rendered).
@@ -32,18 +34,25 @@ import vtk
 sys.path.insert(0, str(Path(__file__).parent))
 from plot_common import (EPOCH_UTC, OUTPUT_DIR, R_EARTH, R_MOON,
                          compute_derived, get_textures, load_data,
-                         parse_quality_arg, sun_direction_eci)
+                         parse_quality_arg, states_at, sun_direction_eci)
+from body_orientation import earth_to_gcrs, moon_to_gcrs
 from camera_policy import (CameraSchedule, build_camera_schedule,
                            build_trajectory_context)
+from film import caption, frame_times, frame_times_around
+from spacecraft_model import SpacecraftLayer, in_sunlight
 
 pv.global_theme.background = "black"
 pv.global_theme.font.color = "white"
 
-# Earth sidereal rotation rate [deg/hour]
-EARTH_ROT_RATE = 360.0 / 23.9345
-# GMST at epoch (1969-07-16T13:43:49 UTC) — needed to align texture with ECI frame.
-# Without this, the prime meridian is ~325° off from the vernal equinox direction (+X).
-GMST_AT_EPOCH = 324.61  # degrees
+
+def placed(rotation, position=(0.0, 0.0, 0.0)):
+    """The transform that turns a mesh by a 3x3 matrix, then moves it."""
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation
+    matrix[:3, 3] = position
+    transform = vtk.vtkTransform()
+    transform.SetMatrix(matrix.ravel())
+    return transform
 
 
 def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
@@ -57,7 +66,7 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
 
     lats = np.linspace(-np.pi / 2, np.pi / 2, n_lat)
     # Start at -π so u=0.5 (texture center) maps to +X direction,
-    # matching the convention used by the RotateZ tidal-lock and GMST rotations.
+    # which is longitude 0, as in `body_orientation`.
     lons = np.linspace(-np.pi, np.pi, n_lon + 1)  # +1 for seam
     lon_g, lat_g = np.meshgrid(lons, lats)
 
@@ -130,13 +139,6 @@ def _progress(fi, n_frames, t_start, label=""):
     pct = fi * 100 // n_frames
     bar = "█" * (pct // 4) + "░" * (25 - pct // 4)
     print(f"\r  {label} {bar} {pct:3d}% ({fi}/{n_frames}) ETA {eta_str}   ", end="", flush=True)
-
-
-def _interp_arrays(idx_float, *arrays):
-    """Linearly interpolate multiple arrays at fractional indices."""
-    x = np.arange(len(arrays[0]))
-    return [np.interp(idx_float, x, a) for a in arrays]
-
 
 
 def render_static_views(d, earth_tex_path, moon_tex_path):
@@ -238,37 +240,48 @@ def render_static_views(d, earth_tex_path, moon_tex_path):
         print(f"  Saved {out.name}")
 
 
-def render_overview_animation(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
-    """Animated overview MP4 — Earth added once, Moon transformed."""
+def overview_camera(r_earth, r_moon, moon_c):
+    """Where the overview looks from, and how much larger than life the bodies are.
+
+    Returns (Moon-centred, focal point, camera position, size) in 1000 km. It
+    stays close while the craft is near Earth, and cuts to the Moon and back.
+    """
+    direction = np.array([0.0, -700.0, 400.0]) / np.hypot(700, 400)
+    if r_moon < 20.0:
+        return True, np.zeros(3), direction * max(9.0, 4.0 * r_moon), 1.0
+    away = np.clip((r_earth - 15.0) / 105.0, 0.0, 1.0)
+    away = away**2 * (3 - 2 * away)
+    close = max(26.0, 4.0 * r_earth)
+    focal = away * np.array(moon_c) / 2
+    return False, focal, focal + direction * (close + away * (806.0 - close)), 1.0 + away
+
+
+def render_overview_animation(d, full, earth_tex_path, moon_tex_path, fps=30):
+    """Animated overview MP4. `full` has the states between the frames, too."""
     print("Rendering overview animation...")
     s = 1000.0
-    sx, sy, sz = d["sx"] / s, d["sy"] / s, d["sz"] / s
-    mx, my, mz = d["mx"] / s, d["my"] / s, d["mz"] / s
     er, mr = R_EARTH / s, R_MOON / s
-    N = len(sx)
-    mi = np.argmin(d["r_moon"])
-    moon_c = (mx[mi], my[mi], mz[mi])
+    sc = np.column_stack([d["sx"], d["sy"], d["sz"]]) / s
+    moon = np.column_stack([d["mx"], d["my"], d["mz"]]) / s
+    track = np.column_stack([full["sx"], full["sy"], full["sz"]]) / s
+    track_from_moon = np.column_stack([full["mc_x"], full["mc_y"], full["mc_z"]]) / s
+    near_moon = np.flatnonzero(full["r_moon"] < 20_000.0)
+    moon_c = moon[np.argmin(d["r_moon"])]
+    n_frames = len(sc)
+    t_hi = d["t_h"]
 
-    n_frames = len(idx_float)
-    # Interpolate all positions for smooth motion
-    sxi, syi, szi = _interp_arrays(idx_float, sx, sy, sz)
-    mxi, myi, mzi = _interp_arrays(idx_float, mx, my, mz)
-    t_hi = np.interp(idx_float, np.arange(N), d["t_h"])
-
-    e_mesh, e_tex = make_textured_sphere((0, 0, 0), er * 2, earth_tex_path, 40, 100)
-    m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr * 2, moon_tex_path, 30, 60)
-
-    mid = (moon_c[0] / 2, moon_c[1] / 2, moon_c[2] / 2)
+    e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
+    m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 60, 120)
 
     out = OUTPUT_DIR / "apollo11_overview.mp4"
     pl = pv.Plotter(off_screen=True, window_size=[1280, 896])
     pl.set_background("black")
     pl.open_movie(str(out), framerate=int(round(fps)), quality=8)
 
-    # Static: Earth
     earth_actor = pl.add_mesh(e_mesh, texture=e_tex, smooth_shading=True)
-    # Moon: transform each frame
     moon_actor = pl.add_mesh(m_mesh, texture=m_tex, smooth_shading=True)
+    _set_actor_ambient(earth_actor, 0.4)
+    _set_actor_ambient(moon_actor, 0.4)
     sun_light, _ambient = setup_sun_light(pl, t_hi[0], ambient_intensity=0.7)
     # Trajectory line actor (updated each frame)
     traj_actor = None
@@ -288,49 +301,43 @@ def render_overview_animation(d, earth_tex_path, moon_tex_path, idx_float, fps=3
     for fi in range(n_frames):
         if fi % 20 == 0:
             _progress(fi, n_frames, t_start, "overview")
+            sun_light.position = tuple(sun_direction_eci(t_hi[fi]) * 500.0)
 
-        # Update sun light direction
-        if fi % 50 == 0:
-            sun_dir = sun_direction_eci(t_hi[fi])
-            sun_light.position = tuple(sun_dir * 500.0)
-
-        # Earth rotation
-        et = vtk.vtkTransform()
-        et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * t_hi[fi])
-        earth_actor.SetUserTransform(et)
-
-        # Moon position + tidal lock rotation
-        mt = vtk.vtkTransform()
-        mt.Translate(mxi[fi], myi[fi], mzi[fi])
-        # Tidal lock: orient Moon so 0° lon faces Earth
-        angle = np.degrees(np.arctan2(-myi[fi], -mxi[fi]))
-        mt.RotateZ(angle)
-        moon_actor.SetUserTransform(mt)
+        at_moon, focal, camera, size = overview_camera(
+            d["r_earth"][fi] / s, d["r_moon"][fi] / s, moon_c)
+        earth_actor.SetUserTransform(placed(size * earth_to_gcrs(t_hi[fi])))
+        earth_actor.SetVisibility(not at_moon)
+        moon_actor.SetUserTransform(placed(
+            size * moon_to_gcrs(t_hi[fi]), (0.0, 0.0, 0.0) if at_moon else moon[fi]))
 
         # Growing trajectory line (use PolyData line, not Spline — Spline is O(n²))
         if traj_actor is not None:
             pl.remove_actor(traj_actor)
         if dot_actor is not None:
             pl.remove_actor(dot_actor)
-        end = fi + 1
-        if end >= 2:
-            step = max(1, end // 500)
-            pts = np.column_stack([sxi[:end:step], syi[:end:step], szi[:end:step]])
-            line = pv.PolyData(pts)
-            line.lines = np.hstack([len(pts), np.arange(len(pts))])
+        end = np.searchsorted(full["t_h"], t_hi[fi])
+        if at_moon:
+            pts, here = track_from_moon[near_moon[0]:end], sc[fi] - moon[fi]
+        else:
+            pts, here = track[:end], sc[fi]
+        pts = np.vstack([pts, here])
+        if len(pts) >= 2:
+            line = pv.PolyData(pts, lines=np.hstack([len(pts), np.arange(len(pts))]))
             traj_actor = pl.add_mesh(line, color="#66aaff", line_width=2)
         dot_actor = pl.add_points(
-            np.array([[sxi[fi], syi[fi], szi[fi]]]),
-            color="yellow", point_size=8, render_points_as_spheres=True,
+            here[None, :], color="yellow", point_size=10, render_points_as_spheres=True,
+            lighting=False,
         )
 
         utc = EPOCH_UTC + timedelta(seconds=float(t_hi[fi] * 3600))
         ov_title_mapper.SetInput(
-            f"Apollo 11 — GET {t_hi[fi]:.1f}h  {utc.strftime('%Y-%m-%d %H:%M UTC')}"
+            f"Apollo 11 — GET {clock(t_hi[fi])}  {utc.strftime('%Y-%m-%d %H:%M UTC')}"
         )
 
-        pl.camera.position = (mid[0], mid[1] - 700, mid[2] + 400)
-        pl.camera.focal_point = mid
+        pl.camera.position = tuple(camera)
+        pl.camera.focal_point = tuple(focal)
+        pl.camera.up = (0.0, 0.0, 1.0)
+        pl.reset_camera_clipping_range()
         pl.write_frame()
 
     _progress(n_frames, n_frames, t_start, "overview")
@@ -340,22 +347,16 @@ def render_overview_animation(d, earth_tex_path, moon_tex_path, idx_float, fps=3
     print(f"  Saved {out.name} ({elapsed:.0f}s)")
 
 
-def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
+def render_spacecraft_view(d, earth_tex_path, moon_tex_path, fps=30):
     """Animated spacecraft POV — camera driven by CameraSchedule."""
     print("Rendering spacecraft view animation...")
     s = 1000.0
     er, mr = R_EARTH / s, R_MOON / s
 
     # Build camera schedule (all camera logic happens here, not in the render loop)
-    ctx = build_trajectory_context(d, idx_float)
-    schedule = build_camera_schedule(ctx)
+    ctx = build_trajectory_context(d)
+    schedule = build_camera_schedule(ctx, fps)
     n_frames = len(schedule)
-
-    # Interpolated positions for mesh transforms
-    N = len(d["sx"])
-    sx, sy, sz = d["sx"] / s, d["sy"] / s, d["sz"] / s
-    mx, my, mz = d["mx"] / s, d["my"] / s, d["mz"] / s
-    mxi, myi, mzi = _interp_arrays(idx_float, mx, my, mz)
 
     e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
     m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 120, 240)
@@ -383,12 +384,14 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
 
     info_mapper = vtk.vtkTextMapper()
     info_mapper.GetTextProperty().SetFontSize(22)
-    info_mapper.GetTextProperty().SetColor(0.7, 0.7, 0.7)
+    info_mapper.GetTextProperty().SetColor(0.9, 0.9, 0.9)
     info_a2d = vtk.vtkActor2D()
     info_a2d.SetMapper(info_mapper)
     info_a2d.GetPositionCoordinate().SetCoordinateSystemToNormalizedDisplay()
     info_a2d.GetPositionCoordinate().SetValue(0.01, 0.02)
     pl.renderer.AddActor(info_a2d)
+
+    craft = SpacecraftLayer(pl)
 
     for fi in range(n_frames):
         if fi % 20 == 0:
@@ -405,16 +408,11 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
             sun_light.position = tuple(sun_dir * 500.0)
 
         # Earth rotation
-        et = vtk.vtkTransform()
-        et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
-        earth_actor.SetUserTransform(et)
+        earth_actor.SetUserTransform(placed(earth_to_gcrs(ctx.t_hours[fi])))
 
-        # Moon: translate + tidal lock
-        mt = vtk.vtkTransform()
-        mt.Translate(mxi[fi], myi[fi], mzi[fi])
-        angle = np.degrees(np.arctan2(-myi[fi], -mxi[fi]))
-        mt.RotateZ(angle)
-        moon_actor.SetUserTransform(mt)
+        # Moon position and rotation
+        moon_actor.SetUserTransform(
+            placed(moon_to_gcrs(ctx.t_hours[fi]), ctx.moon[fi]))
 
         # Camera (entirely from schedule — no logic here)
         pl.camera.position = tuple(cam.position)
@@ -422,13 +420,15 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
         pl.camera.up = tuple(cam.up)
         pl.camera.clipping_range = (0.001, 10000.0)
         pl.camera.view_angle = cam.fov
+        draw_craft(craft, ctx, cam, fi)
 
         # Text
         title_mapper.SetInput(
-            f"View from Apollo 11 — GET {ctx.t_hours[fi]:.1f}h  "
+            f"View from Apollo 11 — GET {clock(ctx.t_hours[fi])}  "
             f"{utc.strftime('%Y-%m-%d %H:%M UTC')}"
         )
         info_mapper.SetInput(
+            f"{caption(ctx.t_hours[fi])}\n"
             f"Earth: {ctx.r_earth_km[fi]:.0f} km  |  Moon: {ctx.r_moon_km[fi]:.0f} km"
         )
 
@@ -439,6 +439,19 @@ def render_spacecraft_view(d, earth_tex_path, moon_tex_path, idx_float, fps=30):
     print()
     pl.close()
     print(f"  Saved {out.name} ({elapsed:.0f}s)")
+
+
+def clock(t_hours):
+    """Ground elapsed time as the reports print it, hhh:mm:ss."""
+    seconds = round(t_hours * 3600)
+    return f"{seconds // 3600:03d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
+def draw_craft(layer, ctx, cam, fi):
+    """Draw the craft over frame `fi`, in the light it is in."""
+    sun = sun_direction_eci(ctx.t_hours[fi])
+    bodies = [(ctx.earth[fi], ctx.er), (ctx.moon[fi], ctx.mr)]
+    layer.update(ctx.t_hours[fi], cam, sun, in_sunlight(ctx.sc[fi], sun, bodies))
 
 
 def combine_videos():
@@ -457,72 +470,23 @@ def combine_videos():
         "ffmpeg", "-y",
         "-i", str(ov_path), "-i", str(sc_path),
         "-filter_complex", "hstack=inputs=2",
-        "-c:v", "libx264", "-crf", "20", "-preset", "medium",
+        "-c:v", "libx264", "-crf", "23", "-preset", "medium",
         str(out),
     ], check=True, capture_output=True)
     print(f"  Saved {out.name}")
 
 
-def compute_shared_time_mapping(d, draft=False):
-    """Compute a shared frame→data index mapping for synchronized animations.
-
-    Returns idx_float array (length n_frames) mapping each video frame to a
-    fractional data index.  The orbit phase gets more frames for detail.
-    """
-    s = 1000.0
-    r_moon_s = d["r_moon"] / s
-    N = len(r_moon_s)
-
-    in_orbit = r_moon_s < 10.0
-    orbit_start = int(np.argmax(in_orbit)) if in_orbit.any() else N
-    orbit_end = N - int(np.argmax(in_orbit[::-1])) if in_orbit.any() else N
-
-    # Total frames depend on quality; framerate is adjusted so duration = 3 min.
-    # Orbit phase gets 60% of frames for detail.
-    if draft:
-        n_out, n_orb, n_ret = 250, 500, 250  # 1000 frames, fps = 1000/180 ≈ 5.6
-    else:
-        n_out, n_orb, n_ret = 1080, 3240, 1080  # 5400 frames, fps = 30
-    idx_float = np.concatenate([
-        np.linspace(0, max(orbit_start - 1, 0), n_out),
-        np.linspace(orbit_start, min(orbit_end - 1, N - 1), n_orb),
-        np.linspace(min(orbit_end, N - 1), N - 1, n_ret),
-    ])
-    # fps must be integer for video codec. Adjust frame counts so
-    # total / fps = exactly 180 seconds, preserving the phase ratio.
-    n_total = n_out + n_orb + n_ret
-    fps = max(1, int(n_total / 180.0))
-    n_exact = fps * 180
-    if n_exact < n_total:
-        # Scale down each phase proportionally
-        scale = n_exact / n_total
-        n_out = int(n_out * scale)
-        n_orb = int(n_orb * scale)
-        n_ret = n_exact - n_out - n_orb  # remainder to return phase
-        idx_float = np.concatenate([
-            np.linspace(0, max(orbit_start - 1, 0), n_out),
-            np.linspace(orbit_start, min(orbit_end - 1, N - 1), n_orb),
-            np.linspace(min(orbit_end, N - 1), N - 1, n_ret),
-        ])
-    return idx_float, fps
-
-
-def render_single_frame(d, earth_tex_path, moon_tex_path, idx_float, get_h):
-    """Render a single spacecraft-view frame for debugging. Uses same CameraSchedule as animation."""
-    print(f"Rendering single frame at GET {get_h:.1f}h...")
+def render_single_frame(d, earth_tex_path, moon_tex_path, get_h, fps):
+    """Render the state nearest to `get_h` as the spacecraft sees it, for debugging."""
     s = 1000.0
     er, mr = R_EARTH / s, R_MOON / s
 
-    ctx = build_trajectory_context(d, idx_float)
-    schedule = build_camera_schedule(ctx)
+    ctx = build_trajectory_context(d)
+    schedule = build_camera_schedule(ctx, fps)
 
-    fi = int(np.argmin(np.abs(ctx.t_hours - get_h)))
+    fi = np.argmin(np.abs(ctx.t_hours - get_h))
+    print(f"Rendering the frame at GET {ctx.t_hours[fi]:.3f}h...")
     cam = schedule[fi]
-    print(f"  Frame {fi}/{len(schedule)}, actual GET {ctx.t_hours[fi]:.1f}h")
-
-    N = len(d["sx"])
-    mx, my, mz = d["mx"] / s, d["my"] / s, d["mz"] / s
-    mxi, myi, mzi = _interp_arrays(idx_float, mx, my, mz)
 
     e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
     m_mesh, m_tex = make_textured_sphere((0, 0, 0), mr, moon_tex_path, 120, 240)
@@ -533,24 +497,21 @@ def render_single_frame(d, earth_tex_path, moon_tex_path, idx_float, get_h):
 
     ea = pl.add_mesh(e_mesh, texture=e_tex, smooth_shading=True)
     _set_actor_ambient(ea, cam.ambient)
-    et = vtk.vtkTransform()
-    et.RotateZ(GMST_AT_EPOCH + EARTH_ROT_RATE * ctx.t_hours[fi])
-    ea.SetUserTransform(et)
+    ea.SetUserTransform(placed(earth_to_gcrs(ctx.t_hours[fi])))
 
     ma = pl.add_mesh(m_mesh, texture=m_tex, smooth_shading=True)
     _set_actor_ambient(ma, cam.ambient)
-    mt = vtk.vtkTransform()
-    mt.Translate(mxi[fi], myi[fi], mzi[fi])
-    mt.RotateZ(np.degrees(np.arctan2(-myi[fi], -mxi[fi])))
-    ma.SetUserTransform(mt)
+    ma.SetUserTransform(
+        placed(moon_to_gcrs(ctx.t_hours[fi]), ctx.moon[fi]))
 
     pl.camera.position = tuple(cam.position)
     pl.camera.focal_point = tuple(cam.focal_point)
     pl.camera.up = tuple(cam.up)
     pl.camera.clipping_range = (0.001, 10000.0)
     pl.camera.view_angle = cam.fov
+    draw_craft(SpacecraftLayer(pl), ctx, cam, fi)
 
-    out = OUTPUT_DIR / f"test_get{get_h:.0f}.png"
+    out = OUTPUT_DIR / f"test_get{get_h:g}.png"
     pl.screenshot(str(out))
     pl.close()
     print(f"  Saved {out.name}")
@@ -576,13 +537,18 @@ if __name__ == "__main__":
     d = compute_derived(sat, moon)
 
     earth_tex, moon_tex = get_textures(quality)
-    idx_float, fps = compute_shared_time_mapping(d, draft=draft)
-    print(f"Frames: {len(idx_float)}, FPS: {fps:.1f}, Duration: {len(idx_float)/fps:.0f}s")
+    fps = 5 if draft else 30
+    times = frame_times(*d["t_h"][[0, -1]], fps)
+    if frame_get is not None:
+        frame_get = min(max(frame_get, times[0]), times[-1])
+        times = frame_times_around(frame_get, times)
+    film = compute_derived(states_at(sat, times * 3600), moon)
+    print(f"Frames: {len(times)}, FPS: {fps}, Duration: {len(times) / fps:.0f}s")
 
     if frame_get is not None:
-        render_single_frame(d, earth_tex, moon_tex, idx_float, frame_get)
+        render_single_frame(film, earth_tex, moon_tex, frame_get, fps)
     else:
         render_static_views(d, earth_tex, moon_tex)
-        render_overview_animation(d, earth_tex, moon_tex, idx_float, fps)
-        render_spacecraft_view(d, earth_tex, moon_tex, idx_float, fps)
+        render_overview_animation(film, d, earth_tex, moon_tex, fps)
+        render_spacecraft_view(film, earth_tex, moon_tex, fps)
         combine_videos()

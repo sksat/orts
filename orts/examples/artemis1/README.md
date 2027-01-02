@@ -8,7 +8,7 @@ locale: ja
 
 NASA Artemis 1 ミッション (2022-11-16 打上 → 2022-12-11 着水) の主要 3 フェーズを、Earth-centric Dop853 integrator で伝播し、JPL Horizons が公開する Orion 参照軌道 (target `-1023`) と比較する feasibility spike。
 
-apollo11 example が離散イベント (LOI/TEI/EI) の時刻一致を検証するのに対し、こちらは **各フェーズ連続の位置/速度エンベロープ** を JPL Horizons に対して定量評価する。Horizons の参照軌道は Orion の post-flight best-estimated trajectory なので、ブラックボックス精度検証として apollo11 の SP-238 イベント照合より強力。
+apollo11 example が主な噴射や突入の時点の状態を NASA の公表値と比べるのに対し、こちらは **各フェーズ連続の位置/速度エンベロープ** を JPL Horizons に対して定量評価する。Horizons の参照軌道は Orion の post-flight best-estimated trajectory なので、ブラックボックス精度検証として apollo11 の SP-238 イベント照合より強力。
 
 ## ミッション全体
 
@@ -284,7 +284,7 @@ DRI / DRDI を再抽出した場合、MANEUVERS と plot_trajectory.py の定数
 
 ## 関連
 
-- [Apollo 11 example](../apollo11/) — 離散イベント (LOI/TEI/EI) 時刻検証 + 凝った PyVista 可視化
+- [Apollo 11 example](../apollo11/) — 主な時点の状態を NASA の公表値と照合 + 凝った PyVista 可視化
 - `arika/src/horizons.rs` — Horizons CSV parser + HTTP fetch + Hermite 補間
 - `arika/src/moon.rs::MoonEphemeris` — Meeus / Horizons Moon ephemeris 抽象化
 - `orts/src/perturbations/constant_thrust.rs` — 有限時間 thrust force model

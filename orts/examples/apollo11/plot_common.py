@@ -12,7 +12,8 @@ import numpy as np
 
 R_EARTH = 6378.137
 R_MOON = 1737.4
-EPOCH_UTC = datetime(1969, 7, 16, 13, 43, 49)
+# Range zero: the recording's times are ground elapsed times (GET).
+EPOCH_UTC = datetime(1969, 7, 16, 13, 32, 0)
 # EPOCH_UTC as a Julian Date, counted from J2000.0 (JD 2451545.0)
 EPOCH_JD = 2451545.0 + (EPOCH_UTC - datetime(2000, 1, 1, 12)).total_seconds() / 86400
 
@@ -40,33 +41,62 @@ TEXTURE_URLS = {
 DEFAULT_QUALITY = "high"
 
 
-def load_data():
-    """Load trajectory CSV from RRD via orts CLI."""
+def load_data(most=None):
+    """Load trajectory CSV from RRD via orts CLI.
+
+    `most` limits how many states of the spacecraft come back, for plots that
+    grow heavy with each. Between 1200 of them it moves 30 degrees in lunar
+    orbit, so the videos take all.
+    """
     # Run from workspace root so cargo finds the correct Cargo.toml
     workspace_root = SCRIPT_DIR.parents[2]  # orts/examples/apollo11 → orts
     result = subprocess.run(
         ["cargo", "run", "--bin", "orts", "-q", "--",
          "convert", str(RRD_PATH), "--format", "csv"],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True,
         cwd=str(workspace_root),
     )
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)
         sys.exit(1)
+    lines = result.stdout.strip().split("\n")
+    epochs = [float(line.split("=")[1]) for line in lines if line.startswith("# epoch_jd =")]
+    if not epochs or abs(epochs[0] - EPOCH_JD) * 86400 > 1:
+        print(f"{RRD_PATH.name} does not count time from {EPOCH_UTC} UTC. Write it again:\n"
+              "  cargo run --example apollo11 -p orts --features rerun", file=sys.stderr)
+        sys.exit(1)
     sat_rows, moon_rows = [], []
-    for line in result.stdout.strip().split("\n"):
+    for line in lines:
         if line.startswith("#") or not line:
             continue
         entity, *cells = line.split(",")
-        txyz = tuple(float(c) for c in cells[:4])
+        numbers = tuple(float(c) for c in cells[:7] if c)
         if entity == "/world/celestial_body/moon":
-            moon_rows.append(txyz)
+            moon_rows.append(numbers)
         elif entity.startswith("/world/sat/"):
-            sat_rows.append(txyz)
+            sat_rows.append(numbers)
     sat = np.array(sat_rows)
     moon = np.array(moon_rows)
-    step = max(1, len(sat) // 1200)
-    return sat[::step], moon
+    if most is not None and len(sat) > most:
+        sat = sat[np.linspace(0, len(sat) - 1, most).astype(int)]
+    return sat, moon
+
+
+def states_at(sat, times):
+    """The spacecraft's rows of (t, x, y, z, vx, vy, vz) at `times` [s].
+
+    States are a minute apart, in which it turns 4 degrees around Earth: the
+    cubics between them go by the velocities, too.
+    """
+    i = np.clip(np.searchsorted(sat[:, 0], times, side="right") - 1, 0, len(sat) - 2)
+    a, b = sat[i], sat[i + 1]
+    span = (b[:, 0] - a[:, 0])[:, None]
+    u = (np.asarray(times)[:, None] - a[:, :1]) / span
+    p, q, v, w = a[:, 1:4], b[:, 1:4], a[:, 4:7] * span, b[:, 4:7] * span
+    position = (p * (1 + 2 * u) * (1 - u) ** 2 + q * u**2 * (3 - 2 * u)
+                + v * u * (1 - u) ** 2 - w * u**2 * (1 - u))
+    velocity = 6 * (q - p) * u * (1 - u) + v * (1 - u) * (1 - 3 * u) + w * u * (3 * u - 2)
+    return np.column_stack([times, position, velocity / span])
 
 
 def compute_derived(sat, moon):
@@ -93,7 +123,14 @@ def compute_derived(sat, moon):
     rot_y = np.sum(s_eci * ey, axis=1) / em_dist
     # Moon-centered (time-varying)
     mc_x, mc_y, mc_z = sx - mx, sy - my, sz - mz
+    velocity = sat[:, 4:7]
+    # Over an hour, as the table of the Moon has one decimal of a metre.
+    moon_velocity = np.column_stack([
+        np.interp(sat[:, 0] + 1800, mt, column) - np.interp(sat[:, 0] - 1800, mt, column)
+        for column in moon.T[1:]]) / (np.clip(sat[:, 0] + 1800, mt[0], mt[-1])
+                                      - np.clip(sat[:, 0] - 1800, mt[0], mt[-1]))[:, None]
     return dict(
+        v=velocity, v_moon=velocity - moon_velocity,
         t_h=t_h, sx=sx, sy=sy, sz=sz, mx=mx, my=my, mz=mz,
         r_earth=r_earth, r_moon=r_moon, rot_x=rot_x, rot_y=rot_y,
         mc_x=mc_x, mc_y=mc_y, mc_z=mc_z,
@@ -101,7 +138,7 @@ def compute_derived(sat, moon):
 
 
 def sun_direction_eci(t_hours):
-    """Sun direction (unit vector) in ECI frame at epoch + t_hours.
+    """Sun direction (unit vector) in GCRS at epoch + t_hours.
 
     Port of arika::sun::sun_direction_eci (Meeus Ch.25).
     Accuracy ~1 arcminute — sufficient for lighting.
@@ -115,11 +152,11 @@ def sun_direction_eci(t_hours):
     m = np.radians(357.52911 + 35999.05029 * t)
     # Equation of center [deg]
     c = (1.9146 - 0.004817 * t) * np.sin(m) + 0.019993 * np.sin(2 * m)
-    # Ecliptic longitude [rad]
-    lam = np.radians(l0 + c)
-    # Obliquity [rad]
-    eps = np.radians(23.439291 - 0.0130042 * t)
-    # ECI unit vector
+    # Ecliptic longitude [rad], from the equinox of date back to that of J2000,
+    # which is 0.43 degrees further in 1969 (5029.0966 arcseconds a century).
+    lam = np.radians(l0 + c - 5029.0966 / 3600 * t)
+    # Obliquity at J2000 [rad]
+    eps = np.radians(23.439291)
     x = np.cos(lam)
     y = np.cos(eps) * np.sin(lam)
     z = np.sin(eps) * np.sin(lam)

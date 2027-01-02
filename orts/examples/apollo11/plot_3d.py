@@ -323,7 +323,7 @@ def plot_spacecraft_view(d, earth_img, moon_img):
 
 
 if __name__ == "__main__":
-    sat, moon = load_data()
+    sat, moon = load_data(most=1200)
     d = compute_derived(sat, moon)
     earth_img, moon_img = (load_texture(path) for path in get_textures("low"))
 

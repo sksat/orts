@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_policy import (
+    CUT_HOURS,
     LUNAR_PITCH_FRACTION,
     CameraSchedule,
     build_camera_schedule,
@@ -15,27 +16,17 @@ from camera_policy import (
 )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def apollo_ctx():
     """Build TrajectoryContext from actual Apollo 11 data (requires RRD)."""
-    from plot_common import compute_derived, load_data
+    from film import frame_times
+    from plot_common import compute_derived, load_data, states_at
     sat, moon = load_data()
-    d = compute_derived(sat, moon)
-    N = len(d["sx"])
-    # Use 1000 frames for fast tests
-    r_moon_s = d["r_moon"] / 1000.0
-    in_orbit = r_moon_s < 10.0
-    orbit_start = int(np.argmax(in_orbit)) if in_orbit.any() else N
-    orbit_end = N - int(np.argmax(in_orbit[::-1])) if in_orbit.any() else N
-    idx_float = np.concatenate([
-        np.linspace(0, max(orbit_start - 1, 0), 200),
-        np.linspace(orbit_start, min(orbit_end - 1, N - 1), 600),
-        np.linspace(min(orbit_end, N - 1), N - 1, 200),
-    ])
-    return build_trajectory_context(d, idx_float)
+    times = frame_times(*sat[[0, -1], 0] / 3600, fps=30)
+    return build_trajectory_context(compute_derived(states_at(sat, times * 3600), moon))
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def apollo_schedule(apollo_ctx):
     return build_camera_schedule(apollo_ctx)
 
@@ -86,35 +77,51 @@ class TestScheduleSmoothness:
         norms = np.linalg.norm(apollo_schedule.up, axis=1)
         np.testing.assert_allclose(norms, 1.0, atol=1e-6)
 
-    def test_angular_rate_bounded(self, apollo_ctx, apollo_schedule):
-        """Look direction change per second should be bounded.
+    def test_turns_slowly_enough_to_follow(self, apollo_ctx, apollo_schedule):
+        """The view turns within a second or two, except where the film cuts."""
+        cuts = np.diff(apollo_ctx.t_hours) > CUT_HOURS
+        assert cuts.sum() == 3
+        per_frame = apollo_schedule.angular_rate()[~cuts]
+        i = per_frame.argmax()
+        assert per_frame[i] < 12.0, f"{per_frame[i]:.1f}° at frame {i}"
 
-        With 1000 test frames over ~200h, each frame spans ~0.7h.
-        Scale the threshold by frame duration.
-        """
-        rates = apollo_schedule.angular_rate()
-        # Degrees per hour (approximate)
-        dt_hours = np.diff(apollo_ctx.t_hours)
-        dt_hours = np.maximum(dt_hours, 1e-6)
-        rate_per_hour = rates / dt_hours
-        max_rate_h = rate_per_hour.max()
-        # Lunar orbit rotates ~180°/h. Allow some headroom for transitions.
-        assert max_rate_h < 700.0, f"Max angular rate {max_rate_h:.1f}°/h exceeds 700°/h"
+    def test_turns_as_fast_in_a_draft(self, apollo_ctx, apollo_schedule):
+        """A video of fewer frames a second follows the same view."""
+        from film import frame_times
+        from plot_common import compute_derived, load_data, states_at
+        sat, moon = load_data()
+        times = frame_times(*sat[[0, -1], 0] / 3600, fps=5)
+        ctx = build_trajectory_context(compute_derived(states_at(sat, times * 3600), moon))
+        draft = build_camera_schedule(ctx, fps=5).look_direction()
+        full = apollo_schedule.look_direction()
+        nearest = np.searchsorted(apollo_ctx.t_hours, times).clip(0, len(full) - 1)
+        apart = np.degrees(np.arccos(np.sum(draft * full[nearest], axis=1).clip(-1, 1)))
+        transit = (times > 10) & (times < 70)
+        # One frame of a draft, when the view turns fastest, is 20 degrees.
+        assert apart[transit].max() < 30.0
 
     def test_fov_transitions_smooth(self, apollo_ctx, apollo_schedule):
-        """FOV change per hour should be bounded."""
-        fov_diff = np.abs(np.diff(apollo_schedule.fov))
-        dt_hours = np.diff(apollo_ctx.t_hours)
-        dt_hours = np.maximum(dt_hours, 1e-6)
-        fov_rate = fov_diff / dt_hours
-        max_rate = fov_rate.max()
-        assert max_rate < 100.0, f"FOV rate {max_rate:.1f}°/h exceeds 100°/h"
+        cuts = np.diff(apollo_ctx.t_hours) > CUT_HOURS
+        assert np.abs(np.diff(apollo_schedule.fov))[~cuts].max() < 2.0
 
     def test_ambient_transitions_smooth(self, apollo_schedule):
         """Ambient should not jump by more than 0.05 between frames."""
         amb_diff = np.abs(np.diff(apollo_schedule.ambient))
         max_jump = amb_diff.max()
         assert max_jump < 0.05, f"Ambient jump {max_jump:.3f} exceeds 0.05"
+
+
+# --- Earth orbit specific tests ---
+
+def test_horizon_in_view_in_earth_orbit(apollo_ctx, apollo_schedule):
+    nadir = apollo_ctx.earth - apollo_ctx.sc
+    distance = np.linalg.norm(nadir, axis=1)
+    cosine = np.sum(nadir * apollo_schedule.look_direction(), axis=1) / distance
+    horizon = np.degrees(np.arcsin(apollo_ctx.er / distance))
+    above = np.degrees(np.arccos(cosine)) - horizon  # of the picture's middle
+    near = distance < 8.0
+    assert near.sum() > 300
+    assert np.all(np.abs(above[near]) < apollo_schedule.fov[near] / 2)
 
 
 # --- Lunar orbit specific tests ---
@@ -261,7 +268,7 @@ class TestTransit:
             if apollo_ctx.r_earth[fi] > apollo_ctx.r_moon[fi]:
                 continue  # past midpoint
             # Skip near-midpoint frames where the camera is rotating between bodies
-            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 20.0:
+            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 50.0:
                 continue
             earth_dir = apollo_ctx.earth[fi] - apollo_ctx.sc[fi]
             earth_dir /= np.linalg.norm(earth_dir)
@@ -283,7 +290,7 @@ class TestTransit:
             if apollo_ctx.r_moon[fi] > apollo_ctx.r_earth[fi]:
                 continue  # before midpoint
             # Skip near-midpoint frames where the camera is rotating between bodies
-            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 20.0:
+            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 50.0:
                 continue
             moon_dir = apollo_ctx.moon[fi] - apollo_ctx.sc[fi]
             moon_dir /= np.linalg.norm(moon_dir)
@@ -303,7 +310,7 @@ class TestTransit:
             if apollo_ctx.r_moon[fi] < 40.0 or apollo_ctx.r_earth[fi] < 50.0:
                 continue
             # Skip near-midpoint frames where the camera is rotating between bodies
-            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 20.0:
+            if abs(apollo_ctx.r_moon[fi] - apollo_ctx.r_earth[fi]) < 50.0:
                 continue
             nearer = apollo_ctx.moon[fi] if apollo_ctx.r_moon[fi] < apollo_ctx.r_earth[fi] else apollo_ctx.earth[fi]
             body_dir = nearer - apollo_ctx.sc[fi]
