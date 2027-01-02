@@ -138,7 +138,7 @@ def compute_derived(sat, moon):
 
 
 def sun_direction_eci(t_hours):
-    """Sun direction (unit vector) in ECI frame at epoch + t_hours.
+    """Sun direction (unit vector) in GCRS at epoch + t_hours.
 
     Port of arika::sun::sun_direction_eci (Meeus Ch.25).
     Accuracy ~1 arcminute — sufficient for lighting.
@@ -152,11 +152,11 @@ def sun_direction_eci(t_hours):
     m = np.radians(357.52911 + 35999.05029 * t)
     # Equation of center [deg]
     c = (1.9146 - 0.004817 * t) * np.sin(m) + 0.019993 * np.sin(2 * m)
-    # Ecliptic longitude [rad]
-    lam = np.radians(l0 + c)
-    # Obliquity [rad]
-    eps = np.radians(23.439291 - 0.0130042 * t)
-    # ECI unit vector
+    # Ecliptic longitude [rad], from the equinox of date back to that of J2000,
+    # which is 0.43 degrees further in 1969 (5029.0966 arcseconds a century).
+    lam = np.radians(l0 + c - 5029.0966 / 3600 * t)
+    # Obliquity at J2000 [rad]
+    eps = np.radians(23.439291)
     x = np.cos(lam)
     y = np.cos(eps) * np.sin(lam)
     z = np.sin(eps) * np.sin(lam)

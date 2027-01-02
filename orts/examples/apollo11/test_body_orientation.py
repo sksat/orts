@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from body_orientation import earth_to_gcrs, moon_to_gcrs
-from plot_common import load_data
+from plot_common import load_data, sun_direction_eci
 
 
 @pytest.fixture(scope="module")
@@ -36,3 +36,14 @@ def test_craft_is_above_the_published_place(recording, body, get, latitude, long
     x, y, z = to_gcrs(get / 3600).T @ position
     assert np.degrees(np.arctan2(z, np.hypot(x, y))) == pytest.approx(latitude, abs=0.05)
     assert np.degrees(np.arctan2(y, x)) == pytest.approx(longitude, abs=0.05)
+
+
+@pytest.mark.parametrize("t_hours, expected", [
+    # What `arika::sun::sun_direction_eci` gives.
+    (0.0, [-0.41086114, 0.83644242, 0.36270815]),
+    (100.0, [-0.47308709, 0.80829299, 0.35050113]),
+    (195.0, [-0.53013086, 0.77792555, 0.33733234]),
+])
+def test_sun_is_in_the_axes_of_the_trajectory(t_hours, expected):
+    # In those of 1969 it would be 7e-3 away.
+    np.testing.assert_allclose(sun_direction_eci(t_hours), expected, atol=1e-4)
