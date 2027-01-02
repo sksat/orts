@@ -11,6 +11,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `perturbations::ZonalGravity::of_body` は、火星・木星・土星・月の J2 の重力を、`Gcrs` で、その天体自身の
+  自転軸を使って計算する。`Gcrs` での `ZonalGravity::new` は地球の自転軸を使い、木星の軸とは 26° 違う。
+  地球以外の天体に使っていた場合は `of_body` に替える
 - 伝播の途中で、地球から月へのように中心天体を切り替えられるようになった。`orbital::BodyCentricState` は
   状態を中心天体と時刻と一緒に持ち、`relative_to` が別の天体から測った状態を返す。
   `orbital::central_body::SphereCrossing` は、天体を囲む球に軌道が入るところ、または出るところで
@@ -1307,6 +1310,8 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `rotation::body_orientation` と `rotation::model_for_body` は、木星と土星にも対応した
+  (`planets::rotation::JUPITER` と `SATURN`、IAU 2009)。Orekit との差は、木星が 0.005° 以内、土星が 0.001° 以内
 - `horizons::HorizonsEphemeris` は、天体ごとの JPL Horizons の表から作る `BodyEphemeris`。地球から見た月と
   太陽から見た地球のように、表ごとに原点の天体が違っていてもよく、どの天体から見たどの天体の位置と速度も
   返す。見出しにある天体が、渡したときに指定した天体と違う表は受け付けない

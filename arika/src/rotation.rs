@@ -12,7 +12,7 @@
 //! - [`crate::moon::rotation::MOON`] + [`crate::moon::moon_orientation`]
 //!   (libration-corrected variant, preferred for the Moon)
 //! - [`crate::sun::rotation::SUN`] (via [`crate::sun::SUN`] re-export)
-//! - [`crate::planets::rotation::MARS`]
+//! - [`crate::planets::rotation`]: Mars, Jupiter and Saturn
 //!
 //! The strict IAU 2006 CIO-based precession / nutation / ERA / polar motion
 //! chain lives under [`crate::earth::iau2006`] as a sibling to this dispatcher.
@@ -63,6 +63,8 @@ pub fn model_for_body(name: &str) -> Option<&'static IauRotationModel> {
         "earth" => Some(&crate::earth::rotation::EARTH),
         "moon" => Some(&crate::moon::MOON),
         "mars" => Some(&crate::planets::rotation::MARS),
+        "jupiter" => Some(&crate::planets::rotation::JUPITER),
+        "saturn" => Some(&crate::planets::rotation::SATURN),
         "sun" => Some(&crate::sun::SUN),
         _ => None,
     }
@@ -160,7 +162,7 @@ mod tests {
         // dispatch path (and naturally covers every body the dispatcher
         // knows about, without touching per-body module consts directly).
         let epoch = Epoch::from_gregorian(2024, 6, 15, 0, 0, 0.0).to_tdb();
-        for name in ["moon", "mars", "sun", "earth"] {
+        for name in ["moon", "mars", "sun", "earth", "jupiter", "saturn"] {
             let model = model_for_body(name).expect("known body");
             let q = model.orientation(&epoch);
             let rot = q.to_rotation_matrix();

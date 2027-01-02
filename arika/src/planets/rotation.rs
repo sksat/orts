@@ -1,7 +1,6 @@
 //! IAU 2009 WGCCRE rotation models for the planets.
 //!
-//! Currently only Mars has a populated entry; Jupiter / Saturn / Uranus /
-//! Neptune constants can be added later as needed.
+//! Mars, Jupiter and Saturn. The others can be added later as needed.
 
 use crate::rotation::IauRotationModel;
 
@@ -13,6 +12,29 @@ pub const MARS: IauRotationModel = IauRotationModel {
     delta1: -0.0609,
     w0: 176.630,
     wd: 350.89198226,
+};
+
+/// IAU 2009 rotation model for Jupiter: the pole without its periodic terms,
+/// which move it by up to 0.003°, and the rotation of its magnetic field
+/// (System III).
+pub const JUPITER: IauRotationModel = IauRotationModel {
+    alpha0: 268.056595,
+    alpha1: -0.006499,
+    delta0: 64.495303,
+    delta1: 0.002413,
+    w0: 284.95,
+    wd: 870.5360000,
+};
+
+/// IAU 2009 rotation model for Saturn, with the rotation of its magnetic field
+/// (System III).
+pub const SATURN: IauRotationModel = IauRotationModel {
+    alpha0: 40.589,
+    alpha1: -0.036,
+    delta0: 83.537,
+    delta1: -0.004,
+    w0: 38.90,
+    wd: 810.7939024,
 };
 
 #[cfg(test)]
