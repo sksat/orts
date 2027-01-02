@@ -10,12 +10,12 @@ use arika::earth::Geodetic;
 use arika::earth::eop::{GcrsEopStorage, NutationCorrections, PolarMotion, Ut1Offset};
 use arika::earth::transform::{EarthFixedTransform, EarthOrientation, EarthRotationPole};
 use arika::epoch::Epoch;
-use arika::frame::{Gcrs, Itrs, Vec3};
+use arika::frame::{Gcrs, Itrs, MeanEquinoxOfDate, Rotation, Vec3};
 use arika::moon::{moon_orientation, moon_position_eci};
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector3};
 use orts::orbital::OrbitalState;
 
-use crate::nasa::{Checkpoint, LANDING_SITE_RADIUS};
+use crate::nasa::{Checkpoint, LANDING_SITE, LANDING_SITE_RADIUS};
 
 /// UTC at ground elapsed time `get` [s]. Orients Earth.
 pub fn utc(get: f64) -> Epoch {
@@ -102,6 +102,13 @@ pub fn earth_pole(get: f64) -> Vector3<f64> {
     Gcrs::earth_pole(&utc(get)).into_inner()
 }
 
+/// Up at a latitude and longitude [deg] on the Moon, in its own axes.
+fn selenographic([latitude, longitude]: [f64; 2]) -> Vector3<f64> {
+    let (sin_lat, cos_lat) = latitude.to_radians().sin_cos();
+    let (sin_lon, cos_lon) = longitude.to_radians().sin_cos();
+    Vector3::new(cos_lat * cos_lon, cos_lat * sin_lon, sin_lat)
+}
+
 /// Up, east and north at `position`. North is that of Earth's equator.
 fn local_axes(position: &Vector3<f64>, get: f64) -> [Vector3<f64>; 3] {
     let up = position.normalize();
@@ -138,12 +145,8 @@ impl Craft {
             .to_ecef::<Itrs>()
             .into_inner(),
             _ => {
-                let equatorial = latitude.cos();
-                Vector3::new(
-                    equatorial * longitude.cos(),
-                    equatorial * longitude.sin(),
-                    latitude.sin(),
-                ) * (LANDING_SITE_RADIUS + altitude)
+                let up = selenographic([checkpoint.latitude, checkpoint.longitude]);
+                up * (LANDING_SITE_RADIUS + altitude)
             }
         };
         let position = body_to_gcrs(body, get) * fixed;
@@ -225,6 +228,40 @@ impl Craft {
     }
 }
 
+/// The platform that the guidance measures attitudes against, as it is aligned
+/// for lunar orbit: x is up at the landing site at the time of `orbit`, and z is
+/// forward in its plane. (The crew's "landing
+/// site" and "lift-off" REFSMMAT.)
+///
+/// From its axes to GCRS.
+pub fn platform(orbit: &Craft) -> UnitQuaternion<f64> {
+    let momentum = orbit.state.position().cross(orbit.state.velocity());
+    let x = body_to_gcrs(KnownBody::Moon, orbit.get) * selenographic(LANDING_SITE);
+    let z = momentum.cross(&x).normalize();
+    let axes = Matrix3::from_columns(&[x, z.cross(&x), z]);
+    UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(axes))
+}
+
+/// The angles of the platform's gimbals [deg], roll, pitch and yaw, at an
+/// attitude. Both are to GCRS.
+///
+/// The body turns from the platform by the pitch about y, then by the yaw about
+/// its own z, then by the roll about its own x.
+pub fn platform_angles(attitude: &UnitQuaternion<f64>, platform: &UnitQuaternion<f64>) -> [f64; 3] {
+    let [x, y, z] = [Vector3::x(), Vector3::y(), Vector3::z()]
+        .map(|axis| platform.inverse() * (attitude * axis));
+    [(-z.y).atan2(y.y), (-x.z).atan2(x.x), x.y.asin()].map(f64::to_degrees)
+}
+
+/// A vector in GCRS axes along those of the mean equator and equinox of 1970.0,
+/// which the guidance computer used.
+pub fn axes_of_1970(v: &Vector3<f64>) -> Vector3<f64> {
+    let epoch = Epoch::from_gregorian(1970, 1, 1, 0, 0, 0.0).to_tt();
+    Rotation::<Gcrs, MeanEquinoxOfDate>::iau1976_precession(&epoch)
+        .transform(&Vec3::from_raw(*v))
+        .into_inner()
+}
+
 /// Difference between two angles [deg], across the ±180° seam.
 pub fn angle_difference(a: f64, b: f64) -> f64 {
     (a - b + 540.0).rem_euclid(360.0) - 180.0
@@ -234,6 +271,19 @@ pub fn angle_difference(a: f64, b: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::flight::coast;
+
+    /// Turning by one angle at a time shows which axis and which way it is.
+    #[test]
+    fn platform_angles_are_the_turns_from_the_platform() {
+        let platform = UnitQuaternion::from_euler_angles(0.3, -0.8, 2.0);
+        let about = |axis, angle: f64| UnitQuaternion::from_axis_angle(&axis, angle.to_radians());
+        let [x, y, z] = [Vector3::x_axis(), Vector3::y_axis(), Vector3::z_axis()];
+        let attitude = platform * about(y, 130.0) * about(z, -20.0) * about(x, 75.0);
+        let angles = platform_angles(&attitude, &platform);
+        for (angle, expected) in angles.into_iter().zip([75.0, 130.0, -20.0]) {
+            assert!((angle - expected).abs() < 1e-9, "{angles:?}");
+        }
+    }
     use crate::nasa;
 
     #[test]
