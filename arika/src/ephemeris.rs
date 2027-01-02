@@ -36,8 +36,8 @@ impl core::error::Error for EphemerisUnavailable {}
 /// Positions and velocities of celestial bodies relative to one another, in
 /// GCRS axes. The origin is the central body asked for, not Earth.
 ///
-/// Implement this to supply positions from elsewhere, such as a
-/// `horizons::HorizonsTable` or a SPICE kernel.
+/// `horizons::HorizonsEphemeris` has them out of JPL's tables. Implement this to
+/// supply them from elsewhere, such as a SPICE kernel.
 pub trait BodyEphemeris: Send + Sync {
     /// Position of `body` relative to `central_body` \[km\]: the geometric one,
     /// without light time or aberration.
@@ -79,7 +79,7 @@ pub trait BodyEphemeris: Send + Sync {
 /// Good for the Moon: on one day in 2022 it was 5 km and 3 cm/s from JPL's
 /// DE441. Less so for the rest: the Sun from Earth was off by 17,000 km and
 /// 13 m/s that day, and Jupiter from the Sun by 980,000 km and 13 m/s on one in
-/// 2007, which is too much for a flyby. Supply an ephemeris of your own there.
+/// 2007, which is too much for a flyby: take `horizons::HorizonsEphemeris` there.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AnalyticalEphemeris;
 

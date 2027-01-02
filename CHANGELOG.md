@@ -1753,6 +1753,11 @@ section is subdivided by package.
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `horizons::HorizonsEphemeris` is a `BodyEphemeris` out of JPL Horizons tables, one
+  for each body. The tables may have different bodies at their origins, such as the
+  Moon from Earth and Earth from the Sun, and it then has each from each. A table
+  whose header names another body than it was given for is refused.
+- `horizons::HorizonsTable::interpolate` takes an epoch in any time scale.
 - `ephemeris::BodyEphemeris` gives the position and the velocity of one body
   relative to another. `ephemeris::AnalyticalEphemeris` implements it with the
   series of this crate, for the Sun, the Moon and Mercury to Saturn. Implement
@@ -1884,6 +1889,14 @@ section is subdivided by package.
   Non-degenerate orbits are unchanged. ([#359](https://github.com/sksat/orts/pull/359))
 
 #### Fixed
+- `horizons::HorizonsTable` no longer takes every table for UTC and equatorial
+  axes. Horizons writes the time scale, the axes and the units above the rows, and
+  the parser now reads them: a `JDTDB` table, which is what Horizons gives unless
+  asked otherwise, used to have everything off by TDB − UTC, which is 69 seconds
+  since 2017. A table in ecliptic axes, other units than km and km/s, or with
+  states corrected for light time is now an error and has to be exported again.
+  Between two rows with a leap second in between, `interpolate` is no longer up to
+  a second off.
 - `tle::parse` takes no data line for a name. Three lines opening with a
   line 2, or with a line 1 whose line 2 is missing, read as the element set on
   the next two lines, named after the data line. A line opening with `1 ` or
