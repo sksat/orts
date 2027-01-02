@@ -64,7 +64,7 @@ use arika::earth::{MU as MU_EARTH, R as R_EARTH};
 use arika::moon::MU as MU_MOON;
 use nalgebra::DVector;
 use orts::record::archetypes::OrbitalState as RecordOrbitalState;
-use orts::record::components::{BodyRadius, GravitationalParameter, Position3D};
+use orts::record::components::{BodyRadius, GravitationalParameter, Position3D, Quaternion4D};
 use orts::record::entity_path::EntityPath;
 use orts::record::recording::{Recording, SimMetadata};
 use orts::record::timeline::TimePoint;
@@ -77,6 +77,7 @@ use flight::{
 };
 use frames::{Craft, angle_difference, moon_position, utc};
 use nasa::{Checkpoint, Pericynthion};
+use sps::Firing;
 
 /// One number of the simulation against the published one.
 #[derive(Debug, Clone)]
@@ -250,6 +251,8 @@ struct Mission {
     checks: Vec<Check>,
     misses: Vec<Miss>,
     coasts: Coasts,
+    /// The LOI-1 burn.
+    insertion: Option<Firing>,
 }
 
 impl Mission {
@@ -386,7 +389,7 @@ impl Mission {
         from: &Craft,
         delta_v: nalgebra::Vector3<f64>,
         allowed: allowed::Engine,
-    ) -> Craft {
+    ) -> Firing {
         let published = burn.sps.expect("the engine fires this burn");
         let firing = burn
             .fire_sps(from, delta_v, Some(&mut self.track))
@@ -437,7 +440,7 @@ impl Mission {
                 self.check(event, quantity, pair, "deg", Some(allowed::GIMBAL));
             }
         }
-        firing.craft
+        firing
     }
 
     fn compare_orbit(
@@ -567,7 +570,9 @@ fn fly() -> Mission {
     mission.measure(&craft, &nasa::SEPARATION_IGNITION, Aim::Yes, true);
     let burn = nasa::SEPARATION;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = mission.fire_sps("separation", &burn, &craft, delta_v, allowed::SEPARATION);
+    let craft = mission
+        .fire_sps("separation", &burn, &craft, delta_v, allowed::SEPARATION)
+        .craft;
     mission.compare_pericynthion(
         "separation",
         &craft,
@@ -583,7 +588,9 @@ fn fly() -> Mission {
     let target = Craft::at(&nasa::LOI1_IGNITION);
     let delta_v = burn.aim(&craft, &[(target, 1.0)]);
     mission.compare_burn("MCC-2", &burn, &craft, delta_v, 0.1, [0.5; 3]);
-    let craft = mission.fire_sps("MCC-2", &burn, &craft, delta_v, allowed::MCC2);
+    let craft = mission
+        .fire_sps("MCC-2", &burn, &craft, delta_v, allowed::MCC2)
+        .craft;
     mission.compare_pericynthion("MCC-2", &craft, &nasa::PERICYNTHION_AFTER_MCC2, [4.0, 12.0]);
     let [_, docked] = burn.sps.expect("it fires MCC-2").mass_properties;
     mission.coasts.roll_overnight(&craft, &docked);
@@ -598,7 +605,9 @@ fn fly() -> Mission {
     );
     let burn = nasa::LOI1;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = mission.fire_sps("LOI-1", &burn, &craft, delta_v, allowed::LOI1);
+    let firing = mission.fire_sps("LOI-1", &burn, &craft, delta_v, allowed::LOI1);
+    let craft = firing.craft.clone();
+    mission.insertion = Some(firing);
     mission.compare(&craft, &nasa::LOI1_CUTOFF, allowed::LOI1_CUTOFF);
     mission.compare_orbit("LOI-1", &craft, nasa::ORBIT_AFTER_LOI1, 3.0);
 
@@ -606,7 +615,9 @@ fn fly() -> Mission {
     mission.compare(&craft, &nasa::LOI2_IGNITION, allowed::LOI2_IGNITION);
     let burn = nasa::LOI2;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = mission.fire_sps("LOI-2", &burn, &craft, delta_v, allowed::LOI2);
+    let craft = mission
+        .fire_sps("LOI-2", &burn, &craft, delta_v, allowed::LOI2)
+        .craft;
     mission.compare_orbit("LOI-2", &craft, nasa::ORBIT_AFTER_LOI2, 7.5);
     let [_, docked] = burn.sps.expect("it fires LOI-2").mass_properties;
     mission.coasts.orbit_moon(&craft, &docked);
@@ -625,7 +636,9 @@ fn fly() -> Mission {
     let midcourse = Craft::at(&nasa::MCC5_IGNITION);
     let delta_v = burn.aim(&craft, &[(midcourse, 30.0), (entry.clone(), 1.0)]);
     mission.compare_burn("TEI", &burn, &craft, delta_v, 5.0, [9.0, 60.0, 25.0]);
-    let craft = mission.fire_sps("TEI", &burn, &craft, delta_v, allowed::TEI);
+    let craft = mission
+        .fire_sps("TEI", &burn, &craft, delta_v, allowed::TEI)
+        .craft;
     // The comparison above is of the places where the two ignited. This one is
     // at the same time, like all the others.
     let then = mission.at(&craft, published.get);
@@ -741,6 +754,20 @@ fn report_coasts(coasts: &Coasts) {
          {:.0} deg and back",
         coasts.swing
     );
+    let [pitch, yaw] = coasts.rest.antenna;
+    let (_, [planned_pitch, planned_yaw]) = nasa::REST_ANTENNA;
+    println!(
+        "the rest period: the antenna finds Earth at pitch {pitch:.1} and yaw {yaw:.1} deg \
+         (the flight plan has {planned_pitch} and {planned_yaw} deg)"
+    );
+    let off = coasts.rest.off.into_iter().fold(0.0, f64::max);
+    let [begin, end] = nasa::REST;
+    println!(
+        "the rest period: {off:.1} deg off at most about any axis, with a pulse every {:.0} s \
+         on average (the autopilot was to allow {} deg)",
+        (end - begin) / coasts.rest.pulses as f64,
+        nasa::REST_DEADBAND
+    );
 }
 
 /// The states to record: about one per [`output_interval`], and the last one.
@@ -760,8 +787,8 @@ fn thinned(track: &Track) -> Vec<&Craft> {
     kept
 }
 
-/// Everything in Earth-centred coordinates, over ground elapsed time.
-fn record(track: &Track) -> Recording {
+/// A recording in Earth-centred coordinates, over ground elapsed time.
+fn recording() -> Recording {
     let mut rec = Recording::new();
     let earth = EntityPath::celestial_body("earth");
     rec.log_static(&earth, &GravitationalParameter(MU_EARTH));
@@ -769,15 +796,6 @@ fn record(track: &Track) -> Recording {
     let moon = EntityPath::celestial_body("moon");
     rec.log_static(&moon, &GravitationalParameter(MU_MOON));
     rec.log_static(&moon, &BodyRadius(KnownBody::Moon.properties().radius));
-
-    let spacecraft = EntityPath::parse("/world/sat/apollo11");
-    for craft in thinned(track) {
-        let time = TimePoint::new().with_sim_time(craft.get);
-        let state = craft.relative_to(KnownBody::Earth).state;
-        let state = RecordOrbitalState::new(*state.position(), *state.velocity());
-        rec.log_orbital_state(&spacecraft, &time, &state);
-        rec.log_temporal(&moon, &time, &Position3D(moon_position(craft.get)));
-    }
     rec.metadata = SimMetadata {
         epoch_jd: Some(utc(0.0).jd()),
         mu: Some(MU_EARTH),
@@ -789,6 +807,53 @@ fn record(track: &Track) -> Recording {
     rec
 }
 
+/// Add where the spacecraft is, under `name`. Gives what to add more to.
+fn log(rec: &mut Recording, name: &str, craft: &Craft) -> (EntityPath, TimePoint) {
+    let spacecraft = EntityPath::parse(&format!("/world/sat/{name}"));
+    let time = TimePoint::new().with_sim_time(craft.get);
+    let state = craft.relative_to(KnownBody::Earth).state;
+    let state = RecordOrbitalState::new(*state.position(), *state.velocity());
+    rec.log_orbital_state(&spacecraft, &time, &state);
+    (spacecraft, time)
+}
+
+/// The whole flight.
+fn record(track: &Track) -> Recording {
+    let mut rec = recording();
+    let moon = EntityPath::celestial_body("moon");
+    for craft in thinned(track) {
+        let (_, time) = log(&mut rec, "apollo11", craft);
+        rec.log_temporal(&moon, &time, &Position3D(moon_position(craft.get)));
+    }
+    rec
+}
+
+/// Where the attitude was simulated, as a spacecraft each: the LOI-1 burn, the
+/// roll in the second night as in [`Coasts::roll`], and the rest in lunar orbit.
+fn record_attitudes(mission: &Mission) -> Recording {
+    let mut rec = recording();
+    let insertion = mission.insertion.as_ref().expect("LOI-1 was fired");
+    let [settled, pulse_left] = &mission.coasts.roll_motion;
+    let moon = EntityPath::celestial_body("moon");
+    for (name, motion) in [
+        ("loi1", &insertion.motion),
+        ("roll_settled", settled),
+        ("roll_pulse_left", pulse_left),
+        ("rest", &mission.coasts.rest.motion),
+    ] {
+        for (craft, attitude) in motion {
+            let (spacecraft, time) = log(&mut rec, name, craft);
+            let [x, y, z, w] = attitude.coords.into();
+            let attitude = Quaternion4D(nalgebra::Vector4::new(w, x, y, z));
+            rec.log_temporal(&spacecraft, &time, &attitude);
+            if craft.body == KnownBody::Moon {
+                rec.log_temporal(&moon, &time, &Position3D(moon_position(craft.get)));
+            }
+        }
+    }
+    rec
+}
+
 fn main() {
     println!("Apollo 11, from the launch pad to the entry interface");
     println!();
@@ -796,7 +861,10 @@ fn main() {
     report_misses(&mission.misses);
     report(&mission.checks);
     report_coasts(&mission.coasts);
-    let recording = record(&mission.track);
+    let recordings = [
+        (record(&mission.track), "apollo11.rrd"),
+        (record_attitudes(&mission), "apollo11_attitude.rrd"),
+    ];
     assert!(
         mission.checks.iter().all(Check::passes),
         "the flight is further from the published one than allowed"
@@ -806,12 +874,12 @@ fn main() {
     // looking at the trajectory, so it is gated rather than making the example
     // require the `rerun` feature.
     #[cfg(feature = "rerun")]
-    {
-        let path = "orts/examples/apollo11/apollo11.rrd";
-        orts::record::rerun_export::save_as_rrd(&recording, "orts-apollo11", path).unwrap();
+    for (recording, name) in &recordings {
+        let path = format!("orts/examples/apollo11/{name}");
+        orts::record::rerun_export::save_as_rrd(recording, "orts-apollo11", &path).unwrap();
         println!();
         println!("Saved to {path} (open with: rerun {path})");
     }
     #[cfg(not(feature = "rerun"))]
-    drop(recording);
+    drop(recordings);
 }

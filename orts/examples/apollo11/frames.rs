@@ -253,6 +253,19 @@ pub fn platform_angles(attitude: &UnitQuaternion<f64>, platform: &UnitQuaternion
     [(-z.y).atan2(y.y), (-x.z).atan2(x.x), x.y.asin()].map(f64::to_degrees)
 }
 
+/// The attitude at the angles of the platform's gimbals: the other way round of
+/// [`platform_angles`].
+pub fn attitude_at(
+    [roll, pitch, yaw]: [f64; 3],
+    platform: &UnitQuaternion<f64>,
+) -> UnitQuaternion<f64> {
+    let about = |axis, angle: f64| UnitQuaternion::from_axis_angle(&axis, angle.to_radians());
+    platform
+        * about(Vector3::y_axis(), pitch)
+        * about(Vector3::z_axis(), yaw)
+        * about(Vector3::x_axis(), roll)
+}
+
 /// A vector in GCRS axes along those of the mean equator and equinox of 1970.0,
 /// which the guidance computer used.
 pub fn axes_of_1970(v: &Vector3<f64>) -> Vector3<f64> {
@@ -283,6 +296,7 @@ mod tests {
         for (angle, expected) in angles.into_iter().zip([75.0, 130.0, -20.0]) {
             assert!((angle - expected).abs() < 1e-9, "{angles:?}");
         }
+        assert!(attitude_at([75.0, 130.0, -20.0], &platform).angle_to(&attitude) < 1e-9);
     }
     use crate::nasa;
 

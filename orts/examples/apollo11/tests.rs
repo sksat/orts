@@ -15,16 +15,28 @@ fn the_flight_agrees_with_nasa() {
     assert!(off.is_empty(), "{off:#?}");
 
     report_coasts(&mission.coasts);
+    for off in mission.coasts.rest.off {
+        assert!(
+            (nasa::REST_DEADBAND - 1.0..nasa::REST_DEADBAND + 0.5).contains(&off),
+            "{off}°"
+        );
+    }
     let Coasts {
         roll: [settled, pulse_left],
         between_pulses: [half, all],
         swing,
+        rest,
+        ..
     } = mission.coasts;
     assert!(settled < pulse_left && pulse_left < nasa::NIGHT_ROLL_WITHIN);
     // The report infers them from twice the torque that acts.
     let [_, inferred] = nasa::BETWEEN_PULSES;
     assert!(inferred < half && half < all && all < 4.0 * inferred);
     assert!(swing < 45.0);
+    // The flight plan has whole degrees, for the orbit it expected.
+    for (angle, planned) in rest.antenna.into_iter().zip(nasa::REST_ANTENNA.1) {
+        assert!((angle - planned).abs() < 1.5, "{:?}°", rest.antenna);
+    }
 
     // The track is what the recording shows: one flight, without gaps or jumps.
     let track = &mission.track;

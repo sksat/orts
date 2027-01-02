@@ -1,8 +1,9 @@
 //! The attitude between the burns: the slow roll that evened out the Sun's heat,
-//! and the docked spacecraft in the Moon's gravity.
+//! and the docked spacecraft in the Moon's gravity, held or let go.
 //!
 //! Body axes and the origin of positions are those of [`sps`](crate::sps).
 
+use arika::body::KnownBody;
 use arika::frame::Gcrs;
 use nalgebra::{UnitQuaternion, Vector3};
 use orts::attitude::AttitudeState;
@@ -15,8 +16,8 @@ use orts::spacecraft::{
 };
 use utsuroi::{Integrator, Rk4};
 
-use crate::flight::coast;
-use crate::frames::Craft;
+use crate::flight::{Motion, coast};
+use crate::frames::{self, Craft};
 use crate::nasa::{self, MassRow, rcs, sps::GIMBAL_STATION};
 use crate::sps::{mass_properties, spacecraft};
 
@@ -150,6 +151,7 @@ pub const ROLL_RATE: f64 = 0.3;
 
 /// A spacecraft on its way, turning.
 pub struct Drift {
+    from: Craft,
     mass_properties: MassProperties,
     dynamics: SpacecraftDynamics<PointMass, Gcrs>,
     state: AugmentedState<SpacecraftState<Gcrs>>,
@@ -183,11 +185,16 @@ impl Drift {
             mass,
         });
         Self {
+            from: from.clone(),
             mass_properties,
             dynamics,
             state,
             elapsed: 0.0,
         }
+    }
+
+    pub fn craft(&self) -> Craft {
+        self.from.later(self.elapsed, &self.state.plant.orbit)
     }
 
     pub fn attitude(&self) -> UnitQuaternion<f64> {
@@ -292,11 +299,12 @@ fn ecliptic_north() -> Vector3<f64> {
 }
 
 /// Roll with the nose to the north of the ecliptic from `from` until `until`,
-/// with all jets off: how far the nose is from there at most [deg].
+/// with all jets off: how far the nose is from there at most [deg], and the
+/// motion.
 ///
 /// Before the roll, the crew waited for the rates to settle. `left` are jets
 /// whose last pulse, one of the shortest, is still in them.
-pub fn roll_through(from: &Craft, until: f64, row: &MassRow, left: &[Jet]) -> f64 {
+pub fn roll_through(from: &Craft, until: f64, row: &MassRow, left: &[Jet]) -> (f64, Motion) {
     let north = ecliptic_north();
     let attitude = UnitQuaternion::face_towards(&north, &Vector3::x())
         * UnitQuaternion::face_towards(&Vector3::x(), &-Vector3::z()).inverse();
@@ -304,11 +312,13 @@ pub fn roll_through(from: &Craft, until: f64, row: &MassRow, left: &[Jet]) -> f6
     drift.pulse(left, rcs::SHORTEST_PULSE);
     drift.roll();
     let mut farthest: f64 = 0.0;
+    let mut motion = vec![(drift.craft(), drift.attitude())];
     drift.float(until - from.get - drift.elapsed, |drift| {
         let nose = drift.attitude() * Vector3::x();
         farthest = farthest.max(nose.angle(&north).to_degrees());
+        motion.push((drift.craft(), drift.attitude()));
     });
-    farthest
+    (farthest, motion)
 }
 
 /// The attitude with the nose `off` [deg] from straight down towards where the
@@ -357,6 +367,65 @@ pub fn swing(from: &Craft, row: &MassRow) -> f64 {
     farthest
 }
 
+/// The attitude of the rest period in lunar orbit.
+fn rest_attitude(after_loi2: &Craft) -> UnitQuaternion<f64> {
+    let nasa::PlatformAngles { platform, angles } = nasa::REST_ATTITUDE;
+    frames::attitude_at(angles, &frames::platform(&coast(after_loi2, platform)))
+}
+
+/// Pitch and yaw [deg] at which the high gain antenna finds Earth, as in
+/// [`nasa::REST_ANTENNA`].
+fn antenna_to_earth(craft: &Craft, attitude: &UnitQuaternion<f64>) -> [f64; 2] {
+    let craft = craft.relative_to(KnownBody::Earth);
+    let earth = attitude.inverse() * -craft.state.position().normalize();
+    let yaw = earth.y.atan2(earth.x).to_degrees().rem_euclid(360.0);
+    [(-earth.z).asin().to_degrees(), yaw]
+}
+
+/// The rest period in lunar orbit, with the attitude held as it was.
+#[derive(Debug, Clone, Default)]
+pub struct Rest {
+    /// See [`antenna_to_earth`] \[deg\].
+    pub antenna: [f64; 2],
+    /// How far the spacecraft turned at most about each axis that the autopilot
+    /// controls [deg].
+    pub off: [f64; 3],
+    /// How often the autopilot fired.
+    pub pulses: usize,
+    pub motion: Motion,
+}
+
+pub fn rest(after_loi2: &Craft, row: &MassRow) -> Rest {
+    let [begin, end] = nasa::REST;
+    let attitude = rest_attitude(after_loi2);
+    let hold = Hold {
+        attitude,
+        deadband: nasa::REST_DEADBAND,
+        quads: &[A, D],
+    };
+    let mut drift = Drift::new(&coast(after_loi2, begin), row, attitude);
+    let (when, _) = nasa::REST_ANTENNA;
+    let mut rest = Rest {
+        antenna: antenna_to_earth(&coast(after_loi2, when), &attitude),
+        motion: vec![(drift.craft(), drift.attitude())],
+        ..Rest::default()
+    };
+    let to_quads = quad_axes().inverse();
+    let mut looks = 0;
+    drift.hold(&hold, end - begin, |drift, fired| {
+        rest.pulses += fired.into_iter().filter(|&fired| fired).count();
+        let off = to_quads * (attitude.inverse() * drift.attitude()).scaled_axis();
+        for (most, off) in rest.off.iter_mut().zip(off.iter()) {
+            *most = most.max(off.to_degrees().abs());
+        }
+        looks += 1;
+        if looks % 10 == 0 {
+            rest.motion.push((drift.craft(), drift.attitude()));
+        }
+    });
+    rest
+}
+
 /// What the attitude does between the burns, each as the least and the most of
 /// what the unknowns allow.
 #[derive(Debug, Clone, Default)]
@@ -368,6 +437,9 @@ pub struct Coasts {
     pub between_pulses: [f64; 2],
     /// See [`swing`] \[deg\].
     pub swing: f64,
+    /// Of the two in `roll`.
+    pub roll_motion: [Motion; 2],
+    pub rest: Rest,
 }
 
 impl Coasts {
@@ -378,7 +450,13 @@ impl Coasts {
         let roll = |left: &[Jet]| roll_through(&start, end, row, left);
         // One jet at a time was used to settle the rates.
         let jets = [A, B].into_iter().flat_map(|q| [(q, Forward), (q, Aft)]);
-        self.roll = [roll(&[]), jets.map(|jet| roll(&[jet])).fold(0.0, f64::max)];
+        let worst = jets
+            .map(|jet| roll(&[jet]))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("there are four of them");
+        let [settled, worst] = [roll(&[]), worst];
+        self.roll = [settled.0, worst.0];
+        self.roll_motion = [settled.1, worst.1];
     }
 
     /// Docked, in lunar orbit.
@@ -386,6 +464,7 @@ impl Coasts {
         let quads: [&[Quad]; 2] = [&[C, D], &[A, B, C, D]];
         self.between_pulses = quads.map(|quads| between_pulses(after_loi2, row, quads));
         self.swing = swing(after_loi2, row);
+        self.rest = rest(after_loi2, row);
     }
 }
 
@@ -542,7 +621,7 @@ mod tests {
             (&[(B, Aft)], 7.073),
         ];
         for (left, expected) in expected {
-            let farthest = roll_through(&start, start.get + 20_000.0, &after(MCC2), left);
+            let (farthest, _) = roll_through(&start, start.get + 20_000.0, &after(MCC2), left);
             assert!(
                 (farthest - expected).abs() < 0.02,
                 "{left:?}: {farthest}°, not {expected}°"

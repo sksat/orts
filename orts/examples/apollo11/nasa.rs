@@ -643,6 +643,24 @@ pub const NIGHT_ROLL_WITHIN: f64 = 10.0;
 /// the actual one (MR section 8.6.4).
 pub const BETWEEN_PULSES: [f64; 2] = [15.0, 18.0];
 
+/// The rest period before the landing [s]: from when the ground asked for
+/// [`REST_DEADBAND`] to when it woke the crew (*Apollo Flight Journal*).
+pub const REST: [f64; 2] = [get(84, 36, 43.0), get(93, 33, 4.0)];
+/// The attitude held against the stars in it, which the command module pilot
+/// reported at 83:00:54 (*Apollo Flight Journal*), the same as in the Flight Plan.
+pub const REST_ATTITUDE: PlatformAngles = PlatformAngles {
+    platform: LANDING,
+    angles: [82.0, 229.0, 0.0],
+};
+/// Pitch and yaw [deg] at which the high gain antenna finds Earth in that
+/// attitude, and when (Flight Plan p. 3-54). Yaw is from the nose about the
+/// body's z axis, pitch from there to its −z axis.
+pub const REST_ANTENNA: (f64, [f64; 2]) = (get(83, 8, 0.0), [8.0, 270.0]);
+/// How far the autopilot let the spacecraft turn from there about each axis
+/// [deg]: asked for by the ground at 84:36:25, instead of 5°. It also saw that
+/// the jets of quads B and C were not in use.
+pub const REST_DEADBAND: f64 = 10.0;
+
 /// Apocynthion and pericynthion altitude after each insertion burn [km] (MR
 /// Table 7-V).
 pub const ORBIT_AFTER_LOI1: [f64; 2] = [169.7 * NMI, 60.0 * NMI];
