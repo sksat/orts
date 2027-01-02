@@ -203,7 +203,7 @@ pub fn fire(
     // In GCRS axes, as the craft turns under it.
     let mut steering = Vector3::zeros();
     let mut gained = Vector3::zeros();
-    let mut gimbal = Vec::with_capacity(commands);
+    let mut gimbal = vec![(0.0, indicated(&slope))];
     for command in 0..commands {
         let [start, end] = [command, command + 1].map(time);
         let plant = &state.plant;
@@ -231,14 +231,20 @@ pub fn fire(
             here.inertia[(1, 1)] * angular_acceleration.y,
         ) / leverage;
         trim += lean * (trim_rate * (end - start));
-        slope = reach(&slope, &(trim + lean), end - start);
-        gimbal.push((start, indicated(&slope)));
+        let reached = reach(&slope, &(trim + lean), end - start);
+        // The swing within a step is not followed: held halfway instead of at
+        // its end, the angles compared with NASA's change by 0.002° at most.
+        let halfway = (slope + reached) / 2.0;
+        slope = reached;
+        gimbal.push((end, indicated(&slope)));
 
-        let before = acceleration(plant, &slope);
-        dynamics.replace_model("thruster_assembly", Box::new(engine_along(&slope)));
+        let before = acceleration(plant, &halfway);
+        dynamics
+            .replace_model("thruster_assembly", Box::new(engine_along(&halfway)))
+            .expect("the engine is registered under this name");
         state = Rk4.integrate(&dynamics, state, start, end, end - start, |_, _| {});
         // The accelerometers' sum.
-        gained += (before + acceleration(&state.plant, &slope)) * ((end - start) / 2.0);
+        gained += (before + acceleration(&state.plant, &halfway)) * ((end - start) / 2.0);
         wanted = UnitQuaternion::from_scaled_axis(steering * (end - start)) * wanted;
 
         if let Some(track) = &mut track
