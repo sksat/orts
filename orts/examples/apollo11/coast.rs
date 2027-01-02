@@ -62,7 +62,7 @@ const JETS: [Jet; 16] = {
 
 /// From the axes through the quads, which the autopilot controls about, to the
 /// body's.
-fn quad_axes() -> UnitQuaternion<f64> {
+pub fn quad_axes() -> UnitQuaternion<f64> {
     UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -rcs::QUAD_ROTATION.to_radians())
 }
 

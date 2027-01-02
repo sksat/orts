@@ -240,7 +240,11 @@ fn rate_to_reach(attitude: f64, rate: f64, deadband: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::{UnitQuaternion, Vector3};
+
     use super::*;
+    use crate::coast::quad_axes;
+    use crate::frames::attitude_at;
 
     const ALL: [Quad; 4] = [A, B, C, D];
 
@@ -282,6 +286,24 @@ mod tests {
         let (rate, pulse) = cycle(11);
         assert!((rate - 10.0).abs() < 0.2, "{rate} steps/s");
         assert!(pulse.is_some());
+    }
+
+    /// Against the attitudes that the gimbals are at.
+    #[test]
+    fn turns_of_the_gimbals_are_turns_about_the_jets() {
+        let platform = UnitQuaternion::from_euler_angles(0.3, -0.8, 2.0);
+        let angles = [82.0, 229.0, 35.0];
+        let autopilot = Autopilot::new(angles, 0.5, &ALL, [1.0; 3]);
+        let attitude = attitude_at(angles, &platform);
+        for gimbal in 0..3 {
+            let mut turn = [0.0; 3];
+            turn[gimbal] = 0.01;
+            let after = attitude_at([0, 1, 2].map(|i| angles[i] + turn[i]), &platform);
+            let turned = quad_axes().inverse() * (attitude.inverse() * after).scaled_axis();
+            let about = Vector3::from(autopilot.about_jets(turn));
+            let off = (about - turned.map(f64::to_degrees)).norm();
+            assert!(off < 1e-5, "gimbal {gimbal}: {about} and {turned}");
+        }
     }
 
     /// At the corners of the regions that the source draws, and to both sides of
