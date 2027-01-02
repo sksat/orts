@@ -529,12 +529,25 @@ mod tests {
     }
 
     /// Without torque, the roll is a free rotation. The numbers come from
-    /// Euler's equations written out in Python.
+    /// Euler's equations written out in Python, with the jets' torques from where
+    /// they are.
     #[test]
     fn the_nose_wanders_as_euler_says() {
         let start = Craft::at(&MCC2_IGNITION);
-        let wander = |left: &[Jet]| roll_through(&start, start.get + 20_000.0, &after(MCC2), left);
-        assert!((wander(&[]) - 2.896).abs() < 0.05, "{}", wander(&[]));
+        let expected: [(&[Jet], f64); 5] = [
+            (&[], 2.896),
+            (&[(A, Forward)], 4.637),
+            (&[(A, Aft)], 7.026),
+            (&[(B, Forward)], 3.704),
+            (&[(B, Aft)], 7.073),
+        ];
+        for (left, expected) in expected {
+            let farthest = roll_through(&start, start.get + 20_000.0, &after(MCC2), left);
+            assert!(
+                (farthest - expected).abs() < 0.02,
+                "{left:?}: {farthest}°, not {expected}°"
+            );
+        }
     }
 
     /// A rod let go upright in a round orbit, without turning, swings up to
