@@ -11,7 +11,8 @@ use crate::eclipse::{OccultingBody, default_occulters};
 use crate::model::{HasAttitude, HasFrame, HasMass, HasOrbit, Model};
 
 use super::lit_region::{MIN_FORCE_COSINE, lit_region};
-use super::{ExternalLoads, SpacecraftShape, SurfacePanel};
+use super::mass_properties::center_of_mass;
+use super::{ExternalLoads, MassPropertiesTable, SpacecraftShape, SurfacePanel};
 use crate::model::SurfaceLoad;
 
 /// Radiation-pressure force on one flat panel [N, body frame].
@@ -83,6 +84,8 @@ pub struct PanelSrp {
     /// its direction. Geocentric by default; [`Self::for_body`] replaces it,
     /// the same way [`crate::perturbations::SolarRadiationPressure`] does.
     sun_position_fn: crate::perturbations::SunPositionFn,
+    /// Those of the spacecraft the panels are on.
+    mass_properties: Option<MassPropertiesTable>,
 }
 
 impl PanelSrp {
@@ -123,6 +126,7 @@ impl PanelSrp {
             occulters: vec![OccultingBody::central(R_EARTH, CENTRAL_SHADOW_MODEL)],
             central_shadow_model: CENTRAL_SHADOW_MODEL,
             sun_position_fn: std::sync::Arc::new(sun::sun_position_eci),
+            mass_properties: None,
         }
     }
 
@@ -158,6 +162,7 @@ impl PanelSrp {
                 shape,
                 occulters: Vec::new(),
                 central_shadow_model: CENTRAL_SHADOW_MODEL,
+                mass_properties: None,
                 sun_position_fn: std::sync::Arc::new(|_| {
                     arika::frame::Vec3::from_raw(Vector3::zeros())
                 }),
@@ -170,6 +175,7 @@ impl PanelSrp {
             shape,
             occulters: default_occulters(body, CENTRAL_SHADOW_MODEL),
             central_shadow_model: CENTRAL_SHADOW_MODEL,
+            mass_properties: None,
             sun_position_fn: std::sync::Arc::new(move |epoch: &Epoch<arika::epoch::Tdb>| {
                 sun::sun_position_from_body(body, epoch)
                     .expect("the same body was accepted at construction")
@@ -207,6 +213,7 @@ impl PanelSrp {
             occulters: Vec::new(),
             central_shadow_model: CENTRAL_SHADOW_MODEL,
             sun_position_fn: std::sync::Arc::new(sun::sun_position_eci),
+            mass_properties: None,
         }
     }
 
@@ -315,6 +322,7 @@ impl PanelSrp {
                     .transform(&arika::frame::Vec3::<F>::from_raw(s_hat))
                     .into_inner();
 
+                let center_of_mass = center_of_mass(&self.mass_properties, mass);
                 let mut total_force_body = Vector3::zeros(); // [N]
                 let mut total_torque_body = Vector3::zeros(); // [N·m]
 
@@ -337,7 +345,7 @@ impl PanelSrp {
                     let force = panel_force(panel, &s_body, base_pressure) * lit.fraction;
 
                     total_force_body += force;
-                    total_torque_body += lit.centroid.cross(&force);
+                    total_torque_body += (lit.centroid - center_of_mass).cross(&force);
                     if let Some(surface) = surface.as_deref_mut()
                         && force != Vector3::zeros()
                     {
@@ -374,6 +382,10 @@ impl<F: EphemerisFrameBridge, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + 
 {
     fn name(&self) -> &str {
         "panel_srp"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = Some(mass_properties.clone());
     }
 
     fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<F> {

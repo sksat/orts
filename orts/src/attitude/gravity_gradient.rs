@@ -3,7 +3,8 @@ use arika::frame::{self, Vec3};
 use nalgebra::{Matrix3, Vector3};
 
 use crate::model::ExternalLoads;
-use crate::model::{HasAttitude, HasFrame, HasOrbit, Model};
+use crate::model::{HasAttitude, HasFrame, HasMass, HasOrbit, Model};
+use crate::spacecraft::MassPropertiesTable;
 
 use super::state::AttitudeState;
 
@@ -55,11 +56,11 @@ impl GravityGradientTorque {
 ///
 /// Shared between decoupled (`GravityGradientTorque`) and coupled
 /// (`CoupledGravityGradient`) implementations.
-pub(crate) fn gravity_gradient_torque_vector(
+pub(crate) fn gravity_gradient_torque_vector<F: frame::Eci>(
     mu: f64,
     inertia: &Matrix3<f64>,
     r_eci: &Vector3<f64>,
-    inertial_to_body: arika::frame::Rotation<frame::SimpleEci, arika::frame::Body>,
+    inertial_to_body: arika::frame::Rotation<F, arika::frame::Body>,
 ) -> Vector3<f64> {
     let r_mag = r_eci.magnitude();
     if r_mag < 1e-10 {
@@ -68,7 +69,7 @@ pub(crate) fn gravity_gradient_torque_vector(
 
     // Transform position to body frame: r_body = R_bi * r_eci
     let r_body = inertial_to_body
-        .transform(&Vec3::<frame::SimpleEci>::from_raw(*r_eci))
+        .transform(&Vec3::<F>::from_raw(*r_eci))
         .into_inner();
 
     // τ_gg = (3μ / r⁵) (r_body × (I · r_body))
@@ -96,27 +97,37 @@ impl GravityGradientTorque {
 /// from the state via `HasOrbit`, making it suitable for `SpacecraftDynamics`.
 pub struct CoupledGravityGradient {
     mu: f64,
-    inertia: Matrix3<f64>,
+    mass_properties: MassPropertiesTable,
 }
 
 impl CoupledGravityGradient {
-    /// Create with gravitational parameter and inertia tensor.
-    pub fn new(mu: f64, inertia: Matrix3<f64>) -> Self {
-        Self { mu, inertia }
+    /// Create with the gravitational parameter of the body at the origin of the
+    /// state's positions, and an inertia tensor or a [`MassPropertiesTable`].
+    ///
+    /// Registered with a
+    /// [`SpacecraftDynamics`](crate::spacecraft::SpacecraftDynamics), it takes
+    /// over the table of that one.
+    pub fn new(mu: f64, mass_properties: impl Into<MassPropertiesTable>) -> Self {
+        Self {
+            mu,
+            mass_properties: mass_properties.into(),
+        }
     }
 }
 
-impl<S: HasFrame<Frame = arika::frame::SimpleEci> + HasAttitude + HasOrbit> Model<S>
-    for CoupledGravityGradient
-{
+impl<S: HasAttitude + HasOrbit + HasMass> Model<S> for CoupledGravityGradient {
     fn name(&self) -> &str {
         "gravity_gradient"
     }
 
-    fn eval(&self, _t: f64, state: &S, _epoch: Option<&Epoch>) -> ExternalLoads {
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = mass_properties.clone();
+    }
+
+    fn eval(&self, _t: f64, state: &S, _epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {
         let torque = gravity_gradient_torque_vector(
             self.mu,
-            &self.inertia,
+            &self.mass_properties.at(state.mass()).inertia,
             state.orbit().position(),
             state.attitude_from_inertial(),
         );

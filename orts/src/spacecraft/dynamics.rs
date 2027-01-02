@@ -6,10 +6,9 @@ use crate::model::{EvalSegment, HasAttitude, Model, SurfaceLoad, eval_maybe_in_s
 use crate::orbital::gravity::GravityField;
 use arika::epoch::Epoch;
 use arika::frame::{Eci, SimpleEci};
-use nalgebra::Matrix3;
 use utsuroi::{DynamicalSystem, SegmentContext};
 
-use super::{ExternalLoads, PropellantPool, SpacecraftState};
+use super::{ExternalLoads, MassPropertiesTable, PropellantPool, SpacecraftState};
 
 /// Coupled orbit-attitude dynamics for a rigid spacecraft.
 ///
@@ -28,13 +27,14 @@ use super::{ExternalLoads, PropellantPool, SpacecraftState};
 ///
 /// Equations of motion:
 /// - Translation: dr/dt = v, dv/dt = a_gravity + Σ a_loads
-/// - Rotation: dq/dt = ½ q ⊗ (0,ω), dω/dt = I⁻¹(τ − ω × Iω)
+/// - Rotation: dq/dt = ½ q ⊗ (0,ω), dω/dt = I⁻¹(τ − ω × Iω), with I at the
+///   mass of the moment. The terms of a mass that flows out, `-İω` and the
+///   angular momentum in the exhaust, are left out.
 /// - Auxiliary: daux/dt from registered effectors
 pub struct SpacecraftDynamics<G: GravityField, F: Eci = SimpleEci> {
     mu: f64,
     gravity: G,
-    inertia: Matrix3<f64>,
-    inertia_inv: Matrix3<f64>,
+    mass_properties: MassPropertiesTable,
     models: Vec<Box<dyn Model<SpacecraftState<F>>>>,
     /// Models that draw on the propellant, kept apart from the rest so that
     /// running dry stops them and nothing else. Which models those are is the
@@ -74,19 +74,23 @@ pub struct LoadBreakdown<'a> {
 }
 
 impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
-    /// Create with gravitational parameter, gravity model, and inertia tensor.
+    /// Create with gravitational parameter, gravity model, and mass properties:
+    /// an inertia tensor that stays the same, or a [`MassPropertiesTable`] to
+    /// have it follow the mass.
+    ///
+    /// The position and the velocity of the state are those of the centre of
+    /// mass. The models registered here get the table as well, through
+    /// [`Model::set_mass_properties`], and take their torques about it.
     ///
     /// # Panics
-    /// Panics if `inertia` is singular (not invertible).
-    pub fn new(mu: f64, gravity: G, inertia: Matrix3<f64>) -> Self {
-        let inertia_inv = inertia
-            .try_inverse()
-            .expect("Inertia tensor must be invertible");
+    /// Panics if an inertia tensor is singular (not invertible).
+    pub fn new(mu: f64, gravity: G, mass_properties: impl Into<MassPropertiesTable>) -> Self {
+        let mass_properties = mass_properties.into();
+        mass_properties.assert_invertible();
         Self {
             mu,
             gravity,
-            inertia,
-            inertia_inv,
+            mass_properties,
             models: Vec::new(),
             propulsion: Vec::new(),
             pool: None,
@@ -99,7 +103,8 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     }
 
     /// Add an external model (builder pattern).
-    pub fn with_model(mut self, model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+    pub fn with_model(mut self, mut model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+        model.set_mass_properties(&self.mass_properties);
         self.models.push(Box::new(model));
         self
     }
@@ -147,12 +152,13 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     ///
     /// Panics without a pool to draw from: the floor is what says when the
     /// spacecraft is empty, and thrust with no floor has no end.
-    pub fn with_propulsion(mut self, model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+    pub fn with_propulsion(mut self, mut model: impl Model<SpacecraftState<F>> + 'static) -> Self {
         assert!(
             self.pool.is_some(),
             "a propulsion model needs the propellant it burns: call \
              `with_propellant` first"
         );
+        model.set_mass_properties(&self.mass_properties);
         self.propulsion.push(Box::new(model));
         self
     }
@@ -327,9 +333,9 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
         &self.registry
     }
 
-    /// Get the inertia tensor.
-    pub fn inertia(&self) -> &Matrix3<f64> {
-        &self.inertia
+    /// The centre of mass and the inertia tensor, as functions of the mass.
+    pub fn mass_properties(&self) -> &MassPropertiesTable {
+        &self.mass_properties
     }
 
     /// Get the central body radius (if set).
@@ -350,8 +356,9 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     pub fn replace_model(
         &mut self,
         name: &str,
-        new_model: Box<dyn Model<SpacecraftState<F>>>,
+        mut new_model: Box<dyn Model<SpacecraftState<F>>>,
     ) -> Option<Box<dyn Model<SpacecraftState<F>>>> {
+        new_model.set_mass_properties(&self.mass_properties);
         let slot = self
             .models
             .iter_mut()
@@ -692,8 +699,9 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
         let q_dot = state.plant.attitude.q_dot();
 
         // Euler's rotation equation: dω/dt = I⁻¹(τ − ω × (I·ω))
-        let iw = self.inertia * state.plant.attitude.angular_velocity;
-        let alpha = self.inertia_inv
+        let (inertia, inertia_inv) = self.mass_properties.inertia_and_inverse(state.plant.mass);
+        let iw = inertia * state.plant.attitude.angular_velocity;
+        let alpha = inertia_inv
             * (total.torque_body.into_inner() - state.plant.attitude.angular_velocity.cross(&iw));
 
         AugmentedState {
@@ -804,16 +812,18 @@ impl<G: GravityField, F: Eci + 'static> HasBoundaries for SpacecraftDynamics<G, 
         let effector = &self.effectors[declared.effector];
         let aux = &mut state.aux[declared.aux_offset..declared.aux_offset + declared.aux_dim];
         if let Some(exchange) = effector.settle_boundary(declared.boundary.kind, aux) {
-            // What the effector gave up goes back to the body, through the
-            // inertia that turns angular momentum into a rate.
-            state.plant.attitude.angular_velocity +=
-                self.inertia_inv * exchange.angular_momentum_body.into_inner();
-            // And where a boundary fixes the mass — a propellant floor — the
+            // Where a boundary fixes the mass — a propellant floor — the
             // state belongs on it. The propellant burned below it is gone with
             // the exhaust, so the impulse it gave stays in the velocity.
             if let Some(mass) = exchange.mass {
                 state.plant.mass = mass;
             }
+            // What the effector gave up goes back to the body, through the
+            // inertia that turns angular momentum into a rate, at the mass settled
+            // on.
+            let (_, inertia_inv) = self.mass_properties.inertia_and_inverse(state.plant.mass);
+            state.plant.attitude.angular_velocity +=
+                inertia_inv * exchange.angular_momentum_body.into_inner();
         }
         state.modes[declared.mode_index()] = mode;
     }
@@ -1007,7 +1017,7 @@ mod tests {
     use crate::orbital::OrbitalSystem;
     use crate::orbital::gravity::PointMass;
     use arika::earth::MU as MU_EARTH;
-    use nalgebra::{Vector3, Vector4};
+    use nalgebra::{Matrix3, Vector3, Vector4};
     use utsuroi::{Integrator, OdeState, Rk4};
 
     fn symmetric_inertia(i: f64) -> Matrix3<f64> {

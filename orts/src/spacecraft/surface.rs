@@ -11,7 +11,8 @@ use tobari::{AtmosphereInput, AtmosphereModel, Exponential};
 
 use super::lit_region::{MIN_FORCE_COSINE, lit_region};
 
-use super::ExternalLoads;
+use super::mass_properties::center_of_mass;
+use super::{ExternalLoads, MassPropertiesTable};
 use crate::model::SurfaceLoad;
 
 /// How a flat panel reflects sunlight, for radiation pressure.
@@ -595,6 +596,8 @@ pub struct PanelDrag<F: EarthFixedTransform = frame::SimpleEci> {
     omega_body: f64,
     /// EOP storage for the frame adapter. `()` for `SimpleEci`.
     eop: F::EopStorage,
+    /// Those of the spacecraft the panels are on.
+    mass_properties: Option<MassPropertiesTable>,
 }
 
 impl PanelDrag<frame::SimpleEci> {
@@ -635,6 +638,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
             body_radius: R_EARTH,
             omega_body: OMEGA_EARTH,
             eop,
+            mass_properties: None,
         }
     }
 
@@ -741,6 +745,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                 let v_body_mag_m = v_body_m.magnitude();
                 let v_hat_body = v_body_m / v_body_mag_m;
 
+                let center_of_mass = center_of_mass(&self.mass_properties, mass);
                 let mut total_force_body = Vector3::zeros(); // N
                 let mut total_torque_body = Vector3::zeros(); // N·m
 
@@ -776,7 +781,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                         -0.5 * rho * panel.cd * a_proj * v_body_mag_m * v_body_mag_m * v_hat_body;
 
                     total_force_body += force;
-                    total_torque_body += lit.centroid.cross(&force);
+                    total_torque_body += (lit.centroid - center_of_mass).cross(&force);
                     if let Some(surface) = surface.as_deref_mut()
                         && force != Vector3::zeros()
                     {
@@ -811,6 +816,10 @@ impl<F: EarthFixedTransform, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + H
 {
     fn name(&self) -> &str {
         "panel_drag"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = Some(mass_properties.clone());
     }
 
     fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<F> {
@@ -3030,6 +3039,7 @@ mod tests {
             body_radius: 100.0, // well inside any test orbit
             omega_body: 0.0,    // no co-rotation
             eop: (),
+            mass_properties: None,
         }
     }
 

@@ -22,6 +22,7 @@ use utsuroi::SegmentContext;
 
 use crate::OrbitalState;
 use crate::attitude::AttitudeState;
+use crate::spacecraft::MassPropertiesTable;
 
 // Capability traits
 
@@ -150,13 +151,16 @@ impl<F: frame::Eci> AddAssign for ExternalLoads<F> {
 ///
 /// What [`Model::eval_with_surface_loads`] reports beside the total, for a
 /// caller that shows where a force acts. The model's force is the sum of
-/// `force_body`, and its torque the sum of `point_body × force_body`.
+/// `force_body`, and its torque the sum of `(point_body - c) × force_body` with
+/// the centre of mass `c` of the spacecraft's [`MassPropertiesTable`], which is
+/// zero for a spacecraft given an inertia tensor alone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SurfaceLoad {
     /// The panel, as an index into the shape's list of panels.
     pub panel: usize,
-    /// Where the force acts, from the centre of mass [m]. The centroid of the
-    /// part of the panel that is exposed, so it moves as a shadow does.
+    /// Where the force acts [m], from the point that the positions of the panels
+    /// are from. The centroid of the part of the panel that is exposed, so it
+    /// moves as a shadow does.
     pub point_body: Vec3<Body>,
     /// The force on the spacecraft [N].
     pub force_body: Vec3<Body>,
@@ -217,6 +221,16 @@ pub trait Model<S: HasFrame>: Send + Sync {
     /// the crossing from. What the bisection needs back from a state it is
     /// about to discard is a value, not a failure.
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame>;
+
+    /// Take over the centre of mass and the inertia tensor of the spacecraft
+    /// that the model is on.
+    ///
+    /// [`SpacecraftDynamics`](crate::spacecraft::SpacecraftDynamics) calls this
+    /// when the model is registered, so that every torque is about the centre of
+    /// mass that the equations of motion are about. A model whose torque depends
+    /// on either keeps the table and reads it at the mass of the state it
+    /// evaluates; one that holds other models passes it on. The default drops it.
+    fn set_mass_properties(&mut self, _mass_properties: &MassPropertiesTable) {}
 
     /// [`eval`](Self::eval), and add the force on each panel to `surface`.
     ///
@@ -340,6 +354,10 @@ impl<S: HasFrame> Model<S> for Box<dyn Model<S>> {
 
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {
         (**self).eval(t, state, epoch)
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        (**self).set_mass_properties(mass_properties)
     }
 
     fn eval_with_surface_loads(

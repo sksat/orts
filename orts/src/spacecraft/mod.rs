@@ -1,5 +1,6 @@
 mod dynamics;
 mod lit_region;
+mod mass_properties;
 pub mod mechanism;
 pub mod mtq;
 pub mod mtq_drive;
@@ -12,6 +13,7 @@ mod surface;
 mod thruster;
 pub use crate::model::ExternalLoads;
 pub use dynamics::{LoadBreakdown, SpacecraftDynamics};
+pub use mass_properties::{MassProperties, MassPropertiesTable};
 pub use mechanism::{
     JointPosition, LimitDirection, LimitSwitch, LimitSwitchError, OneShotFault, OneShotRamp,
     OneShotRampError, OneShotRampSpec,

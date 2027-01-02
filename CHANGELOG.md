@@ -36,6 +36,14 @@ section is subdivided by package.
   `record::components::joint_columns` and `mechanism_columns` name the columns to
   record the angle of a joint and the failure of a mechanism in, and `load_rrd_data`
   reads them back as `RrdRow::joints` and `RrdRow::mechanisms`.
+- `spacecraft::MassPropertiesTable` has the centre of mass and the inertia tensor
+  follow the mass as propellant burns. Give it to `SpacecraftDynamics::new` in
+  place of the inertia tensor. The thrusters, the panels (`PanelDrag`, `PanelSrp`)
+  and the `CoupledGravityGradient` registered with it then take their torques about
+  the centre of mass of the moment. A model of your own gets the table through
+  `Model::set_mass_properties`.
+- `ThrusterAssembly` and `CoupledGravityGradient` work in every inertial frame, and
+  not only in `SimpleEci`.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the
   observer of `propagate_to_with`, about the states inside the adaptive steps
   too, at every multiple of the interval. An event that begins and ends inside
@@ -232,6 +240,11 @@ section is subdivided by package.
   ([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **BREAKING**: `SpacecraftDynamics::inertia` is now
+  `SpacecraftDynamics::mass_properties`; read the tensor with
+  `mass_properties().at(mass).inertia`.
+- **BREAKING**: `CoupledGravityGradient` needs a state that has a mass
+  (`HasMass`), as `SpacecraftState` does.
 - **BREAKING**: `record::rerun_export` (writing and reading `.rrd`) needs the new
   `rerun` feature: `orts = { version = "…", features = ["rerun"] }`. Without it,
   `orts` no longer builds the Rerun crates. The `orts` command is not affected.
