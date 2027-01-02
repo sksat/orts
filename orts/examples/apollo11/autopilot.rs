@@ -21,9 +21,12 @@ use crate::nasa::rcs::QUAD_ROTATION;
 
 /// [s]
 pub const CYCLE: f64 = 0.1;
-/// The shortest and the longest that it fires in a cycle [s].
-const SHORTEST: f64 = 0.014;
-const LONGEST: f64 = CYCLE;
+/// A step of the firing times [s]. For a change of rate that takes less, it does not
+/// fire at all.
+const TIME_STEP: f64 = 1.0 / 1600.0;
+/// The shortest, 14 ms, and the longest that it fires in a cycle [`TIME_STEP`].
+const SHORTEST: i32 = 23;
+const LONGEST: i32 = 160;
 /// A step of the angles that it reads, and of the attitude errors [deg].
 const ANGLE_STEP: f64 = 360.0 / 32_768.0;
 /// What it takes the torque of a jet for [N·m]: 700 ft·lbf.
@@ -74,10 +77,10 @@ pub struct Autopilot {
     /// ahead of them (DRHO).
     rates: [f64; 3],
     ahead: [Steps; 3],
-    /// The time that one jet still has to fire [s], negative for the other way
-    /// (TAU), and had to in the last cycle (DFT).
-    left: [f64; 3],
-    fired: [f64; 3],
+    /// The time that one jet still has to fire [`TIME_STEP`], negative for the other
+    /// way (TAU), and had to in the last cycle (DFT).
+    left: [i32; 3],
+    fired: [i32; 3],
 }
 
 /// A sum in [`ANGLE_STEP`]s, in the two words that the computer has for it. The rates
@@ -124,8 +127,8 @@ impl Autopilot {
             angles,
             rates: [0.0; 3],
             ahead: [Steps::default(); 3],
-            left: [0.0; 3],
-            fired: [0.0; 3],
+            left: [0; 3],
+            fired: [0; 3],
         }
     }
 
@@ -169,8 +172,8 @@ impl Autopilot {
             ahead.add(-angle_gain * ahead.whole);
             ahead.add(-self.rates[axis] * CYCLE / ANGLE_STEP);
             ahead.add(turned[axis] / ANGLE_STEP);
-            self.rates[axis] +=
-                rate_gain * ahead.whole * ANGLE_STEP + self.per_jet[axis] * self.fired[axis];
+            self.rates[axis] += rate_gain * ahead.whole * ANGLE_STEP
+                + self.per_jet[axis] * f64::from(self.fired[axis]) * TIME_STEP;
         }
     }
 
@@ -182,7 +185,8 @@ impl Autopilot {
             let desired = if axis == 0 { self.roll_rate } else { 0.0 };
             let rate = self.rates[axis] - desired;
             if let Some(reach) = rate_to_reach(off[axis], rate, deadband) {
-                self.left[axis] = SHARE * (reach - rate) / self.per_jet[axis];
+                let time = SHARE * (reach - rate) / self.per_jet[axis];
+                self.left[axis] = (time / TIME_STEP) as i32;
             }
             self.fire(axis)
         })
@@ -202,31 +206,32 @@ impl Autopilot {
 
     /// Take what fits into a cycle from the time left to fire about an axis.
     fn fire(&mut self, axis: usize) -> Option<Pulse> {
-        let jets = self.jets(axis) as f64;
+        let jets = self.jets(axis);
         let left = self.left[axis];
-        if left == 0.0 || jets == 0.0 {
-            self.fired[axis] = 0.0;
+        if left == 0 || jets == 0 {
+            self.fired[axis] = 0;
             return None;
         }
-        let time = left.abs() / jets;
+        // For one jet it multiplies by the greatest number below 1, which takes a step
+        // off, and for two by a half.
+        let time = match jets {
+            1 => left.abs() - 1,
+            _ => left.abs() / jets,
+        };
         let goes_on = time > LONGEST;
         let time = time.clamp(SHORTEST, LONGEST);
         self.fired[axis] = time * jets * left.signum();
-        self.left[axis] = if goes_on {
-            left - self.fired[axis]
-        } else {
-            0.0
-        };
+        self.left[axis] = if goes_on { left - self.fired[axis] } else { 0 };
         Some(Pulse {
-            positive: left > 0.0,
-            time,
+            positive: left > 0,
+            time: f64::from(time) * TIME_STEP,
         })
     }
 
     /// How many jets turn the spacecraft about an axis.
-    fn jets(&self, axis: usize) -> usize {
+    fn jets(&self, axis: usize) -> i32 {
         let pair = if axis == 2 { [B, D] } else { [A, C] };
-        pair.iter().filter(|quad| self.quads.contains(quad)).count()
+        pair.iter().filter(|quad| self.quads.contains(quad)).count() as i32
     }
 }
 
@@ -305,8 +310,8 @@ mod tests {
         rates: [f64; 3],
         /// [`ANGLE_STEP`]s
         off: [i32; 3],
-        /// [s], as if by one jet
-        fired: [f64; 3],
+        /// [`TIME_STEP`]s, as if by one jet
+        fired: [i32; 3],
     }
 
     fn recordings() -> Vec<Recording> {
@@ -347,7 +352,7 @@ mod tests {
                 angles: [0, 1, 2].map(|i| row[i] * ANGLE_STEP),
                 rates: [3, 4, 5].map(|i| row[i] * 450.0 / 2_f64.powi(28)),
                 off: [6, 7, 8].map(|i| row[i] as i32),
-                fired: [9, 10, 11].map(|i| row[i] / 1600.0),
+                fired: [9, 10, 11].map(|i| row[i] as i32),
             })
             .collect();
         let seconds = number(task[13]);
@@ -360,9 +365,12 @@ mod tests {
     }
 
     /// From the rates and the errors that the program itself worked out, in every
-    /// cycle. It counts time in 0.6 ms, and rounds the moments of inertia too.
+    /// cycle. Its rounding of the moments of inertia makes a step or two of difference
+    /// in a few. In one of them, that step takes the program into one more cycle, in
+    /// which it fires for the shortest time that it can.
     #[test]
     fn it_fires_for_what_the_program_fired_for() {
+        let mut different = Vec::new();
         for Recording {
             name,
             mut autopilot,
@@ -373,12 +381,16 @@ mod tests {
             for (n, cycle) in cycles.iter().enumerate().skip(starting) {
                 autopilot.rates = cycle.rates;
                 autopilot.decide(cycle.off);
-                for (ours, theirs) in autopilot.fired.iter().zip(cycle.fired) {
-                    let off = ours - theirs;
-                    assert!(off.abs() < 1.5e-3, "{name}, {n}: {ours} s, not {theirs} s");
+                for (ours, theirs) in autopilot.fired.into_iter().zip(cycle.fired) {
+                    let off = (ours - theirs).abs();
+                    assert!(off <= SHORTEST, "{name}, {n}: {ours}, not {theirs}");
+                    if off > 0 {
+                        different.push((name, n, ours, theirs));
+                    }
                 }
             }
         }
+        assert!(different.len() <= 4, "of 8970: {different:?}");
     }
 
     /// From the angles that the program read, and what it fired.
@@ -402,29 +414,46 @@ mod tests {
     }
 
     /// From nothing but the angles. Near the lines of the phase plane a step of them
-    /// is enough for it to fire some cycles earlier or later than the program, so
-    /// this compares what has been fired until each, each way on its own.
+    /// is enough for it to fire up to half a second earlier or later than the
+    /// program. So what it has fired until a cycle, each way on its own, has to be
+    /// what the program has at some point of the half seconds before and after.
     #[test]
     fn it_fires_as_much_as_the_program() {
+        const LATE: usize = 5;
         for Recording {
             name,
             mut autopilot,
             cycles,
         } in recordings()
         {
-            let mut ahead = [[0.0; 2]; 3];
-            for (n, cycle) in cycles.iter().enumerate() {
-                autopilot.cycle(cycle.angles);
-                for axis in 0..3 {
-                    let [ours, theirs] = [autopilot.fired[axis], cycle.fired[axis]];
-                    ahead[axis][0] += ours.max(0.0) - theirs.max(0.0);
-                    ahead[axis][1] += (-ours).max(0.0) - (-theirs).max(0.0);
+            let ours: Vec<_> = cycles
+                .iter()
+                .map(|cycle| {
+                    autopilot.cycle(cycle.angles);
+                    autopilot.fired
+                })
+                .collect();
+            let theirs: Vec<_> = cycles.iter().map(|cycle| cycle.fired).collect();
+            for (axis, way) in [0, 1, 2].into_iter().flat_map(|i| [(i, 1), (i, -1)]) {
+                let sums = |fired: &[[i32; 3]]| -> Vec<i32> {
+                    let each = fired.iter().map(|fired| (way * fired[axis]).max(0));
+                    each.scan(0, |sum, time| {
+                        *sum += time;
+                        Some(*sum)
+                    })
+                    .collect()
+                };
+                let [ours, theirs] = [sums(&ours), sums(&theirs)];
+                let last = theirs.len() - 1;
+                for (n, &sum) in ours.iter().enumerate() {
+                    let least = theirs[n.saturating_sub(LATE)];
+                    let most = theirs[last.min(n + LATE)];
+                    let off = (least - sum).max(sum - most);
+                    assert!(
+                        f64::from(off) * TIME_STEP < 0.1,
+                        "{name}, {n}, axis {axis}: {sum} steps, not {least} to {most}"
+                    );
                 }
-                let most = ahead
-                    .iter()
-                    .flatten()
-                    .fold(0.0_f64, |most, off| most.max(off.abs()));
-                assert!(most < 0.25, "{name}, {n}: {ahead:?} s ahead");
             }
         }
     }
@@ -555,11 +584,11 @@ mod tests {
             let [roll, pitch, yaw] = autopilot.cycle(off);
             let pulse = Pulse {
                 positive: false,
-                time: LONGEST,
+                time: CYCLE,
             };
             assert_eq!([roll, pitch, yaw], [Some(pulse), None, None]);
-            let left = -(0.8 * 4.0 - jets * LONGEST);
-            assert!((autopilot.left[0] - left).abs() < 1e-9);
+            let left = -(0.8 * 4.0 - jets * CYCLE) / TIME_STEP;
+            assert!((f64::from(autopilot.left[0]) - left).abs() <= 1.0);
         }
     }
 
@@ -571,8 +600,8 @@ mod tests {
         autopilot.angles = off.map(read);
         autopilot.rates[0] = 0.001;
         let [roll, ..] = autopilot.cycle(off);
-        assert_eq!(roll.expect("it is outside").time, SHORTEST);
-        assert_eq!(autopilot.left[0], 0.0);
+        assert_eq!(roll.expect("it is outside").time, 23.0 / 1600.0);
+        assert_eq!(autopilot.left[0], 0);
     }
 
     /// Without one of its pair of quads, an axis does with the other.

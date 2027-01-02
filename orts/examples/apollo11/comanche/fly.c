@@ -66,6 +66,7 @@ static int gimbal(double deg) { return lround(deg / 360 * 32768) & 077777; }
 
 static double angles[3], rates[3]; /* of the gimbals, and about the jets' axes [deg, /s] */
 static double per_jet[3];          /* [deg/s^2] */
+static double gyroscopic;          /* (iavg - ixx) / iavg */
 
 /* Jets on about an axis, less those that turn it the other way. */
 static int jets(int axis) {
@@ -78,6 +79,11 @@ static int jets(int axis) {
 static void move(void) {
   enum { EVERY = 8 };
   static int n;
+  /* Euler's equations. The moment is the same about every axis across the roll one. */
+  double turned = gyroscopic * rates[0] * DEG * CYCLE;
+  double across[2] = {rates[1] + turned * rates[2], rates[2] - turned * rates[1]};
+  rates[1] = across[0];
+  rates[2] = across[1];
   for (int i = 0; i < 3; i++) rates[i] += per_jet[i] * jets(i) * CYCLE;
   if (++n % EVERY) return;
   double c = cos((angles[0] - QUADS) * DEG), s = sin((angles[0] - QUADS) * DEG);
@@ -142,6 +148,7 @@ int main(int argc, char **argv) {
   long cycles = lround(atof(argv[15]) * 10) + 1;
   per_jet[0] = TORQUE / ixx / DEG;
   per_jet[1] = per_jet[2] = TORQUE / iavg / DEG;
+  gyroscopic = (iavg - ixx) / iavg;
 
   if (agc_engine_init(&agc, argv[1], NULL, 0)) { fprintf(stderr, "no rope\n"); return 1; }
   for (int channel = 030; channel <= 033; channel++) agc.InputChannel[channel] = 077777;
