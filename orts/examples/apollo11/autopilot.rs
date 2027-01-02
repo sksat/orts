@@ -403,7 +403,7 @@ mod tests {
 
     /// From nothing but the angles. Near the lines of the phase plane a step of them
     /// is enough for it to fire some cycles earlier or later than the program, so
-    /// this compares what has been fired until each.
+    /// this compares what has been fired until each, each way on its own.
     #[test]
     fn it_fires_as_much_as_the_program() {
         for Recording {
@@ -412,13 +412,18 @@ mod tests {
             cycles,
         } in recordings()
         {
-            let mut ahead = [0.0; 3];
+            let mut ahead = [[0.0; 2]; 3];
             for (n, cycle) in cycles.iter().enumerate() {
                 autopilot.cycle(cycle.angles);
                 for axis in 0..3 {
-                    ahead[axis] += autopilot.fired[axis] - cycle.fired[axis];
+                    let [ours, theirs] = [autopilot.fired[axis], cycle.fired[axis]];
+                    ahead[axis][0] += ours.max(0.0) - theirs.max(0.0);
+                    ahead[axis][1] += (-ours).max(0.0) - (-theirs).max(0.0);
                 }
-                let most = ahead.iter().fold(0.0_f64, |most, off| most.max(off.abs()));
+                let most = ahead
+                    .iter()
+                    .flatten()
+                    .fold(0.0_f64, |most, off| most.max(off.abs()));
                 assert!(most < 0.25, "{name}, {n}: {ahead:?} s ahead");
             }
         }
