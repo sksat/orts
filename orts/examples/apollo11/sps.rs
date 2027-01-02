@@ -97,6 +97,17 @@ pub fn indicated(slopes: &Slopes) -> [f64; 2] {
     ]
 }
 
+/// Where the actuators, told to go to the slopes `to`, are after `time` [s].
+fn reach(from: &Slopes, to: &Slopes, time: f64) -> Slopes {
+    let largest_step = sps::GIMBAL_RATE * time;
+    let limit = sps::GIMBAL_LIMIT.to_radians();
+    let mounted = Vector2::new(sps::MOUNTED_YAW, -sps::MOUNTED_PITCH).map(f64::to_radians);
+    let [from, to] = [from, to].map(|slopes| slopes.map(f64::atan));
+    let step = (to - from).map(|step| step.clamp(-largest_step, largest_step));
+    let angle = (from + step - mounted).map(|angle| angle.clamp(-limit, limit)) + mounted;
+    angle.map(f64::tan)
+}
+
 /// From the units and the axes of the mission report.
 fn mass_properties(row: &MassRow) -> (f64, MassProperties) {
     let [x, y, z] = row.center_of_mass;
@@ -189,7 +200,8 @@ pub fn fire(
     };
 
     let mut wanted = attitude;
-    let mut rate_wanted = Vector3::zeros();
+    // In GCRS axes, as the craft turns under it.
+    let mut steering = Vector3::zeros();
     let mut gained = Vector3::zeros();
     let mut gimbal = Vec::with_capacity(commands);
     for command in 0..commands {
@@ -200,14 +212,14 @@ pub fn fire(
             // The turn from the thrust towards what is still to be gained.
             let left = (delta_v - gained).normalize();
             let along = acceleration(plant, &slope).normalize();
-            rate_wanted = match profile.duration - start > STEERING_ENDS {
-                true => orientation.inverse() * along.cross(&left) * STEERING_GAIN,
-                false => Vector3::zeros(),
-            };
+            steering = along.cross(&left) * STEERING_GAIN;
+        }
+        if profile.duration - start <= STEERING_ENDS {
+            steering = Vector3::zeros();
         }
 
         let error = turn(&orientation, &wanted);
-        let rate_error = rate_wanted - plant.attitude.angular_velocity;
+        let rate_error = orientation.inverse() * steering - plant.attitude.angular_velocity;
         let angular_acceleration =
             error * frequency.powi(2) + rate_error * (2.0 * DAMPING * frequency);
         // The thrust at the gimbals turns the craft about y when it leans to z,
@@ -219,15 +231,7 @@ pub fn fire(
             here.inertia[(1, 1)] * angular_acceleration.y,
         ) / leverage;
         trim += lean * (trim_rate * (end - start));
-        let largest_step = sps::GIMBAL_RATE * (end - start);
-        slope += (trim + lean - slope).map(|step| step.clamp(-largest_step, largest_step));
-        for (slope, mounted) in slope
-            .iter_mut()
-            .zip([sps::MOUNTED_YAW, -sps::MOUNTED_PITCH])
-        {
-            let [low, high] = [-1.0, 1.0].map(|s| (mounted + s * sps::GIMBAL_LIMIT).to_radians());
-            *slope = slope.clamp(low.tan(), high.tan());
-        }
+        slope = reach(&slope, &(trim + lean), end - start);
         gimbal.push((start, indicated(&slope)));
 
         let before = acceleration(plant, &slope);
@@ -235,7 +239,7 @@ pub fn fire(
         state = Rk4.integrate(&dynamics, state, start, end, end - start, |_, _| {});
         // The accelerometers' sum.
         gained += (before + acceleration(&state.plant, &slope)) * ((end - start) / 2.0);
-        wanted *= UnitQuaternion::from_scaled_axis(rate_wanted * (end - start));
+        wanted = UnitQuaternion::from_scaled_axis(steering * (end - start)) * wanted;
 
         if let Some(track) = &mut track
             && ((command + 1) % per_output == 0 || command + 1 == commands)
@@ -275,6 +279,18 @@ mod tests {
             let firing = burn.fire_sps(&craft, asked, None).unwrap();
             (burn, craft, asked, firing)
         })
+    }
+
+    #[test]
+    fn the_actuators_reach_as_far_and_as_fast_as_they_can() {
+        let to = Slopes::new(1.0, -1.0);
+        let start = Slopes::new(0.02, 0.03);
+        let moved = reach(&start, &to, 0.04).map(f64::atan) - start.map(f64::atan);
+        assert!((moved - Vector2::new(0.006, -0.006)).amax() < 1e-12);
+        let [pitch, yaw] = indicated(&reach(&start, &to, 10.0));
+        assert!((pitch - 4.5).abs() < 1e-9 && (yaw - 4.5).abs() < 1e-9);
+        let near = Slopes::new(0.021, 0.029);
+        assert!((reach(&start, &near, 0.04) - near).amax() < 1e-15);
     }
 
     #[test]

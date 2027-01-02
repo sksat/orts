@@ -319,179 +319,181 @@ const fn burn(
     }
 }
 
-impl Manoeuvre {
-    const fn by_sps(self, sps: Sps) -> Self {
-        Self {
-            sps: Some(sps),
-            ..self
-        }
+/// The same of the service propulsion engine.
+const fn sps_burn(
+    reference: KnownBody,
+    duration: f64,
+    delta_v: f64,
+    pad: [f64; 3],
+    sps: Sps,
+) -> Manoeuvre {
+    let [ignition, cutoff] = sps.mass_properties;
+    Manoeuvre {
+        mass: [ignition.mass, cutoff.mass],
+        sps: Some(sps),
+        ..burn(reference, duration, delta_v, pad, [0.0; 2])
     }
 }
 
-pub const SEPARATION: Manoeuvre = burn(
+pub const SEPARATION: Manoeuvre = sps_burn(
     KnownBody::Earth,
     2.93,
     19.7,
     [5.1, 0.0, 19.0],
-    [96_566.6, 96_418.2],
-)
-.by_sps(Sps {
-    docked: true,
-    mass_properties: [
-        mass_row(
-            96_566.6,
-            [1_038.1, 2.7, 4.3],
-            [56_902.0, 531_918.0, 534_766.0],
-            [-7_670.0, -9_219.0, 3_270.0],
-        ),
-        mass_row(
-            96_418.2,
-            [1_038.3, 2.7, 4.2],
-            [56_770.0, 531_482.0, 534_354.0],
-            [-7_711.0, -9_170.0, 3_305.0],
-        ),
-    ],
-    gimbal: Gimbal {
-        initial: [0.93, -0.15],
-        steady: None,
-        cutoff: [1.28, -0.19],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_566.6,
+                [1_038.1, 2.7, 4.3],
+                [56_902.0, 531_918.0, 534_766.0],
+                [-7_670.0, -9_219.0, 3_270.0],
+            ),
+            mass_row(
+                96_418.2,
+                [1_038.3, 2.7, 4.2],
+                [56_770.0, 531_482.0, 534_354.0],
+                [-7_711.0, -9_170.0, 3_305.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.93, -0.15],
+            steady: None,
+            cutoff: [1.28, -0.19],
+        },
+        delta_v: inertial([-9.76, 14.94, 8.56]),
+        attitude: None,
     },
-    delta_v: inertial([-9.76, 14.94, 8.56]),
-    attitude: None,
-});
-pub const MCC2: Manoeuvre = burn(
+);
+pub const MCC2: Manoeuvre = sps_burn(
     KnownBody::Earth,
     3.13,
     20.9,
     [11.8, -0.3, 17.7],
-    [96_418.2, 96_204.2],
-)
-.by_sps(Sps {
-    docked: true,
-    mass_properties: [
-        mass_row(
-            96_418.2,
-            [1_038.3, 2.7, 4.2],
-            [56_770.0, 531_482.0, 534_354.0],
-            [-7_711.0, -9_170.0, 3_305.0],
-        ),
-        mass_row(
-            96_204.2,
-            [1_038.4, 2.7, 4.2],
-            [56_667.0, 531_148.0, 534_113.0],
-            [-7_709.0, -9_147.0, 3_274.0],
-        ),
-    ],
-    gimbal: Gimbal {
-        initial: [0.97, -0.15],
-        steady: None,
-        cutoff: [1.19, -0.19],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_418.2,
+                [1_038.3, 2.7, 4.2],
+                [56_770.0, 531_482.0, 534_354.0],
+                [-7_711.0, -9_170.0, 3_305.0],
+            ),
+            mass_row(
+                96_204.2,
+                [1_038.4, 2.7, 4.2],
+                [56_667.0, 531_148.0, 534_113.0],
+                [-7_709.0, -9_147.0, 3_274.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.97, -0.15],
+            steady: None,
+            cutoff: [1.19, -0.19],
+        },
+        delta_v: inertial([-14.19, 13.17, 7.56]),
+        attitude: None,
     },
-    delta_v: inertial([-14.19, 13.17, 7.56]),
-    attitude: None,
-});
-pub const LOI1: Manoeuvre = burn(
+);
+pub const LOI1: Manoeuvre = sps_burn(
     KnownBody::Moon,
     357.53,
     2_917.5,
     [-2_889.7, -394.4, -68.6],
-    [96_061.6, 72_037.6],
-)
-.by_sps(Sps {
-    docked: true,
-    mass_properties: [
-        mass_row(
-            96_061.6,
-            [1_038.6, 2.7, 4.2],
-            [56_564.0, 530_636.0, 533_613.0],
-            [-7_785.0, -9_063.0, 3_310.0],
-        ),
-        mass_row(
-            72_037.6,
-            [1_079.1, 1.7, 2.9],
-            [44_117.0, 412_855.0, 419_920.0],
-            [-5_737.0, -5_166.0, 382.0],
-        ),
-    ],
-    gimbal: Gimbal {
-        initial: [0.97, -0.15],
-        steady: Some([1.23, -0.06]),
-        cutoff: [2.03, -0.57],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_061.6,
+                [1_038.6, 2.7, 4.2],
+                [56_564.0, 530_636.0, 533_613.0],
+                [-7_785.0, -9_063.0, 3_310.0],
+            ),
+            mass_row(
+                72_037.6,
+                [1_079.1, 1.7, 2.9],
+                [44_117.0, 412_855.0, 419_920.0],
+                [-5_737.0, -5_166.0, 382.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.97, -0.15],
+            steady: Some([1.23, -0.06]),
+            cutoff: [2.03, -0.57],
+        },
+        delta_v: inertial([327.12, 2_361.28, 1_681.85]),
+        attitude: Some(PlatformAngles {
+            platform: LANDING,
+            angles: [358.0, 226.0, 347.0],
+        }),
     },
-    delta_v: inertial([327.12, 2_361.28, 1_681.85]),
-    attitude: Some(PlatformAngles {
-        platform: LANDING,
-        angles: [358.0, 226.0, 347.0],
-    }),
-});
-pub const LOI2: Manoeuvre = burn(
+);
+pub const LOI2: Manoeuvre = sps_burn(
     KnownBody::Moon,
     16.88,
     158.8,
     [-140.8, 0.0, -74.3],
-    [72_019.9, 70_905.9],
-)
-.by_sps(Sps {
-    docked: true,
-    mass_properties: [
-        mass_row(
-            72_019.9,
-            [1_079.2, 1.8, 2.9],
-            [44_102.0, 412_733.0, 419_798.0],
-            [-5_745.0, -5_160.0, 366.0],
-        ),
-        mass_row(
-            70_905.9,
-            [1_081.5, 1.6, 2.9],
-            [43_539.0, 407_341.0, 413_864.0],
-            [-5_403.0, -5_208.0, 316.0],
-        ),
-    ],
-    gimbal: Gimbal {
-        initial: [1.65, -0.69],
-        steady: Some([1.90, -0.32]),
-        cutoff: [1.81, -0.44],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                72_019.9,
+                [1_079.2, 1.8, 2.9],
+                [44_102.0, 412_733.0, 419_798.0],
+                [-5_745.0, -5_160.0, 366.0],
+            ),
+            mass_row(
+                70_905.9,
+                [1_081.5, 1.6, 2.9],
+                [43_539.0, 407_341.0, 413_864.0],
+                [-5_403.0, -5_208.0, 316.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [1.65, -0.69],
+            steady: Some([1.90, -0.32]),
+            cutoff: [1.81, -0.44],
+        },
+        delta_v: inertial([92.53, 118.18, 51.61]),
+        attitude: Some(PlatformAngles {
+            platform: LANDING,
+            angles: [0.0, 196.0, 359.0],
+        }),
     },
-    delta_v: inertial([92.53, 118.18, 51.61]),
-    attitude: Some(PlatformAngles {
-        platform: LANDING,
-        angles: [0.0, 196.0, 359.0],
-    }),
-});
-pub const TEI: Manoeuvre = burn(
+);
+pub const TEI: Manoeuvre = sps_burn(
     KnownBody::Moon,
     151.41,
     3_279.0,
     [3_201.1, 681.8, -265.0],
-    [36_965.7, 26_792.7],
-)
-.by_sps(Sps {
-    docked: false,
-    mass_properties: [
-        mass_row(
-            36_965.7,
-            [943.8, 3.0, 5.3],
-            [20_681.0, 56_775.0, 63_303.0],
-            [-1_979.0, 709.0, 336.0],
-        ),
-        mass_row(
-            26_792.7,
-            [961.4, -0.1, 6.8],
-            [15_495.0, 49_843.0, 51_454.0],
-            [-824.0, 180.0, -232.0],
-        ),
-    ],
-    gimbal: Gimbal {
-        initial: [-0.55, 0.69],
-        steady: Some([-0.12, 0.48]),
-        cutoff: [-0.33, -0.94],
+    Sps {
+        docked: false,
+        mass_properties: [
+            mass_row(
+                36_965.7,
+                [943.8, 3.0, 5.3],
+                [20_681.0, 56_775.0, 63_303.0],
+                [-1_979.0, 709.0, 336.0],
+            ),
+            mass_row(
+                26_792.7,
+                [961.4, -0.1, 6.8],
+                [15_495.0, 49_843.0, 51_454.0],
+                [-824.0, 180.0, -232.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [-0.55, 0.69],
+            steady: Some([-0.12, 0.48]),
+            cutoff: [-0.33, -0.94],
+        },
+        delta_v: inertial([932.77, -2_556.06, -1_835.66]),
+        attitude: Some(PlatformAngles {
+            platform: LUNAR_LIFTOFF,
+            angles: [181.0, 54.0, 14.0],
+        }),
     },
-    delta_v: inertial([932.77, -2_556.06, -1_835.66]),
-    attitude: Some(PlatformAngles {
-        platform: LUNAR_LIFTOFF,
-        angles: [181.0, 54.0, 14.0],
-    }),
-});
+);
 /// The thrusters fired this one. Its propellant is not in the weights table;
 /// 4.8 ft/s takes about 0.05 % of the mass.
 pub const MCC5: Manoeuvre = burn(
