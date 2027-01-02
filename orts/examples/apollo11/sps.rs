@@ -130,7 +130,7 @@ pub fn spacecraft(
     from: &Craft,
     mass_properties: &MassPropertiesTable,
 ) -> SpacecraftDynamics<PointMass, Gcrs> {
-    let (mu, models) = forces(from.body);
+    let (mu, models) = forces(from);
     models.into_iter().fold(
         SpacecraftDynamics::new(mu, PointMass, mass_properties.clone())
             .with_epoch(ephemeris_epoch(from.get))

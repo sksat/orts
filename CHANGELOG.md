@@ -19,9 +19,10 @@ section is subdivided by package.
   epoch, and `relative_to` gives it relative to another body.
   `orbital::central_body::SphereCrossing` is a root event that stops a stepper
   where the trajectory enters or leaves a sphere around a body, and
-  `sphere_of_influence` the radius to give it. Building the forces around the
-  new body and starting a stepper there is up to the caller. The Apollo 11
-  example flies to the Moon and back with them.
+  `sphere_of_influence` the radius to give it. `third_bodies` takes every body
+  whose gravity counts and gives those that are not the central one, so that none
+  appears or disappears at the change. Starting a stepper around the new body is
+  up to the caller. The Apollo 11 example flies to the Moon and back with them.
 - `SpacecraftDynamics::load_breakdown` also says where each model pushes the
   spacecraft: `LoadBreakdown::forces` is each model's force in the body frame
   [N], and `LoadBreakdown::surface_loads` the force on each panel and the point

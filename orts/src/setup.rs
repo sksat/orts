@@ -167,6 +167,10 @@ fn check_gravity_field_preconditions(body: &KnownBody, epoch: Option<Epoch>) {
 ///
 /// Fails for a central body with no Sun ephemeris (Uranus, Neptune) rather than
 /// returning a set built on a substituted vector.
+///
+/// The set depends on the central body, so a propagation that changes it would gain
+/// and lose bodies on the way. Use
+/// [`central_body::third_bodies`](crate::orbital::central_body::third_bodies) there.
 pub fn default_third_bodies(body: &KnownBody) -> Result<Vec<ThirdBodyGravity>, SunPositionError> {
     if *body == KnownBody::Sun {
         return Ok(Vec::new());
