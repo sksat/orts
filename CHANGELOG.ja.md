@@ -1307,6 +1307,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `horizons::HorizonsEphemeris` は、天体ごとの JPL Horizons の表から作る `BodyEphemeris`。地球から見た月と
+  太陽から見た地球のように、表ごとに原点の天体が違っていてもよく、どの天体から見たどの天体の位置と速度も
+  返す。見出しにある天体が、渡したときに指定した天体と違う表は受け付けない
+- `horizons::HorizonsTable::interpolate` は、どの時刻系の時刻も受け取る
 - `ephemeris::BodyEphemeris` は、ある天体の別の天体に対する位置と速度を返す。`ephemeris::AnalyticalEphemeris`
   は、この crate の級数による実装で、太陽・月と水星から土星までを扱う。ほかの暦を使うには、これを自分で
   実装する。必要なのは `position` だけで、速度はそこから求まる
@@ -1419,6 +1423,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   落としていた mantissa の半分を回復した。非退化な軌道の値は変わらない。([#359](https://github.com/sksat/orts/pull/359))
 
 #### Fixed
+- `horizons::HorizonsTable` は、どの表も UTC と赤道面の座標で書かれていると決めつけていた。Horizons は
+  時刻系・座標軸・単位を行の上に書くので、それを読むようにした。特に指定しないと Horizons が返す `JDTDB` の
+  表では、時刻が TDB と UTC の差 (2017 年以降は 69 秒) だけずれていた。黄道面の座標、km と km/s 以外の単位、光の伝わる時間を補正した
+  状態の表はエラーになり、出力し直す必要がある。うるう秒を挟む 2 行の間で、`interpolate` が最大 1 秒
+  ずれることもなくなった
 - `tle::parse` は、データ行を名前の行として読まない。2 行目で始まる 3 行や、2 行目が欠けた 1 行目で
   始まる 3 行を、先頭のデータ行を名前にして、残りの 2 行の element set として読んでいた。いまは、`1 `
   か `2 ` で始まり、CelesTrak が定める 24 文字の名前の行より長い行をデータ行として読むので、これらは

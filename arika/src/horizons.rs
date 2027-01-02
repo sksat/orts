@@ -20,15 +20,21 @@
 //! Position is in km, velocity in km/s. The parser accepts either
 //! whitespace- or comma-separated rows after splitting on commas.
 //!
-//! The leading column is a Julian Date, read positionally and parsed into the
-//! sample's epoch via [`Epoch::from_jd`], which interprets it as a UTC (UT-like)
-//! Julian Date. Tables from `HorizonsTable::fetch_vector_table` use
-//! `TIME_TYPE=UT`, so the column is `JDUT` — UT-like, matching `arika`'s
-//! UTC-wall-clock epochs, so interpolation lookups are correct. A table exported
-//! with Horizons' default `TIME_TYPE` is `JDTDB`; parsing it would misread those
-//! TDB Julian Dates as UTC and shift every sample ~69 s in physical time, so
-//! re-export with `TIME_TYPE=UT` (the column's scale is not recoverable after
-//! parsing). See the `TIME_TYPE` discussion on the fetcher.
+//! The header that Horizons writes above `$$SOE` says what the numbers mean, and
+//! the parser holds it to that:
+//!
+//! - the Julian Dates are read in the time scale of their column: `JDTDB`,
+//!   `JDTT` or `JDUT` (taken as UTC)
+//! - the columns have to be the position and the velocity (`VEC_TABLE=2`)
+//! - the axes have to be `ICRF` (`REF_PLANE=FRAME`; Horizons defaults to the
+//!   ecliptic), the units `KM-S`, and the states geometric (`VEC_CORR=NONE`)
+//!
+//! Anything else is [`HorizonsError::UnsupportedHeader`]. Rows without a header
+//! are taken to be UTC, in the units and axes above.
+
+mod body_ephemeris;
+
+pub use body_ephemeris::{HorizonsEphemeris, HorizonsEphemerisError};
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -36,23 +42,12 @@ use core::fmt;
 
 use nalgebra::Vector3;
 
-use crate::epoch::Epoch;
+use crate::epoch::{Epoch, TimeScale};
 
 /// One state-vector sample from a Horizons vector table.
 #[derive(Debug, Clone, Copy)]
 pub struct HorizonsSample {
-    /// Epoch reconstructed from the leading Julian Date column.
-    ///
-    /// [`Epoch::from_jd`] interprets that JD as a UTC (UT-like) Julian Date, so
-    /// this is always a UTC epoch and the column must be UT-like for it to denote
-    /// the intended instant. Tables from `HorizonsTable::fetch_vector_table` use
-    /// `TIME_TYPE=UT` (`JDUT`), matching `arika`'s UTC-wall-clock epochs — so an
-    /// interpolated lookup keyed by such an epoch returns the state at the
-    /// requested instant (to within Horizons' sub-second UT−UT1 residual). A
-    /// `JDTDB`-exported table parsed via `HorizonsTable::from_file` would have its
-    /// TDB Julian Dates misread as UTC, shifting samples ~69 s in physical time;
-    /// re-export it with `TIME_TYPE=UT` before parsing (the scale cannot be
-    /// recovered afterwards).
+    /// When: the Julian Date of the row, out of the time scale of its column.
     pub epoch: Epoch,
     /// Position in ECI/J2000 [km].
     pub position: Vector3<f64>,
@@ -65,6 +60,107 @@ pub struct HorizonsSample {
 pub struct HorizonsTable {
     /// Samples in ascending epoch order.
     samples: Vec<HorizonsSample>,
+    header: Header,
+}
+
+/// What the lines above `$$SOE` say. All `None` where there are none.
+#[derive(Debug, Clone, Default)]
+struct Header {
+    /// Horizons ID of the target, such as `599`.
+    target: Option<String>,
+    /// Horizons ID of the body at the origin.
+    center: Option<String>,
+    /// Where on that body the origin is, unless it is the body's centre.
+    site: Option<String>,
+    scale: JdScale,
+}
+
+/// The time scale of the Julian Date column.
+#[derive(Debug, Clone, Copy, Default)]
+enum JdScale {
+    Tdb,
+    Tt,
+    #[default]
+    Ut,
+}
+
+impl JdScale {
+    fn epoch(self, jd: f64) -> Epoch {
+        match self {
+            Self::Tdb => Epoch::from_jd_tdb(jd).to_tt().to_tai().to_utc(),
+            Self::Tt => Epoch::from_jd_tt(jd).to_tai().to_utc(),
+            Self::Ut => Epoch::from_jd(jd),
+        }
+    }
+}
+
+impl Header {
+    fn parse(lines: &[&str]) -> Result<Self, HorizonsError> {
+        let mut header = Self::default();
+        let mut scale_given = false;
+        let mut labelled = false;
+        for line in lines {
+            if let Some((scale, columns)) = line.split_once(',')
+                && let Some(scale) = scale.trim().strip_prefix("JD")
+            {
+                header.scale = match scale {
+                    "TDB" => JdScale::Tdb,
+                    "TT" => JdScale::Tt,
+                    "UT" => JdScale::Ut,
+                    other => return Err(unsupported("time scale", other)),
+                };
+                scale_given = true;
+                // After the calendar date. `VEC_TABLE=4` has range and light
+                // time where the velocity belongs.
+                let columns = columns.split(',').map(str::trim).skip(1);
+                if !columns.take(6).eq(["X", "Y", "Z", "VX", "VY", "VZ"]) {
+                    return Err(unsupported("set of columns", line.trim()));
+                }
+                continue;
+            }
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
+            let value = value.trim();
+            labelled = labelled || name.trim() == "Target body name";
+            match name.trim() {
+                "Target body name" => header.target = Some(id(value)),
+                "Center body name" => header.center = Some(id(value)),
+                "Center-site name" if value != "BODY CENTER" => {
+                    header.site = Some(value.to_string());
+                }
+                "Output units" if value != "KM-S" => return Err(unsupported("units", value)),
+                "Output type" if !value.starts_with("GEOMETRIC") => {
+                    return Err(unsupported("output type", value));
+                }
+                "Reference frame" if value != "ICRF" => {
+                    return Err(unsupported("reference frame", value));
+                }
+                _ => {}
+            }
+        }
+        if labelled && !scale_given {
+            return Err(unsupported("time scale", "no column named JD..."));
+        }
+        Ok(header)
+    }
+}
+
+fn unsupported(field: &'static str, value: &str) -> HorizonsError {
+    HorizonsError::UnsupportedHeader {
+        field,
+        value: value.to_string(),
+    }
+}
+
+/// `599` out of `Jupiter (599)      {source: jup365_merged}`, or the whole name
+/// where it ends without one.
+fn id(value: &str) -> String {
+    let name = value.split('{').next().unwrap_or(value).trim_end();
+    let id = name
+        .strip_suffix(')')
+        .and_then(|name| name.rsplit_once('('));
+    id.map_or(name, |(_, id)| id).to_string()
 }
 
 /// Errors produced by the Horizons parser / fetcher.
@@ -82,6 +178,10 @@ pub enum HorizonsError {
         field: &'static str,
         value: String,
     },
+    /// The header says that the table holds something the parser does not read:
+    /// another time scale, other columns, units or axes, or states corrected for light
+    /// time.
+    UnsupportedHeader { field: &'static str, value: String },
     /// No samples were found between `$$SOE` and `$$EOE`.
     NoData,
     /// Samples are not in ascending epoch order.
@@ -109,6 +209,9 @@ impl fmt::Display for HorizonsError {
                     "Horizons CSV line {line}: failed to parse {field}: {value:?}"
                 )
             }
+            Self::UnsupportedHeader { field, value } => {
+                write!(f, "Horizons CSV has an unsupported {field}: {value:?}")
+            }
             Self::NoData => write!(
                 f,
                 "Horizons CSV contained no samples between $$SOE and $$EOE"
@@ -131,11 +234,9 @@ impl HorizonsTable {
     /// Parse a Horizons CSV vector-table string.
     ///
     /// The input must contain `$$SOE` / `$$EOE` markers bracketing CSV rows
-    /// of the form `JD, Calendar, X, Y, Z, VX, VY, VZ`. The leading Julian Date
-    /// column is parsed into each sample's epoch via [`Epoch::from_jd`], which
-    /// interprets it as a UTC (UT-like) JD — so the column must be UT-like
-    /// (`JDUT`, as `TIME_TYPE=UT` produces), not `JDTDB` (see the module-level
-    /// "Supported input format").
+    /// of the form `JD, Calendar, X, Y, Z, VX, VY, VZ`. What the header above
+    /// them says decides how they are read: see the module-level "Supported
+    /// input format".
     pub fn parse_csv(text: &str) -> Result<Self, HorizonsError> {
         // Locate the $$SOE and $$EOE markers.
         let lines: Vec<&str> = text.lines().collect();
@@ -150,6 +251,8 @@ impl HorizonsTable {
             .position(|l| l.trim_start().starts_with("$$EOE"))
             .map(|rel| soe_idx + 1 + rel)
             .ok_or(HorizonsError::MissingEndMarker)?;
+
+        let header = Header::parse(&lines[..soe_idx])?;
 
         let mut samples = Vec::with_capacity(eoe_idx.saturating_sub(soe_idx + 1));
         for (offset, raw) in lines[soe_idx + 1..eoe_idx].iter().enumerate() {
@@ -177,7 +280,7 @@ impl HorizonsTable {
             let vz = parse_field(fields[7], "VZ", line_number)?;
 
             samples.push(HorizonsSample {
-                epoch: Epoch::from_jd(jd),
+                epoch: header.scale.epoch(jd),
                 position: Vector3::new(x, y, z),
                 velocity: Vector3::new(vx, vy, vz),
             });
@@ -189,12 +292,12 @@ impl HorizonsTable {
 
         // Enforce ascending epoch order.
         for i in 1..samples.len() {
-            if samples[i].epoch.jd() < samples[i - 1].epoch.jd() {
+            if since(&samples[i].epoch, &samples[i - 1]) < 0.0 {
                 return Err(HorizonsError::NotSorted { index: i });
             }
         }
 
-        Ok(Self { samples })
+        Ok(Self { samples, header })
     }
 
     /// Load a Horizons CSV table from a file on disk.
@@ -230,43 +333,33 @@ impl HorizonsTable {
     /// position and velocity at the bracketing samples.
     ///
     /// Returns `None` if `epoch` is outside the table's range.
-    pub fn interpolate(&self, epoch: &Epoch) -> Option<HorizonsSample> {
-        let t = epoch.jd();
+    pub fn interpolate<S: TimeScale>(&self, epoch: &Epoch<S>) -> Option<HorizonsSample> {
         let first = self.samples.first()?;
         let last = self.samples.last()?;
 
-        // Out-of-range guard.
-        if t < first.epoch.jd() || t > last.epoch.jd() {
+        // Out-of-range guard. `since` is `NaN` for an epoch that is, which is
+        // not in range either.
+        let in_range = since(epoch, first) >= 0.0 && since(epoch, last) <= 0.0;
+        if !in_range {
             return None;
         }
-
-        // Exact-boundary fast path.
-        if t == first.epoch.jd() {
-            return Some(*first);
-        }
-        if t == last.epoch.jd() {
+        if since(epoch, last) == 0.0 {
             return Some(*last);
         }
 
-        // Binary search for the upper bound.
-        let idx_hi = self
-            .samples
-            .partition_point(|s| s.epoch.jd() <= t)
-            .min(self.samples.len() - 1)
-            .max(1);
-        let idx_lo = idx_hi - 1;
-        let s0 = &self.samples[idx_lo];
+        // The samples on either side.
+        let idx_hi = self.samples.partition_point(|s| since(epoch, s) >= 0.0);
+        let s0 = &self.samples[idx_hi - 1];
         let s1 = &self.samples[idx_hi];
-
-        // Hermite interpolation with position + velocity at each endpoint.
-        // Convert JD difference to seconds for numerical stability: 1 day = 86400 s.
-        let dt_days = s1.epoch.jd() - s0.epoch.jd();
-        let dt_s = dt_days * 86_400.0;
-        if dt_s <= 0.0 {
+        let after = since(epoch, s0);
+        if after == 0.0 {
             return Some(*s0);
         }
 
-        let tau = ((t - s0.epoch.jd()) * 86_400.0) / dt_s; // normalized [0,1]
+        // Hermite interpolation with position + velocity at each endpoint, in SI
+        // seconds: a day of UTC with a leap second in it is 86,401 of them.
+        let dt_s = since(&s1.epoch, s0);
+        let tau = after / dt_s; // normalized [0,1]
         let tau2 = tau * tau;
         let tau3 = tau2 * tau;
 
@@ -304,11 +397,16 @@ impl HorizonsTable {
             / dt_s;
 
         Some(HorizonsSample {
-            epoch: *epoch,
+            epoch: Epoch::from_tai_raw(epoch.tai_raw()),
             position,
             velocity,
         })
     }
+}
+
+/// SI seconds from `sample` to `epoch`.
+fn since<S: TimeScale>(epoch: &Epoch<S>, sample: &HorizonsSample) -> f64 {
+    epoch.duration_since(&sample.epoch).as_si_seconds()
 }
 
 fn parse_field(s: &str, field: &'static str, line: usize) -> Result<f64, HorizonsError> {
