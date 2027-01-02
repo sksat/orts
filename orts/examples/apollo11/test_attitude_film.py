@@ -42,10 +42,12 @@ def test_attitudes_are_read_by_name_and_lunar_ones_from_the_moon(monkeypatch):
         "/world/loi1,5,0.5,-0.5,0.25,0.75,107,2,3",
         "/world/roll_settled,5,1,0,0,0,7,8,9",
     ])
-    motions = plot_common.load_attitudes()
+    motions, moon = plot_common.load_attitudes()
     assert set(motions) == {"loi1", "roll_settled"}
     times, positions, attitudes = motions["loi1"]
     assert times == pytest.approx([5])
     assert positions[0] == pytest.approx([2, 2, 3])
     assert attitudes[0] == pytest.approx([0.5, -0.5, 0.25, 0.75])
     assert motions["roll_settled"][1][0] == pytest.approx([7, 8, 9])
+    assert moon[0] == pytest.approx([0, 10])
+    assert moon[1][1] == pytest.approx([110, 0, 0])

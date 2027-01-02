@@ -1,6 +1,6 @@
 """Apollo 11's attitude as simulated, in three scenes: the burn into lunar orbit,
-the slow roll of the second night, and the docked spacecraft left to the Moon's
-gravity.
+the slow roll of the second night, and the rest period in lunar orbit, with the
+attitude held against the stars.
 
 Usage: uv run python attitude_film.py            # apollo11_attitude.mp4
        uv run python attitude_film.py --frame 20 # one picture, 20 s into it
@@ -25,7 +25,6 @@ from spacecraft_model import flame_actors, in_sunlight, load_parts, textured_act
 
 FPS = 30
 SIZE = (1280, 720)
-VIEW_ANGLE = 30.0
 
 # Metres along the body's x axis, from the middle of the command and service
 # modules, which is at station 968.5 in.
@@ -149,7 +148,7 @@ class Stage:
             self.lines.append(actor)
 
     def draw(self, t, position, attitude, look, up, *, near_moon, center_of_mass, fires, lines,
-             texts, distance=46.0, middle=0.0):
+             texts, distance=46.0, middle=0.0, view_angle=30.0):
         """`position` [km] from the Moon if it is near, `look` and `up` in GCRS. The
         picture's middle is `middle` metres above the spacecraft's."""
         for actor in self.lines:
@@ -180,7 +179,7 @@ class Stage:
             camera.SetPosition(*where)
             camera.SetFocalPoint(*towards)
             camera.SetViewUp(*up)
-            camera.SetViewAngle(VIEW_ANGLE)
+            camera.SetViewAngle(view_angle)
             camera.SetClippingRange(*clipping)
         for mapper, text in zip(self.texts, texts):
             mapper.SetInput(text)
@@ -196,7 +195,7 @@ class Burn:
     title = "LOI-1: the main engine brakes into lunar orbit"
     seconds = 12
 
-    def __init__(self, motions):
+    def __init__(self, motions, moon):
         self.motion = motions["loi1"]
         self.start, self.end = self.motion[0][[0, -1]]
 
@@ -218,7 +217,7 @@ class Roll:
     seconds = 15
     shown = 7200.0
 
-    def __init__(self, motions):
+    def __init__(self, motions, moon):
         self.motion = motions["roll_pulse_left"]
         self.traces = [(motion[0], REACH * noses(motion), colour) for motion, colour in
                        [(motions["roll_settled"], BLUE), (self.motion, ORANGE)]]
@@ -258,35 +257,55 @@ class Roll:
                    "Orange: as drawn, with one pulse left in the rates.  Blue: with the rates settled"])
 
 
-class LunarOrbit:
-    title = "Lunar orbit: jets off, left to the Moon's gravity"
+class Rest:
+    title = "Crew asleep in lunar orbit: the autopilot holds the attitude against the stars"
     seconds = 16
-    shown = 4 * 3600.0
+    shown = 7200.0  # a revolution
 
-    def __init__(self, motions):
-        self.motion = motions["lunar_orbit"]
+    def __init__(self, motions, moon):
+        self.motion, self.moon = motions["rest"], moon
         self.start = self.motion[0][0]
         self.end = self.start + self.shown
+        # The camera keeps to the stars as well, and looks across the orbit, with
+        # Earth straight down in the picture.
+        self.look, _ = beside_orbit(self.motion, self.start, 0.0)
+        earth = self.to_earth(self.start, at(self.motion, self.start)[0])
+        earth -= (earth @ self.look) * self.look
+        self.up = -earth / np.linalg.norm(earth)
+        self.held = rotation(self.motion[2][0])[:, 0]
+
+    def to_earth(self, t, position):
+        times, positions = self.moon
+        way = -np.array([np.interp(t, times, axis) for axis in positions.T]) - position
+        return way / np.linalg.norm(way)
 
     def draw(self, stage, t):
         position, attitude = at(self.motion, t)
-        look, up = beside_orbit(self.motion, t, 13.0)
-        vertical = np.linspace(-15.0, 15.0, 41)[:, None] * up
+        to_earth = self.to_earth(t, position)
+        # Where the Moon is in the way of Earth just as it can be of the Sun.
+        in_touch = in_sunlight(position, to_earth, [(np.zeros(3), R_MOON)])
+        nose = attitude[:, 0]
+        ahead = np.linspace(0, 13.0, 14)[:, None]
+        down = np.linspace(4.0, 8.5, 8)[:, None]
         return stage.draw(
-            t, position, attitude, look, up, near_moon=True,
-            center_of_mass=metres(1081.5), fires=False,
-            lines=[(vertical, dict(colour=GREY, radius=0.03, dashed=True)),
-                   ([(0, 0, 0), 11.0 * attitude[:, 0]], dict(colour=ORANGE, radius=0.03))],
+            t, position, attitude, self.look, self.up, near_moon=True,
+            center_of_mass=metres(1081.5), fires=False, distance=22.0, view_angle=60.0,
+            lines=[(ahead * self.held, dict(colour=GREY, radius=0.03, dashed=True)),
+                   ([(0, 0, 0), 13.0 * nose], dict(colour=ORANGE, radius=0.03)),
+                   (down * to_earth, dict(colour=BLUE if in_touch else GREY, radius=0.05,
+                                          dashed=not in_touch))],
             texts=[f"{self.title}\nGET {clock(t / 3600)}   {self.shown / self.seconds:.0f}x",
-                   f"Lunar module {angle(attitude[:, 0], -position):.0f} deg from straight down\n"
-                   "Gravity pulls it back each time: 39 deg at most in a day"])
+                   f"Nose {angle(nose, self.held):.0f} deg from where it is held (dashed); "
+                   "the jets fire at 10 deg about an axis\n"
+                   "Earth is straight down: " + ("in radio contact" if in_touch else
+                                                 "behind the Moon, no contact")])
 
 
 def main():
     quality = parse_quality_arg()
     frame = float(sys.argv[sys.argv.index("--frame") + 1]) if "--frame" in sys.argv else None
-    motions = load_attitudes()
-    scenes = [scene(motions) for scene in (Burn, Roll, LunarOrbit)]
+    motions, moon = load_attitudes()
+    scenes = [scene(motions, moon) for scene in (Burn, Roll, Rest)]
     frames = [(scene, t) for scene in scenes
               for t in np.linspace(scene.start, scene.end, scene.seconds * FPS, endpoint=False)]
     if frame is not None and not 0 <= frame < len(frames) / FPS:

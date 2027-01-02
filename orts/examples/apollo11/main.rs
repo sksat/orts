@@ -754,6 +754,20 @@ fn report_coasts(coasts: &Coasts) {
          {:.0} deg and back",
         coasts.swing
     );
+    let [pitch, yaw] = coasts.rest.antenna;
+    let (_, [planned_pitch, planned_yaw]) = nasa::REST_ANTENNA;
+    println!(
+        "the rest period: the antenna finds Earth at pitch {pitch:.1} and yaw {yaw:.1} deg \
+         (the flight plan has {planned_pitch} and {planned_yaw} deg)"
+    );
+    let off = coasts.rest.off.into_iter().fold(0.0, f64::max);
+    let [begin, end] = nasa::REST;
+    println!(
+        "the rest period: {off:.1} deg off at most about any axis, with a pulse every {:.0} s \
+         on average (the autopilot was to allow {} deg)",
+        (end - begin) / coasts.rest.pulses as f64,
+        nasa::REST_DEADBAND
+    );
 }
 
 /// The states to record: about one per [`output_interval`], and the last one.
@@ -815,7 +829,7 @@ fn record(track: &Track) -> Recording {
 }
 
 /// Where the attitude was simulated, as a spacecraft each: the LOI-1 burn, the
-/// roll in the second night as in [`Coasts::roll`], and the swing in lunar orbit.
+/// roll in the second night as in [`Coasts::roll`], and the rest in lunar orbit.
 fn record_attitudes(mission: &Mission) -> Recording {
     let mut rec = recording();
     let insertion = mission.insertion.as_ref().expect("LOI-1 was fired");
@@ -825,7 +839,7 @@ fn record_attitudes(mission: &Mission) -> Recording {
         ("loi1", &insertion.motion),
         ("roll_settled", settled),
         ("roll_pulse_left", pulse_left),
-        ("lunar_orbit", &mission.coasts.swing_motion),
+        ("rest", &mission.coasts.rest.motion),
     ] {
         for (craft, attitude) in motion {
             let (spacecraft, time) = log(&mut rec, name, craft);

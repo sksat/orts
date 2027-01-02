@@ -72,7 +72,7 @@ def _csv_lines(path):
 def load_attitudes():
     """The motions in the recording of the attitudes: for each, its times [s],
     positions [km, GCRS] from the body it flies around, and quaternions (w, x, y, z)
-    from body axes to GCRS."""
+    from body axes to GCRS. And the Moon's times and positions from Earth."""
     rows = {}
     names = []
     for line in _csv_lines(ATTITUDE_RRD_PATH):
@@ -90,7 +90,7 @@ def load_attitudes():
         if not name.startswith("roll"):
             position = position - np.column_stack([np.interp(t, moon[:, 0], c) for c in moon.T[1:]])
         motions[name] = (t, position, attitude)
-    return motions
+    return motions, (moon[:, 0], moon[:, 1:])
 
 
 def load_data(most=None):
