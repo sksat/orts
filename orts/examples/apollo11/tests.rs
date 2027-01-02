@@ -40,7 +40,7 @@ fn the_flight_agrees_with_nasa() {
 
 #[test]
 fn entry_without_mcc5_is_on_the_way_down() {
-    // Both a grazing descent and the climb after it pass 400,000 ft.
+    // Both a grazing descent and the climb after it pass the entry altitude.
     assert!(nasa::ENTRY_WITHOUT_MCC5.flight_path_angle < 0.0);
     let tolerance = allowed::ENTRY_WITHOUT_MCC5[4].unwrap();
     assert!(nasa::ENTRY_WITHOUT_MCC5.flight_path_angle + tolerance < 0.0);

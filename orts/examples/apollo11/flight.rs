@@ -15,7 +15,7 @@ use orts::perturbations::{ThirdBodyGravity, ZonalGravity};
 use utsuroi::{Crossing, Dop853, RootEvent, RootSearch, RootSet, RootSlot, Tolerances};
 
 use crate::frames::{Craft, angle_difference, ephemeris_epoch};
-use crate::nasa::{FPS, LANDING_SITE_RADIUS, Manoeuvre, NMI, POUND, SPS_RATED_THRUST};
+use crate::nasa::{LANDING_SITE_RADIUS, Manoeuvre, SPS_RATED_THRUST};
 
 /// Distance from the Moon at which the centre of integration changes [km]: the
 /// radius of its sphere of influence.
@@ -267,12 +267,12 @@ impl Manoeuvre {
     /// The angle follows from the mass and the speed at ignition (GSOP figure
     /// 3.3-7), and so exceeds the one travelled. What counts here is the
     /// attitude the spacecraft held, so the approximation is part of it: for
-    /// LOI-1 it makes 2.6°, and the apocynthion differs by 13 nautical miles.
+    /// LOI-1 it makes 2.6°, and the apocynthion differs by 24 km.
     /// <https://www.ibiblio.org/apollo/Documents/j2-80-R-567-SEC5-REV11_text.pdf>
     fn turn(&self, state: &OrbitalState<Gcrs>) -> UnitQuaternion<f64> {
         let momentum = state.position().cross(state.velocity());
         let rate = momentum.norm() / state.position().norm_squared();
-        let burn_time = self.delta_v * FPS * 1e3 * self.mass[0] * POUND / SPS_RATED_THRUST;
+        let burn_time = self.delta_v * 1e3 * self.mass[0] / SPS_RATED_THRUST;
         UnitQuaternion::from_axis_angle(
             &UnitVector3::new_normalize(momentum),
             rate * burn_time / 2.0,
@@ -286,16 +286,16 @@ impl Manoeuvre {
         let [forward, side, down] = local_vertical_axes(&state);
         let [x, y, z] = self.pad;
         let turned = self.turn(&state) * (forward * x + down * z) + side * y;
-        turned.normalize() * self.delta_v * FPS
+        turned.normalize() * self.delta_v
     }
 
-    /// The burn data [ft/s] that would ask for `delta_v` [km/s].
+    /// The burn data [km/s] that would ask for `delta_v` [km/s].
     pub fn burn_data(&self, at: &Craft, delta_v: Vector3<f64>) -> [f64; 3] {
         let state = at.relative_to(self.reference).state;
         let axes = local_vertical_axes(&state);
         let side = axes[1] * delta_v.dot(&axes[1]);
         let level = self.turn(&state).inverse() * (delta_v - side) + side;
-        axes.map(|axis| level.dot(&axis) / FPS)
+        axes.map(|axis| level.dot(&axis))
     }
 
     /// Solve for the velocity change [km/s] that brings the spacecraft to the
@@ -397,12 +397,12 @@ pub fn time_above_longitude(from: &Craft, longitude: f64, get: f64) -> f64 {
     craft.get
 }
 
-/// Apocynthion and pericynthion altitude [nautical miles] of the orbit.
+/// Apocynthion and pericynthion altitude [km] of the orbit.
 pub fn apsides(craft: &Craft) -> [f64; 2] {
     let (r, v) = (craft.state.position(), craft.state.velocity());
     let semi_major_axis = 1.0 / (2.0 / r.norm() - v.norm_squared() / MU_MOON);
     let semi_latus_rectum = r.cross(v).norm_squared() / MU_MOON;
     let eccentricity = (1.0 - semi_latus_rectum / semi_major_axis).sqrt();
     [1.0 + eccentricity, 1.0 - eccentricity]
-        .map(|factor| (semi_major_axis * factor - LANDING_SITE_RADIUS) / NMI)
+        .map(|factor| semi_major_axis * factor - LANDING_SITE_RADIUS)
 }

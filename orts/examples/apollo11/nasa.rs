@@ -1,4 +1,8 @@
-//! What NASA published about the flight, in the units it was published in.
+//! What NASA published about the flight.
+//!
+//! The numbers are written in the units of the reports, so that they can be held
+//! against them, and converted right here: everything that comes out is in km,
+//! km/s and kg.
 //!
 //! Sources:
 //!
@@ -25,11 +29,13 @@ pub const fn get(hours: u32, minutes: u32, seconds: f64) -> f64 {
 }
 
 /// Nautical mile [km]. The reports' "miles" are nautical miles.
-pub const NMI: f64 = 1.852;
+const NMI: f64 = 1.852;
 /// 1 ft/s [km/s].
-pub const FPS: f64 = 0.3048e-3;
-/// Altitude of the entry interface, 400,000 ft, in nautical miles.
-pub const ENTRY_ALTITUDE_NMI: f64 = 400_000.0 * 0.3048e-3 / NMI;
+const FPS: f64 = 0.3048e-3;
+/// 1 ft [nautical miles].
+const FOOT: f64 = 0.3048e-3 / NMI;
+/// Altitude of the entry interface [nautical miles].
+const ENTRY_ALTITUDE: f64 = 400_000.0 * FOOT;
 /// Lunar altitudes are measured from the radius of landing site 2: 937.05
 /// nautical miles for the targeted point (MR Table 5-IV). [km]
 pub const LANDING_SITE_RADIUS: f64 = 937.05 * NMI;
@@ -46,9 +52,9 @@ pub struct Checkpoint {
     pub latitude: f64,
     /// East positive [deg].
     pub longitude: f64,
-    /// [nautical miles]
+    /// [km]
     pub altitude: f64,
-    /// "Space-fixed" (inertial) speed [ft/s].
+    /// "Space-fixed" (inertial) speed [km/s].
     pub speed: f64,
     /// Above the local horizontal [deg].
     pub flight_path_angle: f64,
@@ -65,8 +71,8 @@ const fn earth(name: &'static str, get: f64, at: [f64; 3], velocity: [f64; 3]) -
         get,
         latitude: at[0],
         longitude: at[1],
-        altitude: at[2],
-        speed: velocity[0],
+        altitude: at[2] * NMI,
+        speed: velocity[0] * FPS,
         flight_path_angle: velocity[1],
         heading: velocity[2],
     }
@@ -79,13 +85,14 @@ const fn moon(name: &'static str, get: f64, at: [f64; 3], velocity: [f64; 3]) ->
     }
 }
 
-// Each entry: latitude, longitude, altitude; speed, flight-path angle, heading.
+// Each entry: latitude [deg], longitude [deg], altitude [nautical miles]; speed
+// [ft/s], flight-path angle [deg], heading [deg].
 
 /// ABN "Earth Orbit Data" (626,909 ft).
 pub const ORBIT_INSERTION: Checkpoint = earth(
     "Earth orbit insertion",
     709.33,
-    [32.672, -52.6941, 626_909.0 * 0.3048e-3 / NMI],
+    [32.672, -52.6941, 626_909.0 * FOOT],
     [25_567.9, 0.012, 88.848],
 );
 pub const TLI_IGNITION: Checkpoint = earth(
@@ -168,7 +175,7 @@ pub const MODULE_SEPARATION: Checkpoint = earth(
 pub const ENTRY_INTERFACE: Checkpoint = earth(
     "entry interface",
     get(195, 3, 5.7),
-    [-3.19, 171.96, ENTRY_ALTITUDE_NMI],
+    [-3.19, 171.96, ENTRY_ALTITUDE],
     [36_194.4, -6.48, 50.18],
 );
 /// Where TEI alone would have brought the spacecraft, without MCC-5 (MR Table
@@ -176,25 +183,25 @@ pub const ENTRY_INTERFACE: Checkpoint = earth(
 pub const ENTRY_WITHOUT_MCC5: Checkpoint = earth(
     "entry interface without MCC-5",
     get(195, 5, 57.0),
-    [4.29, 180.15, ENTRY_ALTITUDE_NMI],
+    [4.29, 180.15, ENTRY_ALTITUDE],
     [36_195.0, -0.70, f64::NAN],
 );
 
 /// Closest approach to the Moon that the trajectory was on (MR Table 7-III).
 #[derive(Debug, Clone, Copy)]
 pub struct Pericynthion {
-    /// [nautical miles]
+    /// [km]
     pub altitude: f64,
     /// Ground elapsed time [s].
     pub get: f64,
 }
 
 pub const PERICYNTHION_AFTER_SEPARATION: Pericynthion = Pericynthion {
-    altitude: 180.8,
+    altitude: 180.8 * NMI,
     get: get(75, 39, 30.0),
 };
 pub const PERICYNTHION_AFTER_MCC2: Pericynthion = Pericynthion {
-    altitude: 61.5,
+    altitude: 61.5 * NMI,
     get: get(75, 53, 35.0),
 };
 
@@ -205,78 +212,95 @@ pub struct Manoeuvre {
     pub reference: KnownBody,
     /// Firing time [s] (ABN).
     pub duration: f64,
-    /// Velocity change achieved [ft/s] (MR Tables 7-III, 7-V, 7-VI).
+    /// Velocity change achieved [km/s] (MR Tables 7-III, 7-V, 7-VI).
     pub delta_v: f64,
     /// Velocity change asked for, in the local vertical frame at ignition
-    /// (forward, opposite the orbit normal, down) [ft/s] (PAD, Noun 81).
+    /// (forward, opposite the orbit normal, down) [km/s] (PAD, Noun 81).
     pub pad: [f64; 3],
-    /// Mass at ignition and at cut-off [lb] (ABN "Selected Mission Weights").
+    /// Mass at ignition and at cut-off [kg] (ABN "Selected Mission Weights").
     pub mass: [f64; 2],
 }
 
-pub const SEPARATION: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Earth,
-    duration: 2.93,
-    delta_v: 19.7,
-    pad: [5.1, 0.0, 19.0],
-    mass: [96_566.6, 96_418.2],
-};
-pub const MCC2: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Earth,
-    duration: 3.13,
-    delta_v: 20.9,
-    pad: [11.8, -0.3, 17.7],
-    mass: [96_418.2, 96_204.2],
-};
-pub const LOI1: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Moon,
-    duration: 357.53,
-    delta_v: 2_917.5,
-    pad: [-2_889.7, -394.4, -68.6],
-    mass: [96_061.6, 72_037.6],
-};
-pub const LOI2: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Moon,
-    duration: 16.88,
-    delta_v: 158.8,
-    pad: [-140.8, 0.0, -74.3],
-    mass: [72_019.9, 70_905.9],
-};
-pub const TEI: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Moon,
-    duration: 151.41,
-    delta_v: 3_279.0,
-    pad: [3_201.1, 681.8, -265.0],
-    mass: [36_965.7, 26_792.7],
-};
+/// From ft/s and lb.
+const fn burn(
+    reference: KnownBody,
+    duration: f64,
+    delta_v: f64,
+    pad: [f64; 3],
+    mass: [f64; 2],
+) -> Manoeuvre {
+    Manoeuvre {
+        reference,
+        duration,
+        delta_v: delta_v * FPS,
+        pad: [pad[0] * FPS, pad[1] * FPS, pad[2] * FPS],
+        mass: [mass[0] * POUND, mass[1] * POUND],
+    }
+}
+
+pub const SEPARATION: Manoeuvre = burn(
+    KnownBody::Earth,
+    2.93,
+    19.7,
+    [5.1, 0.0, 19.0],
+    [96_566.6, 96_418.2],
+);
+pub const MCC2: Manoeuvre = burn(
+    KnownBody::Earth,
+    3.13,
+    20.9,
+    [11.8, -0.3, 17.7],
+    [96_418.2, 96_204.2],
+);
+pub const LOI1: Manoeuvre = burn(
+    KnownBody::Moon,
+    357.53,
+    2_917.5,
+    [-2_889.7, -394.4, -68.6],
+    [96_061.6, 72_037.6],
+);
+pub const LOI2: Manoeuvre = burn(
+    KnownBody::Moon,
+    16.88,
+    158.8,
+    [-140.8, 0.0, -74.3],
+    [72_019.9, 70_905.9],
+);
+pub const TEI: Manoeuvre = burn(
+    KnownBody::Moon,
+    151.41,
+    3_279.0,
+    [3_201.1, 681.8, -265.0],
+    [36_965.7, 26_792.7],
+);
 /// The thrusters fired this one. Its propellant is not in the weights table;
 /// 4.8 ft/s takes about 0.05 % of the mass.
-pub const MCC5: Manoeuvre = Manoeuvre {
-    reference: KnownBody::Earth,
-    duration: 10.0,
-    delta_v: 4.8,
-    pad: [-4.8, 0.0, 0.1],
-    mass: [26_025.0, 26_011.0],
-};
+pub const MCC5: Manoeuvre = burn(
+    KnownBody::Earth,
+    10.0,
+    4.8,
+    [-4.8, 0.0, 0.1],
+    [26_025.0, 26_011.0],
+);
 
-/// Apocynthion and pericynthion altitude after each insertion burn [nautical
-/// miles] (MR Table 7-V).
-pub const ORBIT_AFTER_LOI1: [f64; 2] = [169.7, 60.0];
-pub const ORBIT_AFTER_LOI2: [f64; 2] = [66.1, 54.5];
+/// Apocynthion and pericynthion altitude after each insertion burn [km] (MR
+/// Table 7-V).
+pub const ORBIT_AFTER_LOI1: [f64; 2] = [169.7 * NMI, 60.0 * NMI];
+pub const ORBIT_AFTER_LOI2: [f64; 2] = [66.1 * NMI, 54.5 * NMI];
 
 /// Thrust the guidance computer assumes for the service propulsion engine when
 /// it estimates how far the spacecraft turns during a burn: the rated 20,500
 /// lbf (ABN "Launch Vehicle/Spacecraft Key Facts"). [N]
 pub const SPS_RATED_THRUST: f64 = 20_500.0 * 4.448_221_615;
 /// [kg]
-pub const POUND: f64 = 0.453_592_37;
+const POUND: f64 = 0.453_592_37;
 
 /// The S-IVB stage's second burn.
 pub mod s_ivb {
     /// Firing time [s] (ABN).
     pub const DURATION: f64 = 346.83;
-    /// Velocity change [ft/s] (MR Table 7-III).
-    pub const DELTA_V: f64 = 10_441.0;
+    /// Velocity change [km/s] (MR Table 7-III).
+    pub const DELTA_V: f64 = 10_441.0 * super::FPS;
     /// Vehicle mass at full thrust and at cut-off [kg] (FER Table 20-7).
     pub const MASS: [f64; 2] = [133_883.0, 63_189.0];
     /// The hydrogen tank vented, pushing the vehicle forward, from and to these

@@ -13,19 +13,20 @@
 //! - **Solved for**: the burns where errors have to be taken out, as the flight
 //!   did. TLI and the venting before it lead to the state ahead of the
 //!   separation burn, MCC-2 to the position at LOI-1, TEI to where NASA says TEI
-//!   alone would have led, and MCC-5 to the position of the actual entry.
+//!   alone would have led and, with less weight, to the position at MCC-5, and
+//!   MCC-5 to the position of the actual entry.
 //! - **Compared**: everything else, such as the size of the burns solved for,
 //!   the velocity on arrival, and the lunar orbits.
 //!
-//! Flying the published burns alone cannot work: 1 ft/s in the speed after TLI
-//! moves the closest approach to the Moon by 100 nautical miles, and the
-//! published states disagree by more than that.
+//! Flying the published burns alone cannot work: 0.3 m/s in the speed after
+//! TLI move the closest approach to the Moon by 190 km, and the published states
+//! disagree by more than that.
 //!
 //! What is missing:
 //!
 //! - In lunar orbit, the Moon's uneven gravity, the lunar module's undocking and
-//!   docking, and the small firings for attitude. The orbit after LOI-2 is 2
-//!   nautical miles lower than published, and after 28 revolutions the craft is
+//!   docking, and the small firings for attitude. The orbit after LOI-2 is
+//!   3.6 km lower than published, and after 28 revolutions the craft is
 //!   6 minutes ahead. So TEI ignites above the published longitude rather than
 //!   at the published time.
 //! - The climb to orbit, and lift, without which the flight from the entry
@@ -56,7 +57,7 @@ use flight::{
     solve, time_above_longitude,
 };
 use frames::{Craft, angle_difference, moon_position, utc};
-use nasa::{Checkpoint, FPS, Pericynthion};
+use nasa::{Checkpoint, Pericynthion};
 
 /// One number of the simulation against the published one.
 #[derive(Debug, Clone)]
@@ -85,10 +86,32 @@ impl Check {
     }
 }
 
+/// Whether a burn was solved for to lead to a published state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Aim {
+    No,
+    /// Besides another target that counts for more, so a distance is left.
+    Loose,
+    Yes,
+}
+
+/// How far the craft is from a published state.
+#[derive(Debug, Clone)]
+struct Miss {
+    event: &'static str,
+    aim: Aim,
+    /// How long before the published time the craft was there [s].
+    early: f64,
+    /// [km]
+    position: f64,
+    /// [km/s]. `None` where the published heading is missing or doubtful.
+    velocity: Option<f64>,
+}
+
 /// One of the numbers of a row.
 type Column = fn(&Checkpoint) -> f64;
 
-/// How far latitude [deg], longitude [deg], altitude [nmi], speed [ft/s],
+/// How far latitude [deg], longitude [deg], altitude [km], speed [m/s],
 /// flight-path angle [deg] and heading [deg] may be from the published ones.
 type Tolerances = [Option<f64>; 6];
 
@@ -113,40 +136,40 @@ mod allowed {
 
     /// Latitude, longitude and altitude where a burn was solved for to lead
     /// there: about what the published ones are rounded to.
-    const SOLVED: [f64; 3] = [0.01, 0.01, 0.2];
+    const SOLVED: [f64; 3] = [0.01, 0.01, 0.4];
 
     /// The launch vehicle's tracking gives these two, and the spacecraft's the
     /// state they are fitted to. They disagree by this much.
-    pub const TLI_IGNITION: Tolerances = up_to([0.15, 0.3, 6.0], [25.0, 0.05, 0.05]);
-    pub const TLI: Tolerances = up_to([0.02, 0.05, 3.0], [15.0, 0.02, 0.01]);
+    pub const TLI_IGNITION: Tolerances = up_to([0.15, 0.3, 11.0], [8.0, 0.05, 0.05]);
+    pub const TLI: Tolerances = up_to([0.02, 0.05, 6.0], [5.0, 0.02, 0.01]);
     /// 22 hours after the fit and the separation burn.
-    pub const MCC2_IGNITION: Tolerances = up_to([0.02, 0.02, 8.0], [1.5, 0.01, 0.01]);
-    pub const LOI1_IGNITION: Tolerances = up_to(SOLVED, [8.0, 0.02, 0.03]);
-    /// The published speed and altitude belong to an orbit 1.7 nautical miles
-    /// lower than the published apsides do. The speed here is in between.
-    pub const LOI1_CUTOFF: Tolerances = up_to([0.05, 0.05, 0.8], [8.0, 0.2, 0.05]);
-    pub const LOI2_IGNITION: Tolerances = up_to([0.1, 3.0, 3.0], [8.0, 0.05, 0.25]);
-    /// After 28 revolutions in an orbit 2 nautical miles lower.
+    pub const MCC2_IGNITION: Tolerances = up_to([0.02, 0.02, 15.0], [0.5, 0.01, 0.01]);
+    pub const LOI1_IGNITION: Tolerances = up_to(SOLVED, [2.5, 0.02, 0.03]);
+    /// The published speed and altitude belong to an orbit 3.2 km lower
+    /// than the published apsides do. The speed here is in between.
+    pub const LOI1_CUTOFF: Tolerances = up_to([0.05, 0.05, 1.5], [2.5, 0.2, 0.05]);
+    pub const LOI2_IGNITION: Tolerances = up_to([0.1, 3.0, 6.0], [2.5, 0.05, 0.25]);
+    /// After 28 revolutions in an orbit 3.6 km lower.
     ///
     /// The published heading is not compared. It is within 0.2° of that at
     /// cut-off, which the coast to MCC-5 confirms, while the burn data ask for
-    /// 682 ft/s sideways, which turns the velocity by 4.5°.
+    /// 208 m/s sideways, which turns the velocity by 4.5°.
     pub const TEI_IGNITION: Tolerances = [
         Some(1.0),
         Some(0.01),
-        Some(8.0),
-        Some(35.0),
+        Some(15.0),
+        Some(11.0),
         Some(0.6),
         None,
     ];
     /// The path is so shallow that the angle changes by 0.05° in a second, which
     /// is what the published time is rounded to. No heading was published.
-    pub const ENTRY_WITHOUT_MCC5: Tolerances = up_to(SOLVED, [4.0, 0.05, f64::NAN]);
+    pub const ENTRY_WITHOUT_MCC5: Tolerances = up_to(SOLVED, [1.2, 0.05, f64::NAN]);
     /// Includes what the rounding of its own latitude and longitude allows: 56
     /// km per 0.01°.
-    pub const MCC5_IGNITION: Tolerances = up_to([0.03, 0.1, 250.0], [14.0, 0.05, 0.07]);
-    pub const MODULE_SEPARATION: Tolerances = up_to([0.07, 0.4, 1.5], [2.0, 0.02, 0.05]);
-    pub const ENTRY_INTERFACE: Tolerances = up_to(SOLVED, [2.0, 0.02, 0.08]);
+    pub const MCC5_IGNITION: Tolerances = up_to([0.03, 0.1, 460.0], [4.5, 0.05, 0.07]);
+    pub const MODULE_SEPARATION: Tolerances = up_to([0.07, 0.4, 3.0], [0.6, 0.02, 0.05]);
+    pub const ENTRY_INTERFACE: Tolerances = up_to(SOLVED, [0.6, 0.02, 0.08]);
 }
 
 /// The flight, and how it compares.
@@ -154,6 +177,7 @@ mod allowed {
 struct Mission {
     track: Track,
     checks: Vec<Check>,
+    misses: Vec<Miss>,
 }
 
 impl Mission {
@@ -179,14 +203,44 @@ impl Mission {
         });
     }
 
+    /// Measure how far the craft is from a row of NASA's table.
+    fn measure(&mut self, craft: &Craft, published: &Checkpoint, aim: Aim, heading: bool) {
+        let craft = craft.relative_to(published.body);
+        // TEI ignites at another time, when the Moon has turned.
+        let expected = Craft::at(&Checkpoint {
+            get: craft.get,
+            ..*published
+        });
+        let velocity = (craft.state.velocity() - expected.state.velocity()).norm();
+        self.misses.push(Miss {
+            event: published.name,
+            aim,
+            early: published.get - craft.get,
+            position: (craft.state.position() - expected.state.position()).norm(),
+            velocity: (heading && !published.heading.is_nan()).then_some(velocity),
+        });
+    }
+
     /// Compare the craft with a row of NASA's table.
     fn compare(&mut self, craft: &Craft, published: &Checkpoint, tolerances: Tolerances) {
+        self.compare_aimed(craft, published, tolerances, Aim::No);
+    }
+
+    /// Compare the craft with a row whose position a burn aimed at.
+    fn compare_aimed(
+        &mut self,
+        craft: &Craft,
+        published: &Checkpoint,
+        tolerances: Tolerances,
+        aim: Aim,
+    ) {
+        self.measure(craft, published, aim, tolerances[5].is_some());
         let seen = craft.relative_to(published.body).observe();
         let rows: [(_, _, Column); 6] = [
             ("latitude", "deg", |p| p.latitude),
             ("longitude", "deg", |p| p.longitude),
-            ("altitude", "nmi", |p| p.altitude),
-            ("speed", "ft/s", |p| p.speed),
+            ("altitude", "km", |p| p.altitude),
+            ("speed", "m/s", |p| p.speed * 1e3),
             ("flight-path angle", "deg", |p| p.flight_path_angle),
             ("heading", "deg", |p| p.heading),
         ];
@@ -208,7 +262,7 @@ impl Mission {
     ) {
         let closest = pericynthion(craft, nasa::LOI2_IGNITION.get);
         let pair = [closest.observe().altitude, published.altitude];
-        self.check(event, "pericynthion altitude", pair, "nmi", Some(altitude));
+        self.check(event, "pericynthion altitude", pair, "km", Some(altitude));
         let pair = [closest.get, published.get];
         self.check(event, "pericynthion time", pair, "s", Some(time));
     }
@@ -224,15 +278,15 @@ impl Mission {
         size: f64,
         components: [f64; 3],
     ) {
-        let pair = [delta_v.norm() / FPS, burn.delta_v];
-        self.check(event, "velocity change", pair, "ft/s", Some(size));
+        let pair = [delta_v.norm(), burn.delta_v].map(|speed| speed * 1e3);
+        self.check(event, "velocity change", pair, "m/s", Some(size));
         let asked = burn.burn_data(at, delta_v);
         for (i, quantity) in ["... forward", "... sideways", "... down"]
             .into_iter()
             .enumerate()
         {
-            let pair = [asked[i], burn.pad[i]];
-            self.check(event, quantity, pair, "ft/s", Some(components[i]));
+            let pair = [asked[i], burn.pad[i]].map(|speed| speed * 1e3);
+            self.check(event, quantity, pair, "m/s", Some(components[i]));
         }
     }
 
@@ -245,9 +299,9 @@ impl Mission {
     ) {
         let [apocynthion, pericynthion] = apsides(craft);
         let pair = [apocynthion, published[0]];
-        self.check(event, "apocynthion", pair, "nmi", Some(allowed));
+        self.check(event, "apocynthion", pair, "km", Some(allowed));
         let pair = [pericynthion, published[1]];
-        self.check(event, "pericynthion", pair, "nmi", Some(allowed));
+        self.check(event, "pericynthion", pair, "km", Some(allowed));
     }
 }
 
@@ -297,7 +351,7 @@ impl Injection {
     /// the vent, whose size was not published.
     ///
     /// The state right after TLI would be the nearer target. But it comes from
-    /// the launch vehicle's tracking, and is 1 ft/s slower than the states that
+    /// the launch vehicle's tracking, and is 0.3 m/s slower than the states that
     /// the spacecraft's tracking gives from then on (MR section 7).
     fn solve() -> Self {
         let target = Craft::at(&nasa::SEPARATION_IGNITION);
@@ -310,7 +364,7 @@ impl Injection {
             DVector::from_iterator(6, position.iter().chain(velocity.iter()).copied())
         };
         // Start close by, which saves most of the iterations.
-        let delta_v = nasa::s_ivb::DELTA_V * FPS;
+        let delta_v = nasa::s_ivb::DELTA_V;
         let guess = DVector::from_vec(vec![-0.15, 1e-3, -0.03, 5e-4, delta_v, 1e-6]);
         let steps = [1e-4, 1e-6, 1e-4, 1e-6, 1e-4, 1e-8];
         Self::from_unknowns(&solve(miss, guess, &steps, 1e-2))
@@ -326,14 +380,15 @@ fn fly() -> Mission {
     let craft = injection.park(Some(&mut mission.track));
     mission.compare(&craft, &nasa::TLI_IGNITION, allowed::TLI_IGNITION);
     let craft = injection.inject(&craft, Some(&mut mission.track));
-    let pair = [injection.delta_v / FPS, nasa::s_ivb::DELTA_V];
-    mission.check("TLI", "velocity change", pair, "ft/s", Some(12.0));
+    let pair = [injection.delta_v, nasa::s_ivb::DELTA_V].map(|speed| speed * 1e3);
+    mission.check("TLI", "velocity change", pair, "m/s", Some(4.0));
     let craft = mission.coast(&craft, nasa::TLI.get);
     mission.compare(&craft, &nasa::TLI, allowed::TLI);
 
     // Separation from the S-IVB, which puts the spacecraft on a path closer to
     // the Moon than that of the stage.
     let craft = mission.coast(&craft, nasa::SEPARATION_IGNITION.get);
+    mission.measure(&craft, &nasa::SEPARATION_IGNITION, Aim::Yes, true);
     let burn = nasa::SEPARATION;
     let delta_v = burn.as_read_to_the_crew(&craft);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
@@ -341,8 +396,8 @@ fn fly() -> Mission {
         "separation",
         &craft,
         &nasa::PERICYNTHION_AFTER_SEPARATION,
-        // 1 ft/s in the speed after TLI is some 100 nautical miles here.
-        [50.0, 120.0],
+        // 0.3 m/s in the speed after TLI are some 190 km here.
+        [90.0, 120.0],
     );
 
     // Midcourse correction 2, to the position at LOI-1.
@@ -351,25 +406,30 @@ fn fly() -> Mission {
     let burn = nasa::MCC2;
     let target = Craft::at(&nasa::LOI1_IGNITION);
     let delta_v = burn.aim(&craft, &[(target, 1.0)]);
-    mission.compare_burn("MCC-2", &burn, &craft, delta_v, 0.3, [1.5; 3]);
+    mission.compare_burn("MCC-2", &burn, &craft, delta_v, 0.1, [0.5; 3]);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
-    mission.compare_pericynthion("MCC-2", &craft, &nasa::PERICYNTHION_AFTER_MCC2, [2.0, 12.0]);
+    mission.compare_pericynthion("MCC-2", &craft, &nasa::PERICYNTHION_AFTER_MCC2, [4.0, 12.0]);
 
     // Lunar orbit insertion, in two burns.
     let craft = mission.coast(&craft, nasa::LOI1_IGNITION.get);
-    mission.compare(&craft, &nasa::LOI1_IGNITION, allowed::LOI1_IGNITION);
+    mission.compare_aimed(
+        &craft,
+        &nasa::LOI1_IGNITION,
+        allowed::LOI1_IGNITION,
+        Aim::Yes,
+    );
     let burn = nasa::LOI1;
     let delta_v = burn.as_read_to_the_crew(&craft);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
     mission.compare(&craft, &nasa::LOI1_CUTOFF, allowed::LOI1_CUTOFF);
-    mission.compare_orbit("LOI-1", &craft, nasa::ORBIT_AFTER_LOI1, 1.5);
+    mission.compare_orbit("LOI-1", &craft, nasa::ORBIT_AFTER_LOI1, 3.0);
 
     let craft = mission.coast(&craft, nasa::LOI2_IGNITION.get);
     mission.compare(&craft, &nasa::LOI2_IGNITION, allowed::LOI2_IGNITION);
     let burn = nasa::LOI2;
     let delta_v = burn.as_read_to_the_crew(&craft);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
-    mission.compare_orbit("LOI-2", &craft, nasa::ORBIT_AFTER_LOI2, 4.0);
+    mission.compare_orbit("LOI-2", &craft, nasa::ORBIT_AFTER_LOI2, 7.5);
 
     // Trans-Earth injection, to where NASA says it would have led by itself.
     let published = nasa::TEI_IGNITION;
@@ -384,29 +444,63 @@ fn fly() -> Mission {
     // The position at MCC-5 settles it. 0.01° are 56 km there.
     let midcourse = Craft::at(&nasa::MCC5_IGNITION);
     let delta_v = burn.aim(&craft, &[(midcourse, 30.0), (entry.clone(), 1.0)]);
-    mission.compare_burn("TEI", &burn, &craft, delta_v, 15.0, [30.0, 200.0, 80.0]);
+    mission.compare_burn("TEI", &burn, &craft, delta_v, 5.0, [9.0, 60.0, 25.0]);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
-    mission.compare(
+    mission.compare_aimed(
         &coast(&craft, entry.get),
         &nasa::ENTRY_WITHOUT_MCC5,
         allowed::ENTRY_WITHOUT_MCC5,
+        Aim::Yes,
     );
 
     // Midcourse correction 5, to the position of the actual entry.
     let craft = mission.coast(&craft, nasa::MCC5_IGNITION.get);
-    mission.compare(&craft, &nasa::MCC5_IGNITION, allowed::MCC5_IGNITION);
+    mission.compare_aimed(
+        &craft,
+        &nasa::MCC5_IGNITION,
+        allowed::MCC5_IGNITION,
+        Aim::Loose,
+    );
     let burn = nasa::MCC5;
     let target = Craft::at(&nasa::ENTRY_INTERFACE);
     let delta_v = burn.aim(&craft, &[(target, 1.0)]);
-    mission.compare_burn("MCC-5", &burn, &craft, delta_v, 0.25, [0.25; 3]);
+    mission.compare_burn("MCC-5", &burn, &craft, delta_v, 0.08, [0.08; 3]);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
 
     // Return to Earth.
     let craft = mission.coast(&craft, nasa::MODULE_SEPARATION.get);
     mission.compare(&craft, &nasa::MODULE_SEPARATION, allowed::MODULE_SEPARATION);
     let craft = mission.coast(&craft, nasa::ENTRY_INTERFACE.get);
-    mission.compare(&craft, &nasa::ENTRY_INTERFACE, allowed::ENTRY_INTERFACE);
+    mission.compare_aimed(
+        &craft,
+        &nasa::ENTRY_INTERFACE,
+        allowed::ENTRY_INTERFACE,
+        Aim::Yes,
+    );
     mission
+}
+
+/// How close the flight came to each published state.
+fn report_misses(misses: &[Miss]) {
+    println!("Distance from the states that NASA published");
+    println!("{:<30} {:>12} {:>14}", "event", "position", "velocity");
+    for miss in misses {
+        let velocity = match miss.velocity {
+            Some(velocity) => format!("{:.2} m/s", velocity * 1e3),
+            None => "-".to_string(),
+        };
+        let note = match miss.aim {
+            Aim::Yes => "  aimed at".to_string(),
+            Aim::Loose => "  aimed at loosely".to_string(),
+            Aim::No if miss.early.abs() > 1.0 => format!("  {:.0} s early", miss.early),
+            Aim::No => String::new(),
+        };
+        println!(
+            "{:<30} {:>9.1} km {velocity:>14}{note}",
+            miss.event, miss.position
+        );
+    }
+    println!();
 }
 
 fn report(checks: &[Check]) {
@@ -488,6 +582,7 @@ fn main() {
     println!("Apollo 11, from Earth orbit insertion to the entry interface");
     println!();
     let mission = fly();
+    report_misses(&mission.misses);
     report(&mission.checks);
     let recording = record(&mission.track);
     assert!(

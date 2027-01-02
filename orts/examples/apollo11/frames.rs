@@ -15,7 +15,7 @@ use arika::moon::{moon_orientation, moon_position_eci};
 use nalgebra::{UnitQuaternion, Vector3};
 use orts::orbital::OrbitalState;
 
-use crate::nasa::{Checkpoint, FPS, LANDING_SITE_RADIUS, NMI};
+use crate::nasa::{Checkpoint, LANDING_SITE_RADIUS};
 
 /// UTC at ground elapsed time `get` [s]. Orients Earth.
 pub fn utc(get: f64) -> Epoch {
@@ -113,7 +113,7 @@ impl Craft {
         let Checkpoint { body, get, .. } = *checkpoint;
         let latitude = checkpoint.latitude.to_radians();
         let longitude = checkpoint.longitude.to_radians();
-        let altitude = checkpoint.altitude * NMI;
+        let altitude = checkpoint.altitude;
         let fixed = match body {
             KnownBody::Earth => Geodetic {
                 latitude,
@@ -141,7 +141,7 @@ impl Craft {
         Self {
             body,
             get,
-            state: OrbitalState::new_in_frame(position, direction * checkpoint.speed * FPS),
+            state: OrbitalState::new_in_frame(position, direction * checkpoint.speed),
         }
     }
 
@@ -168,8 +168,8 @@ impl Craft {
             get: self.get,
             latitude: latitude.to_degrees(),
             longitude: longitude.to_degrees(),
-            altitude: altitude / NMI,
-            speed: velocity.norm() / FPS,
+            altitude,
+            speed: velocity.norm(),
             flight_path_angle: (velocity.dot(&up) / velocity.norm()).asin().to_degrees(),
             heading: velocity.dot(&east).atan2(velocity.dot(&north)).to_degrees(),
         }
@@ -238,7 +238,7 @@ mod tests {
     /// The round trip above holds for any pole and any orientation of the
     /// bodies, as it uses the same ones both ways. What tells is a coast from
     /// one published state to the next one: 15 hours from the Moon out to
-    /// 169,000 nautical miles from Earth, with nothing solved for.
+    /// 313,000 km from Earth, with nothing solved for.
     #[test]
     fn lunar_headings_are_measured_from_earths_north() {
         let arrival = coast(&Craft::at(&nasa::TEI_CUTOFF), nasa::MCC5_IGNITION.get)
@@ -263,7 +263,7 @@ mod tests {
         let speed = arrival.speed - point.speed;
         assert!(latitude.abs() < 0.02, "latitude off by {latitude:.3}°");
         assert!(longitude.abs() < 0.02, "longitude off by {longitude:.3}°");
-        assert!(altitude.abs() < 15.0, "altitude off by {altitude:.1} nmi");
-        assert!(speed.abs() < 1.0, "speed off by {speed:.2} ft/s");
+        assert!(altitude.abs() < 28.0, "altitude off by {altitude:.1} km");
+        assert!(speed.abs() < 3e-4, "speed off by {speed:.5} km/s");
     }
 }
