@@ -41,7 +41,7 @@ RECORDING = [
     "/world/loi1,5,0.5,-0.5,0.25,0.75,107,2,3",
     "/world/rest,5,1,0,0,0,107,2,3",
     "/world/roll_most,5,1,0,0,0,7,8,9",
-    "/world/roll_least,5,1,0,0,0,7,8,9",
+    "/world/roll_median,5,1,0,0,0,7,8,9",
 ]
 
 
@@ -49,17 +49,17 @@ def test_a_recording_without_a_scene_is_to_be_written_again(monkeypatch, capsys)
     monkeypatch.setattr(plot_common, "_csv_lines", lambda path: RECORDING[:-1])
     with pytest.raises(SystemExit):
         plot_common.load_attitudes()
-    assert "does not have roll_least" in capsys.readouterr().err
+    assert "does not have roll_median" in capsys.readouterr().err
 
 
 def test_attitudes_are_read_by_name_and_lunar_ones_from_the_moon(monkeypatch):
     monkeypatch.setattr(plot_common, "_csv_lines", lambda path: RECORDING)
     motions, moon = plot_common.load_attitudes()
-    assert set(motions) == {"loi1", "rest", "roll_least", "roll_most"}
+    assert set(motions) == {"loi1", "rest", "roll_median", "roll_most"}
     times, positions, attitudes = motions["loi1"]
     assert times == pytest.approx([5])
     assert positions[0] == pytest.approx([2, 2, 3])
     assert attitudes[0] == pytest.approx([0.5, -0.5, 0.25, 0.75])
-    assert motions["roll_least"][1][0] == pytest.approx([7, 8, 9])
+    assert motions["roll_median"][1][0] == pytest.approx([7, 8, 9])
     assert moon[0] == pytest.approx([0, 10])
     assert moon[1][1] == pytest.approx([110, 0, 0])

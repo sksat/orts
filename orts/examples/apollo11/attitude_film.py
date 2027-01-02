@@ -218,9 +218,9 @@ class Roll:
     shown = 7200.0
 
     def __init__(self, motions, moon):
-        self.motion = motions["roll_most"]
+        self.motion = motions["roll_median"]
         self.traces = [(motion[0], REACH * noses(motion), colour) for motion, colour in
-                       [(motions["roll_least"], BLUE), (self.motion, ORANGE)]]
+                       [(motions["roll_most"], BLUE), (self.motion, ORANGE)]]
         self.start = self.motion[0][0]
         self.end = self.start + self.shown
         # From ahead and the side, with the Sun behind the left shoulder.
@@ -257,7 +257,7 @@ class Roll:
             texts=[f"{self.title}\nGET {clock(t / 3600)}   {self.shown / self.seconds:.0f}x",
                    f"Nose {off:.1f} deg from where it started, near the north of the ecliptic\n"
                    "Dashed: 10 deg, which the ground saw it stay well within\n"
-                   "Orange, as drawn: the most that the unknown rates before the roll make.  Blue: the least"])
+                   "The rates before the roll are not known.  Orange, as drawn: the median of 33 tries.  Blue: the most"])
 
 
 class Rest:

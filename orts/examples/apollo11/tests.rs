@@ -24,14 +24,16 @@ fn the_flight_agrees_with_nasa() {
         );
     }
     let Coasts {
-        roll: [least, most],
+        roll: [median, most],
+        rolls_within,
         between_pulses: [half, all],
         swing,
         rest,
         ..
     } = mission.coasts;
-    // Which way it turned before is not known, and the worst one is at the edge.
-    assert!(least < 5.0 && most < nasa::NIGHT_ROLL_WITHIN + 1.0);
+    // Which way it turned before is not known, and a few of them are beyond.
+    assert!(median < 0.7 * nasa::NIGHT_ROLL_WITHIN && most < 1.2 * nasa::NIGHT_ROLL_WITHIN);
+    assert!(10 * rolls_within >= 8 * coast::ROLLS);
     let [_, reported] = nasa::BETWEEN_PULSES;
     assert!(half < reported && reported < all);
     assert!(swing < 45.0);

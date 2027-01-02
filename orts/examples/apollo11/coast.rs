@@ -116,10 +116,15 @@ fn turning(axis: usize, positive: bool, quads: &[Quad]) -> Vec<Jet> {
         .collect()
 }
 
-/// Impulse of a jet that is told to fire for `time` seconds [N·s], from the
-/// shortest pulse on. Its valves and its flame lag, and it burns out for a while.
-fn impulse(time: f64) -> f64 {
-    rcs::SHORTEST_IMPULSE + rcs::THRUST * (time - rcs::SHORTEST_PULSE)
+/// Impulse of a jet that is told to fire for `time` seconds of a cycle [N·s]. Its
+/// valves and its flame lag when it starts, and it burns out for a while. Where it
+/// was `on` up to the cycle, it lags no more.
+fn impulse(time: f64, on: bool) -> f64 {
+    if on {
+        rcs::THRUST * time
+    } else {
+        rcs::SHORTEST_IMPULSE + rcs::THRUST * (time - rcs::SHORTEST_PULSE)
+    }
 }
 
 /// How the crew has the autopilot wired to the jets.
@@ -260,23 +265,30 @@ impl Drift {
         mut look: impl FnMut(&Self, [bool; 3]),
     ) {
         let mut coasting: Option<Coasting> = None;
+        // The jets that the last cycle left on.
+        let mut stay_on: Vec<Jet> = Vec::new();
         for _ in 0..(time / CYCLE).round() as usize {
             let pulses = autopilot.cycle(self.gimbals(platform));
             let mut on = Vec::new();
+            let mut still_on = Vec::new();
             let mut fired = [false; 3];
             for (axis, pulse) in pulses.into_iter().enumerate() {
                 let Some(pulse) = pulse.filter(|_| switches.axes[axis]) else {
                     continue;
                 };
-                // Spread over the cycle, since the thrust lags by a part of it.
-                let throttle = impulse(pulse.time) / (rcs::THRUST * CYCLE);
                 for jet in turning(axis, pulse.positive, &autopilot.quads) {
                     if switches.quads.contains(&jet.0) {
-                        on.push((jet, throttle));
+                        // Spread over the cycle, since the thrust lags by a part of it.
+                        let impulse = impulse(pulse.time, stay_on.contains(&jet));
+                        on.push((jet, impulse / (rcs::THRUST * CYCLE)));
+                        if pulse.time == CYCLE {
+                            still_on.push(jet);
+                        }
                         fired[axis] = true;
                     }
                 }
             }
+            stay_on = still_on;
             if on.is_empty() {
                 let coast = coasting.get_or_insert_with(|| Coasting::ahead(self));
                 coast.cycles += 1;
@@ -573,12 +585,18 @@ pub fn rest(after_loi2: &Craft, row: &MassRow) -> Rest {
     rest
 }
 
-/// What the attitude does between the burns, each as the least and the most of
-/// what the unknowns allow.
+/// From how many directions of the first rate the slow roll is tried. An odd
+/// number, for one of them to be the median.
+pub const ROLLS: usize = 33;
+
+/// What the attitude does between the burns.
 #[derive(Debug, Clone, Default)]
 pub struct Coasts {
-    /// How far the nose strays in the slow roll [deg].
+    /// How far the nose strays in the slow roll [deg]: the median of the
+    /// [`ROLLS`], and the most.
     pub roll: [f64; 2],
+    /// In how many of them it stays within [`nasa::NIGHT_ROLL_WITHIN`].
+    pub rolls_within: usize,
     /// See [`between_pulses`] \[s\]: with the jets of two quads, and of all four.
     pub between_pulses: [f64; 2],
     /// See [`swing`] \[deg\].
@@ -598,21 +616,28 @@ impl Coasts {
         let wait = begin - TURNING - from.get;
         // Which way it still turned when the wait began is not known. How fast, and
         // for how long the jets then stayed on, make less of a difference.
+        let roll = |i: usize| {
+            let (sin, cos) = (i as f64 * 360.0 / ROLLS as f64).to_radians().sin_cos();
+            let mut roll = SlowRoll::wait(&from, row, Vector3::new(0.0, cos, sin) * 0.05, wait);
+            roll.start(roll.held, TURNING);
+            roll.roll_on(end)
+        };
+        const THREADS: usize = 8;
         let mut rolls: Vec<_> = thread::scope(|scope| {
-            let roll = |i: u8| {
-                let (sin, cos) = (f64::from(i) * 45.0).to_radians().sin_cos();
-                let mut roll = SlowRoll::wait(&from, row, Vector3::new(0.0, cos, sin) * 0.05, wait);
-                roll.start(roll.held, TURNING);
-                roll.roll_on(end)
-            };
-            let rolls = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| scope.spawn(move || roll(i)));
-            rolls.map(joined).into()
+            let roll = &roll;
+            let threads: Vec<_> = (0..THREADS)
+                .map(|i| {
+                    scope.spawn(move || (i..ROLLS).step_by(THREADS).map(roll).collect::<Vec<_>>())
+                })
+                .collect();
+            threads.into_iter().flat_map(joined).collect()
         });
         rolls.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let most = rolls.pop().expect("there are eight of them");
-        let least = rolls.swap_remove(0);
-        self.roll = [least.0, most.0];
-        self.roll_motion = [least.1, most.1];
+        self.rolls_within = rolls.partition_point(|(off, _)| *off < nasa::NIGHT_ROLL_WITHIN);
+        let most = rolls.pop().expect("there are some of them");
+        let median = rolls.swap_remove(ROLLS / 2);
+        self.roll = [median.0, most.0];
+        self.roll_motion = [median.1, most.1];
     }
 
     /// Docked, in lunar orbit.
@@ -848,6 +873,41 @@ mod tests {
         let torque = drift.rate().norm() * inertia / STEP;
         let reported = 0.86 * 0.3048 * 4.448_221_615;
         assert!((torque / reported - 0.5).abs() < 0.01, "{torque} N·m");
+    }
+
+    /// What a jet is late by in the first cycle, it is not again in the next ones.
+    #[test]
+    fn a_jet_that_stays_on_starts_once() {
+        let orbit = round_orbit();
+        let platform = frames::platform(&orbit);
+        let mut drift = Drift::new(&orbit, &after(LOI2), nose_down(&orbit, 0.0));
+        let quads = [A, C];
+        let mut autopilot = drift.autopilot(&platform, 0.5, &quads);
+        let mut desired = drift.gimbals(&platform);
+        desired[1] += 20.0;
+        autopilot.roll_from(desired, 0.0);
+        let switches = Switches {
+            quads: &quads,
+            axes: [false, true, false],
+        };
+        let before = drift.state.plant.mass;
+        let cycles = 10;
+        let mut fired = 0;
+        let time = f64::from(cycles) * CYCLE;
+        drift.steer(
+            &mut autopilot,
+            &platform,
+            &switches,
+            time,
+            |_, [_, pitch, _]| {
+                fired += i32::from(pitch);
+            },
+        );
+        assert_eq!(fired, cycles);
+        let used = (before - drift.state.plant.mass) * rcs::SPECIFIC_IMPULSE * 9.806_65;
+        let late = rcs::THRUST * rcs::SHORTEST_PULSE - rcs::SHORTEST_IMPULSE;
+        let expected = 2.0 * (rcs::THRUST * time - late);
+        assert!((used - expected).abs() < 0.01, "{used} N·s, not {expected}");
     }
 
     #[test]

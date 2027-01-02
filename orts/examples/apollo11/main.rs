@@ -735,15 +735,17 @@ fn report(checks: &[Check]) {
 
 /// What the attitude did between the burns.
 fn report_coasts(coasts: &Coasts) {
-    let [least, most] = coasts.roll;
+    let [median, most] = coasts.roll;
     let [half, all] = coasts.between_pulses;
     let [shortest, longest] = nasa::BETWEEN_PULSES;
     println!();
     println!("Attitude between the burns");
     println!(
-        "slow roll overnight: the nose strays {least:.1} to {most:.1} deg \
-         (the ground saw less than {} deg)",
-        nasa::NIGHT_ROLL_WITHIN
+        "slow roll overnight: the nose strays {median:.1} deg, {most:.1} deg at most, and less \
+         than {} deg in {} of {} tries (the ground saw less than {0} deg)",
+        nasa::NIGHT_ROLL_WITHIN,
+        coasts.rolls_within,
+        coast::ROLLS,
     );
     println!(
         "docked in lunar orbit, held against the stars: while 35 to 55 deg from straight \
@@ -834,11 +836,11 @@ fn record(track: &Track) -> Recording {
 fn record_attitudes(mission: &Mission) -> Recording {
     let mut rec = recording();
     let insertion = mission.insertion.as_ref().expect("LOI-1 was fired");
-    let [least, most] = &mission.coasts.roll_motion;
+    let [median, most] = &mission.coasts.roll_motion;
     let moon = EntityPath::celestial_body("moon");
     for (name, motion) in [
         ("loi1", &insertion.motion),
-        ("roll_least", least),
+        ("roll_median", median),
         ("roll_most", most),
         ("rest", &mission.coasts.rest.motion),
     ] {
