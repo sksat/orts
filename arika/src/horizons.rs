@@ -29,14 +29,16 @@
 //! - the axes have to be `ICRF` (`REF_PLANE=FRAME`; Horizons defaults to the
 //!   ecliptic), the units `KM-S`, and the states geometric (`VEC_CORR=NONE`)
 //!
-//! Anything else is [`HorizonsError::UnsupportedHeader`]. Rows without a header
-//! are taken to be UTC, in the units and axes above.
+//! Anything else is [`HorizonsError::UnsupportedHeader`], and so is a header that
+//! names the target and leaves one of them out. Rows without a header are taken to
+//! be UTC, in the units and axes above.
 
 mod body_ephemeris;
 
 pub use body_ephemeris::{HorizonsEphemeris, HorizonsEphemerisError};
 
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -97,8 +99,8 @@ impl JdScale {
 impl Header {
     fn parse(lines: &[&str]) -> Result<Self, HorizonsError> {
         let mut header = Self::default();
-        let mut scale_given = false;
-        let mut labelled = false;
+        // What a header has to say for its rows to be read.
+        let mut missing = vec!["time scale", "units", "output type", "reference frame"];
         for line in lines {
             if let Some((scale, columns)) = line.split_once(',')
                 && let Some(scale) = scale.trim().strip_prefix("JD")
@@ -109,7 +111,7 @@ impl Header {
                     "UT" => JdScale::Ut,
                     other => return Err(unsupported("time scale", other)),
                 };
-                scale_given = true;
+                missing.retain(|field| *field != "time scale");
                 // After the calendar date. `VEC_TABLE=4` has range and light
                 // time where the velocity belongs.
                 let columns = columns.split(',').map(str::trim).skip(1);
@@ -122,27 +124,33 @@ impl Header {
                 continue;
             };
             let value = value.trim();
-            labelled = labelled || name.trim() == "Target body name";
-            match name.trim() {
-                "Target body name" => header.target = Some(id(value)),
-                "Center body name" => header.center = Some(id(value)),
-                "Center-site name" if value != "BODY CENTER" => {
-                    header.site = Some(value.to_string());
+            let (field, readable) = match name.trim() {
+                "Target body name" => {
+                    header.target = Some(id(value));
+                    continue;
                 }
-                "Output units" if value != "KM-S" => return Err(unsupported("units", value)),
-                "Output type" if !value.starts_with("GEOMETRIC") => {
-                    return Err(unsupported("output type", value));
+                "Center body name" => {
+                    header.center = Some(id(value));
+                    continue;
                 }
-                "Reference frame" if value != "ICRF" => {
-                    return Err(unsupported("reference frame", value));
+                "Center-site name" => {
+                    header.site = (value != "BODY CENTER").then(|| value.to_string());
+                    continue;
                 }
-                _ => {}
+                "Output units" => ("units", value == "KM-S"),
+                "Output type" => ("output type", value.starts_with("GEOMETRIC")),
+                "Reference frame" => ("reference frame", value == "ICRF"),
+                _ => continue,
+            };
+            if !readable {
+                return Err(unsupported(field, value));
             }
+            missing.retain(|missing| *missing != field);
         }
-        if labelled && !scale_given {
-            return Err(unsupported("time scale", "no column named JD..."));
+        match missing.first() {
+            Some(field) if header.target.is_some() => Err(unsupported(field, "not given")),
+            _ => Ok(header),
         }
-        Ok(header)
     }
 }
 

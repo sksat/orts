@@ -87,13 +87,29 @@ fn a_header_that_says_otherwise_is_refused() {
         (": KM-S", ": AU-D", "units"),
         (": GEOMETRIC", ": LT CORRECTED", "output type"),
         ("JDTDB,", "JDCT ,", "time scale"),
-        ("JDTDB,", "Date,", "time scale"),
         (" VX,", " LT,", "set of columns"),
     ] {
         assert_eq!(MOON_TDB.matches(says).count(), 1, "{says}");
         match HorizonsTable::parse_csv(&MOON_TDB.replace(says, instead)) {
             Err(HorizonsError::UnsupportedHeader { field: found, .. }) => assert_eq!(found, field),
             other => panic!("{instead}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_header_that_leaves_something_out_is_refused() {
+    for (label, field) in [
+        ("JDTDB", "time scale"),
+        ("Output units", "units"),
+        ("Output type", "output type"),
+        ("Reference frame", "reference frame"),
+    ] {
+        let lines = MOON_TDB.lines().filter(|line| !line.contains(label));
+        let without: String = lines.flat_map(|line| [line, "\n"]).collect();
+        match HorizonsTable::parse_csv(&without) {
+            Err(HorizonsError::UnsupportedHeader { field: found, .. }) => assert_eq!(found, field),
+            other => panic!("{label}: {other:?}"),
         }
     }
 }
