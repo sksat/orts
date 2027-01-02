@@ -97,14 +97,29 @@ fn body_to_gcrs(body: KnownBody, get: f64) -> UnitQuaternion<f64> {
     }
 }
 
+/// Earth's north.
+pub fn earth_pole(get: f64) -> Vector3<f64> {
+    Gcrs::earth_pole(&utc(get)).into_inner()
+}
+
 /// Up, east and north at `position`. North is that of Earth's equator.
 fn local_axes(position: &Vector3<f64>, get: f64) -> [Vector3<f64>; 3] {
     let up = position.normalize();
-    let east = Gcrs::earth_pole(&utc(get))
-        .into_inner()
-        .cross(&up)
-        .normalize();
+    let east = earth_pole(get).cross(&up).normalize();
     [up, east, up.cross(&east)]
+}
+
+/// Up, along `azimuth` [deg], and to the right of it, at the launch pad at
+/// ground elapsed time `get`. Up is a plumb line's: the normal of the ellipsoid.
+pub fn pad_axes(pad: &Checkpoint, azimuth: f64, get: f64) -> [Vector3<f64>; 3] {
+    let (sin_lat, cos_lat) = pad.latitude.to_radians().sin_cos();
+    let (sin_lon, cos_lon) = pad.longitude.to_radians().sin_cos();
+    let up = Vector3::new(cos_lat * cos_lon, cos_lat * sin_lon, sin_lat);
+    let east = Vector3::new(-sin_lon, cos_lon, 0.0);
+    let north = up.cross(&east);
+    let (sin, cos) = azimuth.to_radians().sin_cos();
+    let to_gcrs = body_to_gcrs(KnownBody::Earth, get);
+    [up, east * sin + north * cos, east * cos - north * sin].map(|axis| to_gcrs * axis)
 }
 
 impl Craft {

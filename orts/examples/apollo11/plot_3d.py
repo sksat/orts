@@ -176,7 +176,7 @@ def plot_3d_animation(d, earth_img, moon_img):
                 go.Scatter3d(x=[sx[i]], y=[sy[i]], z=[sz[i]]),
             ],
             traces=anim_ids,
-            name=f"GET {d['t_h'][i]:.0f}h",
+            name=str(i),
             layout=dict(title=dict(text=f"Apollo 11 — GET {d['t_h'][i]:.1f}h  {utc.strftime('%Y-%m-%d %H:%M UTC')}"))
         ))
     fig.frames = frames
@@ -202,7 +202,8 @@ def plot_3d_animation(d, earth_img, moon_img):
                       currentvalue=dict(prefix="", font=dict(color="white")),
                       font=dict(color="gray"),
                       steps=[dict(args=[[f.name], dict(frame=dict(duration=0, redraw=True), mode="immediate")],
-                                  method="animate", label=f.name) for f in frames])],
+                                  method="animate", label=f"GET {d['t_h'][int(f.name)]:.0f}h")
+                             for f in frames])],
     )
     fig.write_html(OUTPUT_DIR / "apollo11_3d_animation.html")
     print("Saved apollo11_3d_animation.html")
@@ -280,7 +281,7 @@ def plot_spacecraft_view(d, earth_img, moon_img):
                 go.Scatter3d(x=[0, mcx * 0.8], y=[0, mcy * 0.8], z=[0, mcz * 0.8]),  # → Moon
             ],
             traces=[0, 1, 2, 3, 4],
-            name=f"GET {d['t_h'][i]:.0f}h",
+            name=str(i),
             layout=dict(
                 title=dict(text=(
                     f"View from Apollo 11 — GET {d['t_h'][i]:.1f}h  "
@@ -316,7 +317,8 @@ def plot_spacecraft_view(d, earth_img, moon_img):
                       currentvalue=dict(prefix="", font=dict(color="white")),
                       font=dict(color="gray"),
                       steps=[dict(args=[[f.name], dict(frame=dict(duration=0, redraw=True), mode="immediate")],
-                                  method="animate", label=f.name) for f in frames])],
+                                  method="animate", label=f"GET {d['t_h'][int(f.name)]:.0f}h")
+                             for f in frames])],
     )
     fig.write_html(OUTPUT_DIR / "apollo11_spacecraft_view.html")
     print("Saved apollo11_spacecraft_view.html")

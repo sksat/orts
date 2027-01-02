@@ -1,4 +1,4 @@
-//! Apollo 11, from Earth orbit insertion to the entry interface.
+//! Apollo 11, from the launch pad to the entry interface.
 //!
 //! One continuous trajectory through every burn of the flight, held against the
 //! states that NASA published for it. Gravity is that of Earth (with J2 to J4),
@@ -7,16 +7,19 @@
 //!
 //! What is put in and what comes out:
 //!
-//! - **Put in**: the state at orbit insertion, the time and length of each burn,
-//!   and for three burns (separation from the S-IVB, LOI-1, LOI-2) the direction
-//!   read up to the crew and the velocity change achieved.
+//! - **Put in**: for the climb, the place of the pad, the thrust and the mass
+//!   measured in flight, and the attitude until the guidance takes over after
+//!   204 s. Then the time and length of each burn, and for three burns
+//!   (separation from the S-IVB, LOI-1, LOI-2) the direction read up to the crew
+//!   and the velocity change achieved.
 //! - **Solved for**: the burns where errors have to be taken out, as the flight
-//!   did. TLI and the venting before it lead to the state ahead of the
+//!   did. The guidance of the climb leads to the orbit, though not to a place in
+//!   it. TLI and the venting before it lead to the state ahead of the
 //!   separation burn, MCC-2 to the position at LOI-1, TEI to where NASA says TEI
 //!   alone would have led and, with less weight, to the position at MCC-5, and
 //!   MCC-5 to the position of the actual entry.
-//! - **Compared**: everything else, such as the size of the burns solved for,
-//!   the velocity on arrival, and the lunar orbits.
+//! - **Compared**: everything else, such as the climb on the first stage, the size
+//!   of the burns solved for, the velocity on arrival, and the lunar orbits.
 //!
 //! Flying the published burns alone cannot work: 0.3 m/s in the speed after
 //! TLI move the closest approach to the Moon by 190 km, and the published states
@@ -29,18 +32,19 @@
 //!   3.6 km lower than published, and after 28 revolutions the craft is
 //!   6 minutes ahead. So TEI ignites above the published longitude rather than
 //!   at the published time.
-//! - Drag and the pressure of sunlight, whose areas and drag coefficient would be
-//!   guesses. Tried with NRLMSISE-00 and the solar activity of those days, they
-//!   move no position by more than 3 km and no number by more than an eighth of
-//!   what is allowed, even at three times the guess: the vent and the midcourse
-//!   corrections, which are solved for, take them up.
-//! - The climb to orbit, and lift, without which the flight from the entry
-//!   interface to the splashdown cannot be reproduced.
+//! - In space, drag and the pressure of sunlight, whose areas and drag
+//!   coefficient would be guesses. Tried with NRLMSISE-00 and the solar activity
+//!   of those days, they move no position by more than 3 km and no number by more
+//!   than an eighth of what is allowed, even at three times the guess: the vent
+//!   and the midcourse corrections, which are solved for, take them up.
+//! - The flight from the entry interface to the splashdown, which cannot be
+//!   reproduced without lift.
 //!
 //! Run: `cargo run --example apollo11 -p orts`
 //! (add `--features rerun` to write `apollo11.rrd`, too)
 //! Test: `cargo test --example apollo11 -p orts`
 
+mod ascent;
 mod flight;
 mod frames;
 mod nasa;
@@ -57,8 +61,9 @@ use orts::record::entity_path::EntityPath;
 use orts::record::recording::{Recording, SimMetadata};
 use orts::record::timeline::TimePoint;
 
+use ascent::Ascent;
 use flight::{
-    OUTPUT_INTERVAL, Profile, Thrust, Track, apsides, coast, coast_along, fire, pericynthion,
+    Profile, Thrust, Track, apsides, coast, coast_along, fire, output_interval, pericynthion,
     solve, time_above_longitude,
 };
 use frames::{Craft, angle_difference, moon_position, utc};
@@ -97,6 +102,8 @@ enum Aim {
     No,
     /// Besides another target that counts for more, so a distance is left.
     Loose,
+    /// At the orbit, but not at a place in it.
+    Orbit,
     Yes,
 }
 
@@ -142,6 +149,20 @@ mod allowed {
     /// Latitude, longitude and altitude where a burn was solved for to lead
     /// there: about what the published ones are rounded to.
     const SOLVED: [f64; 3] = [0.01, 0.01, 0.4];
+
+    /// The rows of `nasa::ascent` after the lift-off. Nothing is solved for in
+    /// the first three. In the last one the third stage still burns, as it takes
+    /// 3.3 s longer, which makes up for what the second stage lacks in speed.
+    pub const ASCENT: [Tolerances; 6] = [
+        up_to([0.003, 0.005, 0.4], [13.0, 1.0, 0.8]),
+        up_to([0.01, 0.02, 1.5], [11.0, 1.3, 0.13]),
+        up_to([0.012, 0.025, 2.7], [10.0, 1.4, 0.13]),
+        up_to([0.02, 0.1, 6.0], [6.0, 0.6, 0.08]),
+        up_to([0.015, 0.1, 2.0], [28.0, 0.35, 0.07]),
+        up_to([0.005, 0.05, 0.2], [43.0, 0.01, 0.03]),
+    ];
+    /// The orbit is solved for, but not the place in it.
+    pub const ORBIT_INSERTION: Tolerances = up_to([0.005, 0.05, 0.01], [0.01, 0.001, 0.03]);
 
     /// The launch vehicle's tracking gives these two, and the spacecraft's the
     /// state they are fitted to. They disagree by this much.
@@ -196,6 +217,13 @@ impl Mission {
         let then = coast(before.unwrap_or(craft), get);
         assert!((then.get - get).abs() < 1e-3, "no state at {get} s");
         then
+    }
+
+    /// The state that the track has at `get`.
+    fn passed(&self, get: f64) -> Craft {
+        let then = self.track.iter().find(|past| past.get == get);
+        then.expect("the climb stops at each row of NASA's table")
+            .clone()
     }
 
     fn check(
@@ -344,13 +372,12 @@ impl Injection {
         }
     }
 
-    fn park(&self, mut track: Option<&mut Track>) -> Craft {
-        let inserted = Craft::at(&nasa::ORBIT_INSERTION);
+    fn park(&self, inserted: &Craft, mut track: Option<&mut Track>) -> Craft {
         let [on, off] = nasa::s_ivb::VENTING;
         let vent = Thrust::Vent {
             acceleration: self.vent,
         };
-        let craft = coast_along(&inserted, on, track.as_deref_mut());
+        let craft = coast_along(inserted, on, track.as_deref_mut());
         let craft = fire(&craft, vent, off - on, track.as_deref_mut());
         coast_along(&craft, nasa::TLI_IGNITION.get, track)
     }
@@ -366,11 +393,14 @@ impl Injection {
     /// The state right after TLI would be the nearer target. But it comes from
     /// the launch vehicle's tracking, and is 0.3 m/s slower than the states that
     /// the spacecraft's tracking gives from then on (MR section 7).
-    fn solve() -> Self {
+    fn solve(inserted: &Craft) -> Self {
         let target = Craft::at(&nasa::SEPARATION_IGNITION);
         let miss = |x: &DVector<f64>| {
             let injection = Self::from_unknowns(x);
-            let craft = coast(&injection.inject(&injection.park(None), None), target.get);
+            let craft = coast(
+                &injection.inject(&injection.park(inserted, None), None),
+                target.get,
+            );
             let position = craft.state.position() - target.state.position();
             // 0.1 m/s weighs as much as 1 km.
             let velocity = (craft.state.velocity() - target.state.velocity()) * 1e4;
@@ -388,9 +418,33 @@ impl Injection {
 fn fly() -> Mission {
     let mut mission = Mission::default();
 
+    // From the pad to orbit.
+    let ascent = Ascent::solve();
+    let craft = ascent.climb(Some(&mut mission.track));
+    for (point, tolerances) in nasa::ascent()[1..].iter().zip(allowed::ASCENT) {
+        let then = mission.passed(point.get);
+        mission.compare(&then, point, tolerances);
+    }
+    let pair = [ascent.cutoff, nasa::saturn_v::S_IVB_CUTOFF];
+    mission.check("third stage cut-off", "time", pair, "s", Some(7.0));
+    let ahead = ascent::orbit_miss(&craft, &Craft::at(&nasa::ORBIT_INSERTION)).1;
+    mission.check(
+        "Earth orbit insertion",
+        "place in the orbit",
+        [ahead, 0.0],
+        "km",
+        Some(4.0),
+    );
+    mission.compare_aimed(
+        &craft,
+        &nasa::ORBIT_INSERTION,
+        allowed::ORBIT_INSERTION,
+        Aim::Orbit,
+    );
+
     // Earth orbit and translunar injection.
-    let injection = Injection::solve();
-    let craft = injection.park(Some(&mut mission.track));
+    let injection = Injection::solve(&craft);
+    let craft = injection.park(&craft, Some(&mut mission.track));
     mission.compare(&craft, &nasa::TLI_IGNITION, allowed::TLI_IGNITION);
     let craft = injection.inject(&craft, Some(&mut mission.track));
     let pair = [injection.delta_v, nasa::s_ivb::DELTA_V].map(|speed| speed * 1e3);
@@ -509,6 +563,7 @@ fn report_misses(misses: &[Miss]) {
         let note = match miss.aim {
             Aim::Yes => "  aimed at".to_string(),
             Aim::Loose => "  aimed at loosely".to_string(),
+            Aim::Orbit => "  aimed at the orbit".to_string(),
             Aim::No if miss.early.abs() > 1.0 => {
                 format!("  place for place, {:.0} s early", miss.early)
             }
@@ -551,13 +606,13 @@ fn report(checks: &[Check]) {
     }
 }
 
-/// The states to record: about one per [`OUTPUT_INTERVAL`], and the last one.
+/// The states to record: about one per [`output_interval`], and the last one.
 fn thinned(track: &Track) -> Vec<&Craft> {
     let mut kept: Vec<&Craft> = Vec::new();
     for craft in track {
         if kept
             .last()
-            .is_none_or(|last| craft.get - last.get >= OUTPUT_INTERVAL / 2.0)
+            .is_none_or(|last| craft.get - last.get >= output_interval(last.get) / 2.0)
         {
             kept.push(craft);
         }
@@ -598,7 +653,7 @@ fn record(track: &Track) -> Recording {
 }
 
 fn main() {
-    println!("Apollo 11, from Earth orbit insertion to the entry interface");
+    println!("Apollo 11, from the launch pad to the entry interface");
     println!();
     let mission = fly();
     report_misses(&mission.misses);

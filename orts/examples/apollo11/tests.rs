@@ -16,13 +16,13 @@ fn the_flight_agrees_with_nasa() {
 
     // The track is what the recording shows: one flight, without gaps or jumps.
     let track = &mission.track;
-    assert!(track[0].get <= nasa::ORBIT_INSERTION.get + OUTPUT_INTERVAL);
+    assert_eq!(track[0].get, nasa::ascent()[0].get);
     assert_eq!(track.last().unwrap().get, nasa::ENTRY_INTERFACE.get);
     for pair in track.windows(2) {
         let [before, after] = [&pair[0], &pair[1]].map(|c| c.relative_to(KnownBody::Earth));
         let elapsed = after.get - before.get;
         assert!(
-            (0.0..=OUTPUT_INTERVAL + 1e-6).contains(&elapsed),
+            (0.0..=output_interval(before.get) + 1e-6).contains(&elapsed),
             "{elapsed} s from {} on",
             before.get
         );
@@ -34,7 +34,7 @@ fn the_flight_agrees_with_nasa() {
     assert_eq!(recorded.last().unwrap().get, nasa::ENTRY_INTERFACE.get);
     assert!(recorded.windows(2).all(|pair| {
         let elapsed = pair[1].get - pair[0].get;
-        elapsed > 0.0 && elapsed < 2.0 * OUTPUT_INTERVAL
+        elapsed > 0.0 && elapsed < 2.0 * output_interval(pair[0].get)
     }));
 }
 

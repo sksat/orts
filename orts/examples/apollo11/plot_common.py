@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-R_EARTH = 6378.137
+R_EARTH = 6378.137  # at the equator
+FLATTENING = 1 / 298.257  # of Earth
 R_MOON = 1737.4
 # Range zero: the recording's times are ground elapsed times (GET).
 EPOCH_UTC = datetime(1969, 7, 16, 13, 32, 0)
@@ -41,6 +42,12 @@ TEXTURE_URLS = {
 DEFAULT_QUALITY = "high"
 
 
+def _outdated(what):
+    print(f"{RRD_PATH.name} {what}. Write it again:\n"
+          "  cargo run --example apollo11 -p orts --features rerun", file=sys.stderr)
+    sys.exit(1)
+
+
 def load_data(most=None):
     """Load trajectory CSV from RRD via orts CLI.
 
@@ -62,9 +69,7 @@ def load_data(most=None):
     lines = result.stdout.strip().split("\n")
     epochs = [float(line.split("=")[1]) for line in lines if line.startswith("# epoch_jd =")]
     if not epochs or abs(epochs[0] - EPOCH_JD) * 86400 > 1:
-        print(f"{RRD_PATH.name} does not count time from {EPOCH_UTC} UTC. Write it again:\n"
-              "  cargo run --example apollo11 -p orts --features rerun", file=sys.stderr)
-        sys.exit(1)
+        _outdated(f"does not count time from {EPOCH_UTC} UTC")
     sat_rows, moon_rows = [], []
     for line in lines:
         if line.startswith("#") or not line:
@@ -77,6 +82,8 @@ def load_data(most=None):
             sat_rows.append(numbers)
     sat = np.array(sat_rows)
     moon = np.array(moon_rows)
+    if sat[0, 0] > 60:
+        _outdated("does not have the launch")
     if most is not None and len(sat) > most:
         sat = sat[np.linspace(0, len(sat) - 1, most).astype(int)]
     return sat, moon
@@ -135,6 +142,24 @@ def compute_derived(sat, moon):
         r_earth=r_earth, r_moon=r_moon, rot_x=rot_x, rot_y=rot_y,
         mc_x=mc_x, mc_y=mc_y, mc_z=mc_z,
     )
+
+
+def _earth_pole():
+    """Precession has moved the pole of 1969 along x only, to this order. Nutation,
+    0.005° at most, is left out."""
+    x = np.radians(2004.191903 / 3600) * (EPOCH_JD - 2451545.0) / 36525.0
+    return np.array([x, 0.0, np.sqrt(1.0 - x * x)])
+
+
+EARTH_POLE = _earth_pole()  # In GCRS.
+
+
+def earth_radius_below(position):
+    """Earth's radius [km] in the direction of (..., 3) GCRS positions: 5 km less at
+    the launch pad than at the equator."""
+    position = np.asarray(position)
+    sine = position @ EARTH_POLE / np.linalg.norm(position, axis=-1)
+    return R_EARTH / np.sqrt(1 + ((1 - FLATTENING) ** -2 - 1) * sine**2)
 
 
 def sun_direction_eci(t_hours):

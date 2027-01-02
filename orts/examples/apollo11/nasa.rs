@@ -13,7 +13,8 @@
 //! - **ABN**: *Apollo by the Numbers*, NASA SP-4029 (orbit insertion, masses).
 //!   <https://www.nasa.gov/wp-content/uploads/2023/04/sp-4029.pdf>
 //! - **FER**: *Saturn V Launch Vehicle Flight Evaluation Report AS-506*,
-//!   MPR-SAT-FE-69-9 (S-IVB venting and mass).
+//!   MPR-SAT-FE-69-9 (thrust, mass and attitude on the way to orbit, S-IVB
+//!   venting).
 //!   <https://ibiblio.org/apollo/Documents/lvfea-AS506-Apollo11.pdf>
 //! - **PAD**: the burn data read up to the crew before each manoeuvre, from the
 //!   *Apollo Flight Journal*. <https://apollojournals.org/afj/ap11fj/>
@@ -22,6 +23,7 @@
 //! 1969-07-16 13:32:00 UTC.
 
 use arika::body::KnownBody;
+use arika::earth::ellipsoid::{WGS84_A, WGS84_E2};
 
 /// Ground elapsed time [s] from the `hhh:mm:ss` the reports print.
 pub const fn get(hours: u32, minutes: u32, seconds: f64) -> f64 {
@@ -95,6 +97,76 @@ pub const ORBIT_INSERTION: Checkpoint = earth(
     [32.672, -52.6941, 626_909.0 * FOOT],
     [25_567.9, 0.012, 88.848],
 );
+
+/// From lift-off to the cut-off of the third stage: ABN "Ascent Phase".
+///
+/// That table has geocentric latitudes, which come out geodetic like all others
+/// here.
+pub fn ascent() -> [Checkpoint; 7] {
+    [
+        earth(
+            "lift-off",
+            0.63,
+            [28.4470, -80.6041, 0.032],
+            [1_340.7, 0.06, 90.00],
+        ),
+        earth(
+            "maximum dynamic pressure",
+            83.00,
+            [28.4624, -80.5499, 7.326],
+            [2_671.9, 29.23, 82.41],
+        ),
+        // The longitude is printed as -81.1517. That is west of the pad, and the
+        // distance from it, 25.067 nautical miles, asks for this one.
+        earth(
+            "first stage centre engine off",
+            135.20,
+            [28.5739, -80.1517, 23.761],
+            [6_492.8, 22.957, 76.315],
+        ),
+        earth(
+            "first stage cut-off",
+            161.63,
+            [28.7007, -79.6908, 35.701],
+            [9_068.6, 19.114, 75.439],
+        ),
+        earth(
+            "second stage centre engine off",
+            460.62,
+            [30.9513, -69.4309, 97.280],
+            [18_725.5, 0.897, 79.646],
+        ),
+        earth(
+            "second stage cut-off",
+            548.22,
+            [31.7089, -64.1983, 101.142],
+            [22_690.8, 0.619, 82.396],
+        ),
+        earth(
+            "third stage cut-off",
+            699.33,
+            [32.4865, -53.4588, 103.202],
+            [25_561.6, 0.011, 88.414],
+        ),
+    ]
+    .map(|point| Checkpoint {
+        latitude: geodetic_latitude(point.latitude, point.altitude),
+        ..point
+    })
+}
+
+/// From the geocentric latitude [deg] of a point at `altitude` [km].
+fn geodetic_latitude(geocentric: f64, altitude: f64) -> f64 {
+    let tan_geocentric = geocentric.to_radians().tan();
+    let mut latitude = geocentric.to_radians();
+    for _ in 0..5 {
+        let normal = WGS84_A / (1.0 - WGS84_E2 * latitude.sin().powi(2)).sqrt();
+        let flattening = (normal * (1.0 - WGS84_E2) + altitude) / (normal + altitude);
+        latitude = (tan_geocentric / flattening).atan();
+    }
+    latitude.to_degrees()
+}
+
 pub const TLI_IGNITION: Checkpoint = earth(
     "TLI ignition",
     get(2, 44, 16.2),
@@ -306,4 +378,143 @@ pub mod s_ivb {
     /// The hydrogen tank vented, pushing the vehicle forward, from and to these
     /// times [s] (FER section 7.5).
     pub const VENTING: [f64; 2] = [758.5, 9_320.4];
+}
+
+/// The launch vehicle on its way to orbit, as measured (FER). Tables are of
+/// (ground elapsed time [s], value), straight in between.
+pub mod saturn_v {
+    /// Direction of the pitch-over, east of north [deg] (section 11).
+    pub const AZIMUTH: f64 = 72.058;
+    /// From here on the guidance platform keeps the axes of the pad [s].
+    pub const PLATFORM_RELEASE: f64 = -16.97;
+    /// Of the first two stages [m].
+    pub const DIAMETER: f64 = 10.06;
+
+    /// [N]. First stage: figure 5-3. Second stage: section 6. How fast the
+    /// thrust falls after a cut-off is from the impulses given for it.
+    pub const THRUST: &[[f64; 2]] = &[
+        [0.0, 34.38e6],
+        [10.0, 34.45e6],
+        [20.0, 34.60e6],
+        [30.0, 34.92e6],
+        [40.0, 35.43e6],
+        [50.0, 36.05e6],
+        [60.0, 36.85e6],
+        [70.0, 37.65e6],
+        [80.0, 38.40e6],
+        [90.0, 38.97e6],
+        [100.0, 39.38e6],
+        [110.0, 39.68e6],
+        [120.0, 39.88e6],
+        [130.0, 40.00e6],
+        // Centre engine off.
+        [135.20, 40.04e6],
+        [135.86, 31.98e6],
+        [141.0, 31.72e6],
+        [150.0, 31.83e6],
+        [161.63, 32.02e6],
+        [162.29, 0.0],
+        // Second stage, with the mixture changing once at each end.
+        [164.0, 0.0],
+        [166.2, 4.390e6],
+        [168.5, 4.390e6],
+        [168.5, 5.141_516e6],
+        // Centre engine off.
+        [460.62, 5.141_516e6],
+        [461.04, 4.093_107e6],
+        [498.0, 4.093_107e6],
+        [498.0, 3.082_769e6],
+        [544.0, 3.059_402e6],
+        [548.22, 2.783_479e6],
+        [548.64, 0.0],
+        // Third stage.
+        [552.2, 0.0],
+    ];
+
+    /// [kg] (Tables 20-1, 20-3 and 20-9). During the second stage's burn it
+    /// falls in proportion to the impulse, given wherever the thrust has a corner.
+    pub const MASS: &[[f64; 2]] = &[
+        [0.30, 2_899_008.0],
+        [135.20, 1_110_189.0],
+        [161.63, 827_292.0],
+        [162.30, 823_625.0],
+        // The first stage drops off.
+        [162.30, 658_547.0],
+        [166.2, 657_459.0],
+        [168.5, 655_041.0],
+        // The interstage, and the escape tower.
+        [192.3, 625_739.0],
+        [192.3, 621_757.0],
+        [197.9, 614_862.0],
+        [197.9, 610_820.0],
+        [460.62, 287_360.0],
+        [461.04, 286_896.0],
+        [498.0, 250_669.0],
+        [544.0, 216_840.0],
+        [548.22, 213_888.0],
+        [549.0, 213_757.0],
+        // The second stage drops off.
+        [549.0, 166_634.0],
+    ];
+
+    /// From upright towards down-range [deg]: figure 11-1. Held from 160 s on.
+    pub const PITCH: &[[f64; 2]] = &[
+        [13.2, 0.0],
+        [20.0, 1.11],
+        [30.0, 3.99],
+        [40.0, 8.53],
+        [50.0, 14.67],
+        [60.0, 21.85],
+        [70.0, 29.15],
+        [80.0, 36.59],
+        [90.0, 42.83],
+        [100.0, 48.62],
+        [110.0, 53.84],
+        [120.0, 57.68],
+        [130.0, 61.87],
+        [140.0, 64.93],
+        [150.0, 67.42],
+        [160.0, 69.71],
+        [GUIDANCE_START, 69.71],
+    ];
+    /// The guidance takes over from the program [s].
+    pub const GUIDANCE_START: f64 = 204.07;
+    /// How fast the vehicle turned to what the guidance first asked for
+    /// [deg/s]: figure 10-4.
+    pub const GUIDANCE_TURN_RATE: f64 = 1.0;
+    /// What the guidance asked for, read off figure 10-4 to about 1 deg [deg].
+    /// Only compared with.
+    #[cfg(test)]
+    pub const GUIDANCE_PITCH: &[[f64; 2]] = &[
+        [212.0, 61.0],
+        [300.0, 70.0],
+        [400.0, 82.0],
+        [500.0, 91.5],
+        [600.0, 102.5],
+    ];
+
+    /// The third stage reaches full thrust [s].
+    pub const S_IVB_MAINSTAGE: f64 = 554.7;
+    /// Then [kg].
+    pub const S_IVB_MASS: f64 = 166_396.0;
+    /// [N] (section 7).
+    pub const S_IVB_THRUST: f64 = 901_223.0;
+    /// [kg/s]: to 135,182 kg at [`S_IVB_CUTOFF`].
+    pub const S_IVB_FLOW: f64 = (S_IVB_MASS - 135_182.0) / (S_IVB_CUTOFF - S_IVB_MAINSTAGE);
+    /// How long its thrust takes to fall after the cut-off [s].
+    pub const S_IVB_TAIL: f64 = 0.42;
+    /// [s]
+    pub const S_IVB_CUTOFF: f64 = 699.34;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ABN gives the pad's place a second time, with the geodetic latitude.
+    #[test]
+    fn the_pad_is_where_the_other_table_has_it() {
+        let pad = ascent()[0];
+        assert!((pad.latitude - 28.608_422).abs() < 1e-4, "{}", pad.latitude);
+    }
 }
