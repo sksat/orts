@@ -120,8 +120,9 @@ impl<F: FixedAxes> BodyCentricState<F> {
 ///
 /// # Panics
 ///
-/// Where `bodies` names one twice, or not the central body. The gravity of the latter
-/// would appear only once another body is the central one.
+/// Where `bodies` names one twice, or not the central body. The system pulls with the
+/// gravity of that one on its own, which would be gone once another is the central
+/// body.
 pub fn third_bodies<F: FixedAxes>(
     from: &BodyCentricState<F>,
     bodies: &[KnownBody],
