@@ -57,8 +57,11 @@ def placed(rotation, position=(0.0, 0.0, 0.0)):
     return transform
 
 
-def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
+def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200, fine=None):
     """Create a UV-mapped sphere without texture seam artifacts.
+
+    `fine` is a latitude and a longitude [deg] around which the grid is finer,
+    2° or more from the poles and the date line.
 
     Builds the mesh from a parametric lat/lon grid with n_lon+1 columns
     so the seam (lon=0 and lon=2π) has separate vertices with u=0 and u=1.
@@ -66,10 +69,16 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
     """
     cx, cy, cz = center
 
-    lats = np.linspace(-np.pi / 2, np.pi / 2, n_lat)
-    # Start at -π so u=0.5 (texture center) maps to +X direction,
+    lats = np.linspace(-90.0, 90.0, n_lat)
+    # Start at -180° so u=0.5 (texture center) maps to +X direction,
     # which is longitude 0, as in `body_orientation`.
-    lons = np.linspace(-np.pi, np.pi, n_lon + 1)  # +1 for seam
+    lons = np.linspace(-180.0, 180.0, n_lon + 1)  # +1 for seam
+    if fine is not None:
+        around = np.linspace(-2.0, 2.0, 81)
+        lats, lons = (np.unique(np.round(np.append(grid, middle + around), 6))
+                      for grid, middle in zip((lats, lons), fine))
+    u_arr, v_arr = (lons + 180.0) / 360.0, (lats + 90.0) / 180.0
+    lats, lons = np.radians(lats), np.radians(lons)
     lon_g, lat_g = np.meshgrid(lons, lats)
 
     x = cx + radius * np.cos(lat_g) * np.cos(lon_g)
@@ -78,14 +87,12 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
     points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
 
     # UV: u along longitude [0, 1], v along latitude [0, 1]
-    u_arr = np.linspace(0, 1, n_lon + 1)
-    v_arr = np.linspace(0, 1, n_lat)
     u_g, v_g = np.meshgrid(u_arr, v_arr)
     uvs = np.column_stack([u_g.ravel(), v_g.ravel()])
 
     # Build triangle faces (vectorized, two triangles per quad)
-    cols = n_lon + 1
-    ii, jj = np.meshgrid(np.arange(n_lat - 1), np.arange(n_lon), indexing="ij")
+    cols = len(lons)
+    ii, jj = np.meshgrid(np.arange(len(lats) - 1), np.arange(cols - 1), indexing="ij")
     ii, jj = ii.ravel(), jj.ravel()
     p00 = ii * cols + jj
     p01 = ii * cols + jj + 1
@@ -107,8 +114,10 @@ def make_textured_sphere(center, radius, texture_path, n_lat=100, n_lon=200):
 
 def make_textured_earth(radius, texture_path):
     """A sphere, flattened: else the launch pad, 5 km nearer to the centre than
-    the equator, would be under the ground."""
-    mesh, texture = make_textured_sphere((0, 0, 0), radius, texture_path, 181, 360)
+    the equator, would be under the ground. Around the pad the grid is finer: the
+    middle of a flat piece one degree wide is 0.4 km under the ground."""
+    mesh, texture = make_textured_sphere((0, 0, 0), radius, texture_path, 181, 360,
+                                         fine=launch_view.PAD)
     mesh.points[:, 2] *= 1 - FLATTENING
     return mesh, texture
 

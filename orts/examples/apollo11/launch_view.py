@@ -7,6 +7,7 @@ import numpy as np
 from body_orientation import earth_to_gcrs
 
 INSERTION = 709.33 / 3600  # ground elapsed time [h]
+PAD = (28.5, -80.6)  # latitude and longitude [deg], roughly
 MU_EARTH = 398_600.4418  # [km^3/s^2]
 
 
