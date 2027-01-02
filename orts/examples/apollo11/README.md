@@ -12,8 +12,8 @@ Apollo 11 ミッション全行程の軌道シミュレーションと 3D 可視
 
 https://github.com/user-attachments/assets/a0a27a76-4355-4f28-a241-f472b505b924
 
-> 全体図（左）+ 宇宙船視点（右）の 3 分間アニメーション。
-> 地球周回 → TLI → 月遷移 → LOI → 月周回 → TEI → 地球帰還。
+> 軌道（左）と、宇宙船のすぐ後ろから見た景色（右）の 3 分間アニメーション。
+> 地球周回 → TLI → S-IVB からの分離とドッキング → 月遷移 → LOI → 月周回 (着陸船の切り離しと上昇段の回収) → TEI → 司令船と機械船の分離 → 突入直前。
 
 ## シミュレーション (Rust)
 
@@ -99,15 +99,31 @@ uv run python plot_3d_pyvista.py --low --draft  # 高速プレビュー (900 fra
 uv run python plot_3d_pyvista.py --low --frame 90  # 単一フレームデバッグ (GET 90h)
 ```
 
+### 宇宙船のモデル
+
+`spacecraft_model.py` は NASA の [3D Resources](https://science.nasa.gov/3d-resources/) の 3 つのモデル ([Apollo Soyuz](https://science.nasa.gov/3d-resources/apollo-soyuz/)、[Apollo Lunar Module](https://science.nasa.gov/3d-resources/apollo-lunar-module/)、[Saturn V](https://science.nasa.gov/3d-resources/saturn-v/)) を初回に download し、部品に分けて描く。
+司令船と機械船だけのモデルは公開されていないので、Apollo Soyuz の Apollo 側を使う。
+
+| 実際のとおり | 見せるために決めたもの |
+|---|---|
+| 分離・ドッキングの時刻、日光の向き、地球や月の影に入る時刻 | 部品が離れる距離と速さ、反転にかける時間、宇宙船の向き |
+
+シミュレーションが計算するのは司令船の軌道だけで、姿勢と、切り離した部品の軌道は含まない。
+
+### 時間配分
+
+`film.py` が 8 日間を 3 分に割り当てる。
+分離やドッキングは 1 frame が 10 秒未満になるように遅くし、月周回は約 30 周のうち数周だけを見せる。
+
 ### カメラポリシー
 
 `camera_policy.py` — レンダリングから分離されたテスト可能なカメラ制御。
 
 - **地球周回**: 軌道接線 + 地球地平線 pitch + radial-up
-- **トランジット**: 近い天体を直視。midpoint で EMA による ~145° 回転平滑化
+- **トランジット**: 近い天体を直視。midpoint の ~145° の回転は EMA で 2 秒ほどかけて回す
 - **月周回**: 軌道接線 + 月地平線 pitch + radial-up（地平線が常に水平）
-- フェーズ間は sigmoid weight blending + EMA smoothing で滑らかに遷移
+- フェーズ間は sigmoid weight blending + EMA smoothing で滑らかに遷移。時間を飛ばした箇所では平滑化をやり直す
 
 ```sh
-uv run pytest test_camera_policy.py -v  # 20 tests
+uv run pytest  # apollo11.rrd が必要
 ```

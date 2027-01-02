@@ -110,7 +110,7 @@ def plot_animation(d):
 
 
 if __name__ == "__main__":
-    sat, moon = load_data()
+    sat, moon = load_data(most=1200)
     d = compute_derived(sat, moon)
     plot_static(d)
     plot_animation(d)

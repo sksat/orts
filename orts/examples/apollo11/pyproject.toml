@@ -8,9 +8,11 @@ dependencies = [
     "matplotlib>=3.8",
     "plotly>=5.18",
     "kaleido>=0.2",
-    "pyvista>=0.43",
+    "pyvista>=0.47",
     "pillow>=10.0",
     "imageio[ffmpeg]>=2.31",
+    "trimesh>=4.0",
+    "dracopy>=1.4",
 ]
 
 [dependency-groups]

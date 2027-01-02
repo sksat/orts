@@ -4,7 +4,7 @@ Separates camera logic from rendering. The render loop only reads from a
 pre-computed CameraSchedule — no camera decisions at render time.
 
 Usage:
-    ctx = build_trajectory_context(d, idx_float)
+    ctx = build_trajectory_context(d)
     schedule = build_camera_schedule(ctx)
     cam = schedule[fi]  # CameraState for frame fi
 """
@@ -108,81 +108,22 @@ def _normalize_rows(v):
 # TrajectoryContext builder
 # ---------------------------------------------------------------------------
 
-def _interp_arrays(idx_float, *arrays):
-    x = np.arange(len(arrays[0]))
-    return [np.interp(idx_float, x, a) for a in arrays]
-
-
-def build_trajectory_context(d: dict, idx_float: np.ndarray) -> TrajectoryContext:
-    """Build TrajectoryContext from trajectory data dict and frame indices."""
+def build_trajectory_context(d: dict) -> TrajectoryContext:
+    """Build TrajectoryContext from the trajectory data at each frame."""
     from plot_common import R_EARTH, R_MOON
     s = 1000.0
-    N = len(d["sx"])
-    n_frames = len(idx_float)
-
-    sx, sy, sz = d["sx"] / s, d["sy"] / s, d["sz"] / s
-    mx, my, mz = d["mx"] / s, d["my"] / s, d["mz"] / s
-    r_moon_s = d["r_moon"] / s
-    r_earth_s = d["r_earth"] / s
-    mr, er = R_MOON / s, R_EARTH / s
-
-    sxi, syi, szi = _interp_arrays(idx_float, sx, sy, sz)
-    mxi, myi, mzi = _interp_arrays(idx_float, mx, my, mz)
-    r_moon_i, r_earth_i = _interp_arrays(idx_float, r_moon_s, r_earth_s)
-    t_hi = np.interp(idx_float, np.arange(N), d["t_h"])
-    r_moon_km_i = np.interp(idx_float, np.arange(N), d["r_moon"])
-    r_earth_km_i = np.interp(idx_float, np.arange(N), d["r_earth"])
-
-    sc = np.column_stack([sxi, syi, szi])
-    moon = np.column_stack([mxi, myi, mzi])
-    earth = np.zeros_like(sc)
-
-    # Fix interpolation-induced position error.
-    # Linear interpolation of XYZ positions along a curved orbit "cuts
-    # corners" through the orbit interior, making the interpolated distance
-    # to the central body shorter than the true distance (up to ~130 km in
-    # LEO, ~60 km at lunar periapsis). This causes the camera to penetrate
-    # the body sphere in the scene.
-    # Correct by scaling the SC position relative to the NEAREST body to
-    # match the independently interpolated distance.
-    r_moon_arr = np.array(r_moon_i)
-    r_earth_arr = np.array(r_earth_i)
-    near_moon = r_moon_arr < r_earth_arr
-    body_pos = np.where(near_moon[:, None], moon, earth)
-    target_dist = np.where(near_moon, r_moon_arr, r_earth_arr)
-    sc2body = body_pos - sc
-    interp_dist = np.linalg.norm(sc2body, axis=1, keepdims=True)
-    interp_dist = np.maximum(interp_dist, 1e-12)
-    sc = body_pos - (sc2body / interp_dist) * target_dist[:, None]
-
-    # Velocity: Moon-relative near Moon, ECI elsewhere
-    rel = sc - moon
-    t_sec = t_hi * 3600.0
-    vel_dir = np.zeros_like(sc)
-    for fi in range(n_frames):
-        near_moon = r_moon_i[fi] < 10.0
-        di = max(1, int(0.5 + (8.0 if near_moon else 3.0) * n_frames / N))
-        fi_prev = max(0, fi - di)
-        fi_next = min(n_frames - 1, fi + di)
-        dt = t_sec[fi_next] - t_sec[fi_prev]
-        if dt > 0:
-            if near_moon:
-                v = (rel[fi_next] - rel[fi_prev]) / dt
-            else:
-                v = (sc[fi_next] - sc[fi_prev]) / dt
-        else:
-            v = np.array([1.0, 0.0, 0.0])
-        vn = np.linalg.norm(v)
-        vel_dir[fi] = v / vn if vn > 1e-12 else np.array([1.0, 0.0, 0.0])
-
+    sc = np.column_stack([d["sx"], d["sy"], d["sz"]]) / s
+    moon = np.column_stack([d["mx"], d["my"], d["mz"]]) / s
+    near_moon = d["r_moon"] < 10_000.0
     return TrajectoryContext(
-        n_frames=n_frames,
-        sc=sc, moon=moon, earth=earth,
-        vel_dir=vel_dir,
-        r_moon=np.array(r_moon_i), r_earth=np.array(r_earth_i),
-        r_moon_km=np.array(r_moon_km_i), r_earth_km=np.array(r_earth_km_i),
-        t_hours=t_hi,
-        mr=mr, er=er,
+        n_frames=len(sc),
+        sc=sc, moon=moon, earth=np.zeros_like(sc),
+        # Moon-relative near the Moon, ECI elsewhere
+        vel_dir=_normalize_rows(np.where(near_moon[:, None], d["v_moon"], d["v"])),
+        r_moon=d["r_moon"] / s, r_earth=d["r_earth"] / s,
+        r_moon_km=d["r_moon"], r_earth_km=d["r_earth"],
+        t_hours=d["t_h"],
+        mr=R_MOON / s, er=R_EARTH / s,
     )
 
 
@@ -246,7 +187,7 @@ def _transit_policy(ctx: TrajectoryContext):
     Blending their directions with a sigmoid produces a degenerate intermediate
     direction pointing at empty space. Instead, select one body per frame and
     let the EMA in build_camera_schedule smooth the ~145° rotation at the
-    midpoint over several frames.
+    midpoint.
     """
     moon_dir = ctx.moon - ctx.sc
     moon_dir = _normalize_rows(moon_dir)
@@ -360,16 +301,18 @@ def compute_policy_weights(ctx: TrajectoryContext) -> np.ndarray:
 # Schedule builder
 # ---------------------------------------------------------------------------
 
-# Per-phase EMA alpha values
+# The film skips time where one frame is this much after the one before.
+CUT_HOURS = 1.0
+# Per-phase EMA alpha values, for 30 frames a second
 _EMA_ALPHA = {
     "earth_orbit": 0.15,
-    "transit": 0.50,  # smooth the ~145° rotation at the Earth/Moon midpoint
+    "transit": 0.06,  # turn the ~145° at the Earth/Moon midpoint within 2 s
     "lunar_orbit": 0.60,
 }
 
 
-def build_camera_schedule(ctx: TrajectoryContext) -> CameraSchedule:
-    """Compute the complete camera schedule for all frames.
+def build_camera_schedule(ctx: TrajectoryContext, fps: int = 30) -> CameraSchedule:
+    """Compute the complete camera schedule for all frames, `fps` a second.
 
     Pipeline:
     1. Compute per-frame weights for each policy
@@ -416,6 +359,8 @@ def build_camera_schedule(ctx: TrajectoryContext) -> CameraSchedule:
     for i, name in enumerate(alpha_names):
         alpha += weights[:, i] * _EMA_ALPHA[name]
 
+    alpha = 1.0 - (1.0 - alpha) ** (30.0 / fps)
+
     # Boost alpha during phase transitions to prevent stale values from
     # the previous phase dragging the camera in the wrong direction.
     if ctx.n_frames > 1:
@@ -436,6 +381,8 @@ def build_camera_schedule(ctx: TrajectoryContext) -> CameraSchedule:
     smooth_ambient = ambient.copy()
 
     for fi in range(1, ctx.n_frames):
+        if ctx.t_hours[fi] - ctx.t_hours[fi - 1] > CUT_HOURS:
+            continue  # nothing to turn from: keep this frame's own view
         a = alpha[fi]
         d = a * look_dir[fi] + (1 - a) * smooth_look[fi - 1]
         dn = np.linalg.norm(d)

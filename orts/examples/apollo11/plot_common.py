@@ -41,14 +41,19 @@ TEXTURE_URLS = {
 DEFAULT_QUALITY = "high"
 
 
-def load_data():
-    """Load trajectory CSV from RRD via orts CLI."""
+def load_data(most=None):
+    """Load trajectory CSV from RRD via orts CLI.
+
+    `most` limits how many states of the spacecraft come back, for plots that
+    grow heavy with each. Between 1200 of them it moves 30 degrees in lunar
+    orbit, so the videos take all.
+    """
     # Run from workspace root so cargo finds the correct Cargo.toml
     workspace_root = SCRIPT_DIR.parents[2]  # orts/examples/apollo11 → orts
     result = subprocess.run(
         ["cargo", "run", "--bin", "orts", "-q", "--",
          "convert", str(RRD_PATH), "--format", "csv"],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True,
         cwd=str(workspace_root),
     )
     if result.returncode != 0:
@@ -65,15 +70,33 @@ def load_data():
         if line.startswith("#") or not line:
             continue
         entity, *cells = line.split(",")
-        txyz = tuple(float(c) for c in cells[:4])
+        numbers = tuple(float(c) for c in cells[:7] if c)
         if entity == "/world/celestial_body/moon":
-            moon_rows.append(txyz)
+            moon_rows.append(numbers)
         elif entity.startswith("/world/sat/"):
-            sat_rows.append(txyz)
+            sat_rows.append(numbers)
     sat = np.array(sat_rows)
     moon = np.array(moon_rows)
-    step = max(1, len(sat) // 1200)
-    return sat[::step], moon
+    if most is not None and len(sat) > most:
+        sat = sat[np.linspace(0, len(sat) - 1, most).astype(int)]
+    return sat, moon
+
+
+def states_at(sat, times):
+    """The spacecraft's rows of (t, x, y, z, vx, vy, vz) at `times` [s].
+
+    States are a minute apart, in which it turns 4 degrees around Earth: the
+    cubics between them go by the velocities, too.
+    """
+    i = np.clip(np.searchsorted(sat[:, 0], times, side="right") - 1, 0, len(sat) - 2)
+    a, b = sat[i], sat[i + 1]
+    span = (b[:, 0] - a[:, 0])[:, None]
+    u = (np.asarray(times)[:, None] - a[:, :1]) / span
+    p, q, v, w = a[:, 1:4], b[:, 1:4], a[:, 4:7] * span, b[:, 4:7] * span
+    position = (p * (1 + 2 * u) * (1 - u) ** 2 + q * u**2 * (3 - 2 * u)
+                + v * u * (1 - u) ** 2 - w * u**2 * (1 - u))
+    velocity = 6 * (q - p) * u * (1 - u) + v * (1 - u) * (1 - 3 * u) + w * u * (3 * u - 2)
+    return np.column_stack([times, position, velocity / span])
 
 
 def compute_derived(sat, moon):
@@ -100,7 +123,14 @@ def compute_derived(sat, moon):
     rot_y = np.sum(s_eci * ey, axis=1) / em_dist
     # Moon-centered (time-varying)
     mc_x, mc_y, mc_z = sx - mx, sy - my, sz - mz
+    velocity = sat[:, 4:7]
+    # Over an hour, as the table of the Moon has one decimal of a metre.
+    moon_velocity = np.column_stack([
+        np.interp(sat[:, 0] + 1800, mt, column) - np.interp(sat[:, 0] - 1800, mt, column)
+        for column in moon.T[1:]]) / (np.clip(sat[:, 0] + 1800, mt[0], mt[-1])
+                                      - np.clip(sat[:, 0] - 1800, mt[0], mt[-1]))[:, None]
     return dict(
+        v=velocity, v_moon=velocity - moon_velocity,
         t_h=t_h, sx=sx, sy=sy, sz=sz, mx=mx, my=my, mz=mz,
         r_earth=r_earth, r_moon=r_moon, rot_x=rot_x, rot_y=rot_y,
         mc_x=mc_x, mc_y=mc_y, mc_z=mc_z,

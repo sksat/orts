@@ -1,0 +1,93 @@
+"""The film's schedule, and the parts of the craft in it. No rendering."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+import spacecraft_model as craft
+from camera_policy import CUT_HOURS
+from film import caption, frame_times
+from plot_common import states_at
+
+AT = craft.EVENTS
+SECOND = 1 / 3600
+START, END = 0.2, 195.05
+
+
+def position(part, t_hours):
+    placed = craft.placement(part, t_hours)
+    return None if placed is None else placed[0]
+
+
+def test_film_runs_forward_from_end_to_end_in_three_minutes():
+    times = frame_times(START, END, fps=30)
+    assert len(times) == 180 * 30
+    assert (times[0], times[-1]) == (START, END)
+    assert np.all(np.diff(times) > 0)
+
+
+@pytest.mark.parametrize("event", AT)
+def test_events_are_slow_enough_to_see(event):
+    times = frame_times(START, END, fps=30)
+    around = np.diff(times)[np.searchsorted(times, AT[event]) - 1]
+    assert around < 10 * SECOND
+    assert caption(AT[event]) not in ("To the Moon", "Lunar orbit", "To Earth")
+
+
+def test_parts_separate_and_dock_at_the_published_times():
+    def gap(a, b, t):
+        return position(a, t) - position(b, t)
+
+    before, after = -SECOND, 60 * SECOND
+    for event, ahead, behind in [
+        ("CSM separation", "service module", "S-IVB"),
+        ("ejection", "descent stage", "S-IVB"),
+        ("undocking", "command module", "ascent stage"),
+        ("jettison", "command module", "returning ascent stage"),
+        ("CM/SM separation", "command module", "service module"),
+    ]:
+        t = AT[event]
+        assert gap(ahead, behind, t + before) == pytest.approx(gap(ahead, behind, t))
+        assert gap(ahead, behind, t + after) > gap(ahead, behind, t) + 1.0, event
+    for event, a, b in [("docking", "command module", "ascent stage"),
+                        ("ascent docking", "command module", "returning ascent stage")]:
+        t = AT[event]
+        assert gap(a, b, t - after) > gap(a, b, t) + 1.0, event
+        assert gap(a, b, t + after) == pytest.approx(gap(a, b, t))
+    # Both dockings are roof to tip.
+    assert gap("command module", "ascent stage", AT["docking"]) == pytest.approx(
+        gap("command module", "returning ascent stage", AT["ascent docking"]))
+
+
+def test_which_parts_are_there():
+    def shown(t):
+        return {part for part in craft.PARTS if craft.placement(part, t)}
+
+    assert shown(1.0) == {"command module", "service module", "S-IVB"}
+    assert shown(50.0) == {"command module", "service module", "descent stage", "ascent stage"}
+    assert shown(110.0) == {"command module", "service module"}
+    assert shown(129.0) == {"command module", "service module", "returning ascent stage"}
+    assert shown(150.0) == {"command module", "service module"}
+    assert shown(195.0) == {"command module"}
+
+
+def test_shadow():
+    sun, bodies = np.array([1.0, 0.0, 0.0]), [((0.0, 0.0, 0.0), 6.4)]
+    assert craft.in_sunlight(np.array([7.0, 0.0, 0.0]), sun, bodies)
+    assert not craft.in_sunlight(np.array([-7.0, 3.0, 0.0]), sun, bodies)
+    assert craft.in_sunlight(np.array([-7.0, 6.5, 0.0]), sun, bodies)
+
+
+def test_states_between_recorded_ones_stay_on_the_orbit():
+    radius, rate = 6563.0, np.radians(4) / 60
+    t = np.arange(0.0, 600.0, 60.0)
+
+    def orbit(t):
+        c, s = np.cos(rate * t), np.sin(rate * t)
+        return np.column_stack([t, radius * c, radius * s, 0 * t,
+                                -radius * rate * s, radius * rate * c, 0 * t])
+
+    between = np.linspace(0.0, 540.0, 200)
+    np.testing.assert_allclose(states_at(orbit(t), between), orbit(between), atol=1e-3)
