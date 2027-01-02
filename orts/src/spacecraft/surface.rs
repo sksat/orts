@@ -596,7 +596,7 @@ pub struct PanelDrag<F: EarthFixedTransform = frame::SimpleEci> {
     omega_body: f64,
     /// EOP storage for the frame adapter. `()` for `SimpleEci`.
     eop: F::EopStorage,
-    /// Where the centre of mass is. `None`: at the origin of the panels' positions.
+    /// Those of the spacecraft the panels are on.
     mass_properties: Option<MassPropertiesTable>,
 }
 
@@ -645,16 +645,6 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
     /// Replace the atmospheric density model (builder pattern).
     pub fn with_atmosphere(mut self, model: Box<dyn AtmosphereModel>) -> Self {
         self.atmosphere = model;
-        self
-    }
-
-    /// Take the torque about a centre of mass that moves as propellant burns
-    /// (builder pattern).
-    ///
-    /// The positions of the panels are then from the origin of the table's
-    /// centres of mass.
-    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
-        self.mass_properties = Some(mass_properties);
         self
     }
 }
@@ -827,6 +817,10 @@ impl<F: EarthFixedTransform, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + H
 {
     fn name(&self) -> &str {
         "panel_drag"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = Some(mass_properties.clone());
     }
 
     fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<F> {

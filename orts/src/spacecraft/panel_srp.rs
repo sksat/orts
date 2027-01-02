@@ -84,7 +84,7 @@ pub struct PanelSrp {
     /// its direction. Geocentric by default; [`Self::for_body`] replaces it,
     /// the same way [`crate::perturbations::SolarRadiationPressure`] does.
     sun_position_fn: crate::perturbations::SunPositionFn,
-    /// Where the centre of mass is. `None`: at the origin of the panels' positions.
+    /// Those of the spacecraft the panels are on.
     mass_properties: Option<MassPropertiesTable>,
 }
 
@@ -263,16 +263,6 @@ impl PanelSrp {
         self.occulters = occulters;
         self
     }
-
-    /// Take the torque about a centre of mass that moves as propellant burns
-    /// (builder pattern).
-    ///
-    /// The positions of the panels are then from the origin of the table's
-    /// centres of mass.
-    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
-        self.mass_properties = Some(mass_properties);
-        self
-    }
 }
 
 impl PanelSrp {
@@ -393,6 +383,10 @@ impl<F: EphemerisFrameBridge, S: HasFrame<Frame = F> + HasAttitude + HasOrbit + 
 {
     fn name(&self) -> &str {
         "panel_srp"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = Some(mass_properties.clone());
     }
 
     fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<F> {

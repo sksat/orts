@@ -163,9 +163,9 @@ pub struct ThrusterSpec {
     pub isp_s: f64,
     /// Thrust direction in body frame (unit vector).
     pub direction_body: Vector3<f64>,
-    /// Thruster position offset from CoM [m, body frame]. Where the thruster
-    /// has been given a [`MassPropertiesTable`], from the origin of its centres
-    /// of mass.
+    /// Thruster position [m, body frame], from the origin of the centres of mass
+    /// in the spacecraft's [`MassPropertiesTable`]. That is the centre of mass
+    /// itself for a spacecraft given an inertia tensor alone.
     pub offset_body: Vector3<f64>,
 }
 
@@ -282,7 +282,7 @@ pub struct Thruster {
     spec: ThrusterSpec,
     /// Control/scheduling logic.
     profile: Box<dyn ThrustProfile>,
-    /// Where the centre of mass is. `None`: at the origin of the offset.
+    /// Those of the spacecraft it is on.
     mass_properties: Option<MassPropertiesTable>,
 }
 
@@ -300,14 +300,6 @@ impl Thruster {
             profile: Box::new(ConstantThrottle(1.0)),
             mass_properties: None,
         }
-    }
-
-    /// Take the torque about a centre of mass that moves as propellant burns.
-    ///
-    /// The offset is then from the origin of the table's centres of mass.
-    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
-        self.mass_properties = Some(mass_properties);
-        self
     }
 
     fn loads_at(
@@ -370,6 +362,10 @@ impl<S: HasFrame<Frame = arika::frame::SimpleEci> + HasAttitude + HasOrbit + Has
         "thruster"
     }
 
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = Some(mass_properties.clone());
+    }
+
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads {
         // Construct SpacecraftState from capabilities for ThrustProfile compatibility
         let sc_state = SpacecraftState {
@@ -414,7 +410,7 @@ use crate::plugin::command::ThrusterCommand;
 pub struct ThrusterAssemblyCore {
     /// Per-thruster static parameters.
     specs: Vec<ThrusterSpec>,
-    /// Where the centre of mass is. `None`: at the origin of the offsets.
+    /// Those of the spacecraft they are on.
     mass_properties: Option<MassPropertiesTable>,
 }
 
@@ -428,15 +424,6 @@ impl ThrusterAssemblyCore {
             specs,
             mass_properties: None,
         }
-    }
-
-    /// Take the torques about a centre of mass that moves as propellant burns.
-    ///
-    /// The thrusters' offsets are then from the origin of the table's centres of
-    /// mass.
-    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
-        self.mass_properties = Some(mass_properties);
-        self
     }
 
     /// Number of thrusters in the assembly.
@@ -499,6 +486,10 @@ impl ThrusterAssembly {
 impl<S: HasAttitude + HasOrbit + HasMass> Model<S> for ThrusterAssembly {
     fn name(&self) -> &str {
         "thruster_assembly"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.core.mass_properties = Some(mass_properties.clone());
     }
 
     fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {

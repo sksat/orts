@@ -79,8 +79,8 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     /// have it follow the mass.
     ///
     /// The position and the velocity of the state are those of the centre of
-    /// mass. The models that need to know where it is, or the inertia tensor,
-    /// take the table themselves.
+    /// mass. The models registered here get the table as well, through
+    /// [`Model::set_mass_properties`], and take their torques about it.
     ///
     /// # Panics
     /// Panics if an inertia tensor is singular (not invertible).
@@ -103,7 +103,8 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     }
 
     /// Add an external model (builder pattern).
-    pub fn with_model(mut self, model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+    pub fn with_model(mut self, mut model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+        model.set_mass_properties(&self.mass_properties);
         self.models.push(Box::new(model));
         self
     }
@@ -151,12 +152,13 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     ///
     /// Panics without a pool to draw from: the floor is what says when the
     /// spacecraft is empty, and thrust with no floor has no end.
-    pub fn with_propulsion(mut self, model: impl Model<SpacecraftState<F>> + 'static) -> Self {
+    pub fn with_propulsion(mut self, mut model: impl Model<SpacecraftState<F>> + 'static) -> Self {
         assert!(
             self.pool.is_some(),
             "a propulsion model needs the propellant it burns: call \
              `with_propellant` first"
         );
+        model.set_mass_properties(&self.mass_properties);
         self.propulsion.push(Box::new(model));
         self
     }
@@ -354,8 +356,9 @@ impl<G: GravityField, F: Eci + 'static> SpacecraftDynamics<G, F> {
     pub fn replace_model(
         &mut self,
         name: &str,
-        new_model: Box<dyn Model<SpacecraftState<F>>>,
+        mut new_model: Box<dyn Model<SpacecraftState<F>>>,
     ) -> Option<Box<dyn Model<SpacecraftState<F>>>> {
+        new_model.set_mass_properties(&self.mass_properties);
         let slot = self
             .models
             .iter_mut()

@@ -102,9 +102,11 @@ pub struct CoupledGravityGradient {
 
 impl CoupledGravityGradient {
     /// Create with the gravitational parameter of the body at the origin of the
-    /// state's positions, and the inertia tensor or the [`MassPropertiesTable`]
-    /// that the [`SpacecraftDynamics`](crate::spacecraft::SpacecraftDynamics)
-    /// has.
+    /// state's positions, and an inertia tensor or a [`MassPropertiesTable`].
+    ///
+    /// Registered with a
+    /// [`SpacecraftDynamics`](crate::spacecraft::SpacecraftDynamics), it takes
+    /// over the table of that one.
     pub fn new(mu: f64, mass_properties: impl Into<MassPropertiesTable>) -> Self {
         Self {
             mu,
@@ -116,6 +118,10 @@ impl CoupledGravityGradient {
 impl<S: HasAttitude + HasOrbit + HasMass> Model<S> for CoupledGravityGradient {
     fn name(&self) -> &str {
         "gravity_gradient"
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        self.mass_properties = mass_properties.clone();
     }
 
     fn eval(&self, _t: f64, state: &S, _epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {

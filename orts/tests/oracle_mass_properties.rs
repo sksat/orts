@@ -107,7 +107,7 @@ fn a_burn_turns_the_spacecraft_about_the_moving_centre_of_mass() {
     let (thrust, flow, time) = (400.0, 1.0, 60.0);
     let spec = ThrusterSpec::new(thrust, thrust / (flow * G0), Vector3::y())
         .with_offset(Vector3::new(0.1, 0.0, 0.0));
-    let core = ThrusterAssemblyCore::new(vec![spec]).with_mass_properties(table.clone());
+    let core = ThrusterAssemblyCore::new(vec![spec]);
     let mut thruster = ThrusterAssembly::new(core);
     thruster.command = ThrusterCommand::Throttles(vec![1.0]);
     let dynamics = SpacecraftDynamics::<_, Gcrs>::new(MU_MOON, PointMass, table)
@@ -170,30 +170,54 @@ fn panels_push_about_the_centre_of_mass() {
         ]
     };
     let state = state(mass, Vector3::new(6378.0 + 300.0, 0.0, 0.0));
-    let check = |from_the_table: &dyn Model<SpacecraftState>,
-                 from_the_center: &dyn Model<SpacecraftState>| {
-        let mut surface = Vec::new();
-        let moved = from_the_table.eval_with_surface_loads(0.0, &state, Some(&epoch), &mut surface);
-        let fixed = from_the_center.eval(0.0, &state, Some(&epoch));
-        let expected = fixed.torque_body.into_inner();
+    let check = |from_the_table: Box<dyn Model<SpacecraftState>>,
+                 from_the_center: Box<dyn Model<SpacecraftState>>| {
+        let on = |properties: MassPropertiesTable, model| {
+            SpacecraftDynamics::new(arika::earth::MU, PointMass, properties)
+                .with_epoch(epoch)
+                .with_model(model)
+        };
+        let moved = on(table(), from_the_table);
+        let fixed = on(table().at(mass).inertia.into(), from_the_center);
+        let moved = moved.load_breakdown(0.0, &moved.initial_augmented_state(state.clone()));
+        let fixed = fixed.load_breakdown(0.0, &fixed.initial_augmented_state(state.clone()));
+        let expected = fixed.torques[0].1.into_inner();
         assert!(expected.norm() > 0.0);
-        assert!((moved.torque_body.into_inner() - expected).norm() < 1e-12 * expected.norm());
-        assert_eq!(moved.acceleration_inertial, fixed.acceleration_inertial);
-        let sum: Vector3<f64> = surface
+        assert!((moved.torques[0].1.into_inner() - expected).norm() < 1e-12 * expected.norm());
+        assert_eq!(moved.forces, fixed.forces);
+        let sum: Vector3<f64> = moved.surface_loads[0]
+            .1
             .iter()
             .map(|load| load.point_body.into_inner().cross(load.force_body.inner()))
             .sum();
         assert!((sum - expected).norm() < 1e-12 * expected.norm());
     };
     check(
-        &PanelSrp::panels(wings(Vector3::zeros())).with_mass_properties(table()),
-        &PanelSrp::panels(wings(center_of_mass)),
+        Box::new(PanelSrp::panels(wings(Vector3::zeros()))),
+        Box::new(PanelSrp::panels(wings(center_of_mass))),
     );
     let drag = |origin| PanelDrag::for_earth(SpacecraftShape::panels(wings(origin)));
     check(
-        &drag(Vector3::zeros()).with_mass_properties(table()),
-        &drag(center_of_mass),
+        Box::new(drag(Vector3::zeros())),
+        Box::new(drag(center_of_mass)),
     );
+}
+
+/// A gravity gradient made for another tensor turns the spacecraft by that of the
+/// spacecraft, whether it is registered or swapped in later.
+#[test]
+fn a_registered_model_takes_over_the_mass_properties() {
+    let (mass, _) = properties(4);
+    let other = || CoupledGravityGradient::new(MU_MOON, Matrix3::identity());
+    let own = CoupledGravityGradient::new(MU_MOON, table());
+    let state = state::<Gcrs>(mass, Vector3::new(1100.0, -1300.0, 700.0));
+    let expected = own.eval(0.0, &state, None).torque_body;
+    let mut dynamics =
+        SpacecraftDynamics::<_, Gcrs>::new(MU_MOON, PointMass, table()).with_model(other());
+    let state = dynamics.initial_augmented_state(state);
+    assert_eq!(dynamics.load_breakdown(0.0, &state).torques[0].1, expected);
+    dynamics.replace_model("gravity_gradient", Box::new(other()));
+    assert_eq!(dynamics.load_breakdown(0.0, &state).torques[0].1, expected);
 }
 
 /// The same torque turns a spacecraft that has burnt propellant faster.

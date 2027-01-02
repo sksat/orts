@@ -37,10 +37,11 @@ section is subdivided by package.
   record the angle of a joint and the failure of a mechanism in, and `load_rrd_data`
   reads them back as `RrdRow::joints` and `RrdRow::mechanisms`.
 - `spacecraft::MassPropertiesTable` has the centre of mass and the inertia tensor
-  follow the mass as propellant burns. Give it to `SpacecraftDynamics::new` and
-  `CoupledGravityGradient::new` in place of the inertia tensor, and to
-  `with_mass_properties` of `Thruster`, `ThrusterAssemblyCore`, `PanelDrag` and
-  `PanelSrp` to take their torques about the centre of mass of the moment.
+  follow the mass as propellant burns. Give it to `SpacecraftDynamics::new` in
+  place of the inertia tensor. The thrusters, the panels (`PanelDrag`, `PanelSrp`)
+  and the `CoupledGravityGradient` registered with it then take their torques about
+  the centre of mass of the moment. A model of your own gets the table through
+  `Model::set_mass_properties`.
 - `ThrusterAssembly` and `CoupledGravityGradient` work in every inertial frame, and
   not only in `SimpleEci`.
 - `IndependentGroup::with_sample_interval` asks the event checker, and the

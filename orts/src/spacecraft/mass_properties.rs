@@ -22,11 +22,9 @@ pub struct MassProperties {
 /// An inertia tensor alone converts into a table that holds it at every mass,
 /// with the centre of mass at the origin.
 ///
-/// Every model that turns the spacecraft by a force at some place on it needs the
-/// table that [`SpacecraftDynamics`](super::SpacecraftDynamics) has: without it
-/// the model takes the torque about the origin. See `with_mass_properties` of
-/// [`Thruster`](super::Thruster), [`ThrusterAssemblyCore`](super::ThrusterAssemblyCore),
-/// [`PanelDrag`](super::PanelDrag) and [`PanelSrp`](super::PanelSrp).
+/// [`SpacecraftDynamics`](super::SpacecraftDynamics) hands its table to every
+/// model registered with it, so the positions of thrusters and panels are then
+/// from the origin of these centres of mass.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MassPropertiesTable {
     /// By increasing mass [kg]. Never empty.
@@ -138,8 +136,8 @@ impl MassPropertiesTable {
     }
 }
 
-/// Where the centre of mass is at a mass [kg], for a model that may have been
-/// given a table: at the origin without one.
+/// Where the centre of mass is at a mass [kg]: at the origin for a model that is
+/// on no spacecraft.
 pub(super) fn center_of_mass(table: &Option<MassPropertiesTable>, mass: f64) -> Vector3<f64> {
     table
         .as_ref()

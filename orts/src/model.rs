@@ -22,6 +22,7 @@ use utsuroi::SegmentContext;
 
 use crate::OrbitalState;
 use crate::attitude::AttitudeState;
+use crate::spacecraft::MassPropertiesTable;
 
 // Capability traits
 
@@ -218,6 +219,16 @@ pub trait Model<S: HasFrame>: Send + Sync {
     /// about to discard is a value, not a failure.
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame>;
 
+    /// Take over the centre of mass and the inertia tensor of the spacecraft
+    /// that the model is on.
+    ///
+    /// [`SpacecraftDynamics`](crate::spacecraft::SpacecraftDynamics) calls this
+    /// when the model is registered, so that every torque is about the centre of
+    /// mass that the equations of motion are about. A model whose torque depends
+    /// on either keeps the table and reads it at the mass of the state it
+    /// evaluates; one that holds other models passes it on. The default drops it.
+    fn set_mass_properties(&mut self, _mass_properties: &MassPropertiesTable) {}
+
     /// [`eval`](Self::eval), and add the force on each panel to `surface`.
     ///
     /// A model that sums its loads over the panels of a surface implements this
@@ -340,6 +351,10 @@ impl<S: HasFrame> Model<S> for Box<dyn Model<S>> {
 
     fn eval(&self, t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {
         (**self).eval(t, state, epoch)
+    }
+
+    fn set_mass_properties(&mut self, mass_properties: &MassPropertiesTable) {
+        (**self).set_mass_properties(mass_properties)
     }
 
     fn eval_with_surface_loads(

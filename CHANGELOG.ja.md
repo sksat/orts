@@ -29,9 +29,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   `record::components::joint_columns` と `mechanism_columns` は、関節の角度と機構の故障を記録する列の名前を作る。
   `load_rrd_data` は、これを `RrdRow::joints` と `RrdRow::mechanisms` に読み戻す
 - `spacecraft::MassPropertiesTable` を使うと、推進剤が減るのに合わせて重心と慣性テンソルが変わる。
-  `SpacecraftDynamics::new` と `CoupledGravityGradient::new` には、慣性テンソルの代わりに渡す。
-  `Thruster`、`ThrusterAssemblyCore`、`PanelDrag`、`PanelSrp` の `with_mass_properties` に渡すと、
-  これらのトルクをその時点の重心まわりで計算する
+  `SpacecraftDynamics::new` に、慣性テンソルの代わりに渡す。登録したスラスタ、パネル
+  (`PanelDrag`、`PanelSrp`)、`CoupledGravityGradient` は、その時点の重心まわりのトルクを計算する。
+  自作のモデルは、`Model::set_mass_properties` で表を受け取れる
 - `ThrusterAssembly` と `CoupledGravityGradient` を、`SimpleEci` 以外の慣性系でも使えるようにした
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
