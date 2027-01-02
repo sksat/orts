@@ -28,6 +28,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   位置に届くと閉じるスイッチである。この動きはまだ機体に作用しない。
   `record::components::joint_columns` と `mechanism_columns` は、関節の角度と機構の故障を記録する列の名前を作る。
   `load_rrd_data` は、これを `RrdRow::joints` と `RrdRow::mechanisms` に読み戻す
+- `spacecraft::MassPropertiesTable` を使うと、推進剤が減るのに合わせて重心と慣性テンソルが変わる。
+  `SpacecraftDynamics::new` と `CoupledGravityGradient::new` には、慣性テンソルの代わりに渡す。
+  `Thruster`、`ThrusterAssemblyCore`、`PanelDrag`、`PanelSrp` の `with_mass_properties` に渡すと、
+  これらのトルクをその時点の重心まわりで計算する
+- `ThrusterAssembly` と `CoupledGravityGradient` を、`SimpleEci` 以外の慣性系でも使えるようにした
 - `IndependentGroup::with_sample_interval` を指定すると、adaptive な積分の step の途中の状態も、
   間隔の整数倍の時刻ごとに event checker と `propagate_to_with` の observer に渡る。1 step の中で
   始まって終わる event も検出できる。([#677](https://github.com/sksat/orts/pull/677))
@@ -145,6 +150,10 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
   variant で表される。([#411](https://github.com/sksat/orts/issues/411))
 
 #### Changed
+- **破壊的変更:** `SpacecraftDynamics::inertia` は `SpacecraftDynamics::mass_properties` に変わった。
+  慣性テンソルは `mass_properties().at(mass).inertia` で読む
+- **破壊的変更:** `CoupledGravityGradient` は、`SpacecraftState` のように質量を持つ state (`HasMass`) で
+  だけ使える
 - **破壊的変更:** `record::rerun_export` (`.rrd` の読み書き) を使うには、新しい feature
   `rerun` が要る (`orts = { version = "…", features = ["rerun"] }`)。有効にしなければ、
   `orts` の build で Rerun の crate を build しなくなる。`orts` command には影響しない。

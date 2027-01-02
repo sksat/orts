@@ -1,9 +1,11 @@
 use arika::epoch::Epoch;
+use arika::frame::Eci;
 use nalgebra::Vector3;
 
 use crate::model::{EvalSegment, HasAttitude, HasFrame, HasMass, HasOrbit, Model};
 
-use super::{ExternalLoads, SpacecraftState};
+use super::mass_properties::center_of_mass;
+use super::{ExternalLoads, MassPropertiesTable, SpacecraftState};
 
 /// Standard gravitational acceleration [m/s²].
 pub const G0: f64 = 9.80665;
@@ -161,7 +163,9 @@ pub struct ThrusterSpec {
     pub isp_s: f64,
     /// Thrust direction in body frame (unit vector).
     pub direction_body: Vector3<f64>,
-    /// Thruster position offset from CoM [m, body frame].
+    /// Thruster position offset from CoM [m, body frame]. Where the thruster
+    /// has been given a [`MassPropertiesTable`], from the origin of its centres
+    /// of mass.
     pub offset_body: Vector3<f64>,
 }
 
@@ -196,12 +200,24 @@ impl ThrusterSpec {
     /// burn is not asked here: the spacecraft's
     /// [`PropellantPool`](super::PropellantPool) owns that, and the system
     /// that holds this thruster is what stops asking once the pool is empty.
-    pub fn loads_for_throttle(
+    pub fn loads_for_throttle<F: Eci>(
         &self,
         throttle: f64,
-        state: &SpacecraftState,
+        state: &SpacecraftState<F>,
+        epoch: Option<&Epoch>,
+    ) -> ExternalLoads<F> {
+        self.loads_about(Vector3::zeros(), throttle, state, epoch)
+    }
+
+    /// The same, with the torque about a centre of mass [m, body frame] that is
+    /// not at the origin of `offset_body`.
+    fn loads_about<F: Eci>(
+        &self,
+        center_of_mass: Vector3<f64>,
+        throttle: f64,
+        state: &SpacecraftState<F>,
         _epoch: Option<&Epoch>,
-    ) -> ExternalLoads {
+    ) -> ExternalLoads<F> {
         let throttle = throttle.clamp(0.0, 1.0);
         if throttle < 1e-15 {
             return ExternalLoads::zeros();
@@ -229,7 +245,7 @@ impl ThrusterSpec {
         let f_body_n = self.thrust_n * throttle * self.direction_body;
 
         // Torque from offset [N·m]
-        let torque_body = self.offset_body.cross(&f_body_n);
+        let torque_body = (self.offset_body - center_of_mass).cross(&f_body_n);
 
         // Acceleration: body → inertial [km/s²]
         // F [N] / mass [kg] = [m/s²], / 1000 = [km/s²]
@@ -266,6 +282,8 @@ pub struct Thruster {
     spec: ThrusterSpec,
     /// Control/scheduling logic.
     profile: Box<dyn ThrustProfile>,
+    /// Where the centre of mass is. `None`: at the origin of the offset.
+    mass_properties: Option<MassPropertiesTable>,
 }
 
 impl Thruster {
@@ -280,7 +298,27 @@ impl Thruster {
         Self {
             spec: ThrusterSpec::new(thrust_n, isp_s, direction_body),
             profile: Box::new(ConstantThrottle(1.0)),
+            mass_properties: None,
         }
+    }
+
+    /// Take the torque about a centre of mass that moves as propellant burns.
+    ///
+    /// The offset is then from the origin of the table's centres of mass.
+    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
+        self.mass_properties = Some(mass_properties);
+        self
+    }
+
+    fn loads_at(
+        &self,
+        throttle: f64,
+        state: &SpacecraftState,
+        epoch: Option<&Epoch>,
+    ) -> ExternalLoads {
+        let center_of_mass = center_of_mass(&self.mass_properties, state.mass);
+        self.spec
+            .loads_about(center_of_mass, throttle, state, epoch)
     }
 
     /// Set the thruster offset from the spacecraft centre of mass [m, body frame].
@@ -305,7 +343,7 @@ impl Thruster {
         epoch: Option<&Epoch>,
     ) -> ExternalLoads {
         let throttle = self.profile.throttle(t, state, epoch);
-        self.spec.loads_for_throttle(throttle, state, epoch)
+        self.loads_at(throttle, state, epoch)
     }
 
     /// Loads with the profile's throttle held for `segment`.
@@ -321,7 +359,7 @@ impl Thruster {
         epoch: Option<&Epoch>,
     ) -> ExternalLoads {
         let throttle = self.profile.throttle_in_segment(segment, t, state, epoch);
-        self.spec.loads_for_throttle(throttle, state, epoch)
+        self.loads_at(throttle, state, epoch)
     }
 }
 
@@ -376,6 +414,8 @@ use crate::plugin::command::ThrusterCommand;
 pub struct ThrusterAssemblyCore {
     /// Per-thruster static parameters.
     specs: Vec<ThrusterSpec>,
+    /// Where the centre of mass is. `None`: at the origin of the offsets.
+    mass_properties: Option<MassPropertiesTable>,
 }
 
 impl ThrusterAssemblyCore {
@@ -384,7 +424,19 @@ impl ThrusterAssemblyCore {
     /// The propellant they draw from is the spacecraft's, so the floor is not
     /// theirs to carry: see [`PropellantPool`](super::PropellantPool).
     pub fn new(specs: Vec<ThrusterSpec>) -> Self {
-        Self { specs }
+        Self {
+            specs,
+            mass_properties: None,
+        }
+    }
+
+    /// Take the torques about a centre of mass that moves as propellant burns.
+    ///
+    /// The thrusters' offsets are then from the origin of the table's centres of
+    /// mass.
+    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
+        self.mass_properties = Some(mass_properties);
+        self
     }
 
     /// Number of thrusters in the assembly.
@@ -398,18 +450,19 @@ impl ThrusterAssemblyCore {
     /// `throttles` length does not match the number of thrusters. Whether the
     /// spacecraft has propellant left is its pool's to say, and the system's
     /// to act on.
-    pub fn loads(
+    pub fn loads<F: Eci>(
         &self,
         throttles: &[f64],
-        state: &SpacecraftState,
+        state: &SpacecraftState<F>,
         epoch: Option<&Epoch>,
-    ) -> ExternalLoads {
+    ) -> ExternalLoads<F> {
         if throttles.len() != self.specs.len() {
             return ExternalLoads::zeros();
         }
+        let center_of_mass = center_of_mass(&self.mass_properties, state.mass);
         let mut total = ExternalLoads::zeros();
         for (spec, &throttle) in self.specs.iter().zip(throttles.iter()) {
-            total += spec.loads_for_throttle(throttle, state, epoch);
+            total += spec.loads_about(center_of_mass, throttle, state, epoch);
         }
         total
     }
@@ -443,14 +496,12 @@ impl ThrusterAssembly {
     }
 }
 
-impl<S: HasFrame<Frame = arika::frame::SimpleEci> + HasAttitude + HasOrbit + HasMass> Model<S>
-    for ThrusterAssembly
-{
+impl<S: HasAttitude + HasOrbit + HasMass> Model<S> for ThrusterAssembly {
     fn name(&self) -> &str {
         "thruster_assembly"
     }
 
-    fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads {
+    fn eval(&self, _t: f64, state: &S, epoch: Option<&Epoch>) -> ExternalLoads<S::Frame> {
         let sc_state = SpacecraftState {
             orbit: state.orbit().clone(),
             attitude: state.attitude().clone(),

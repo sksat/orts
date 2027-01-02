@@ -11,7 +11,8 @@ use tobari::{AtmosphereInput, AtmosphereModel, Exponential};
 
 use super::lit_region::{MIN_FORCE_COSINE, lit_region};
 
-use super::ExternalLoads;
+use super::mass_properties::center_of_mass;
+use super::{ExternalLoads, MassPropertiesTable};
 use crate::model::SurfaceLoad;
 
 /// How a flat panel reflects sunlight, for radiation pressure.
@@ -595,6 +596,8 @@ pub struct PanelDrag<F: EarthFixedTransform = frame::SimpleEci> {
     omega_body: f64,
     /// EOP storage for the frame adapter. `()` for `SimpleEci`.
     eop: F::EopStorage,
+    /// Where the centre of mass is. `None`: at the origin of the panels' positions.
+    mass_properties: Option<MassPropertiesTable>,
 }
 
 impl PanelDrag<frame::SimpleEci> {
@@ -635,12 +638,23 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
             body_radius: R_EARTH,
             omega_body: OMEGA_EARTH,
             eop,
+            mass_properties: None,
         }
     }
 
     /// Replace the atmospheric density model (builder pattern).
     pub fn with_atmosphere(mut self, model: Box<dyn AtmosphereModel>) -> Self {
         self.atmosphere = model;
+        self
+    }
+
+    /// Take the torque about a centre of mass that moves as propellant burns
+    /// (builder pattern).
+    ///
+    /// The positions of the panels are then from the origin of the table's
+    /// centres of mass.
+    pub fn with_mass_properties(mut self, mass_properties: MassPropertiesTable) -> Self {
+        self.mass_properties = Some(mass_properties);
         self
     }
 }
@@ -741,6 +755,7 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                 let v_body_mag_m = v_body_m.magnitude();
                 let v_hat_body = v_body_m / v_body_mag_m;
 
+                let center_of_mass = center_of_mass(&self.mass_properties, mass);
                 let mut total_force_body = Vector3::zeros(); // N
                 let mut total_torque_body = Vector3::zeros(); // N·m
 
@@ -776,13 +791,14 @@ impl<F: EarthFixedTransform> PanelDrag<F> {
                         -0.5 * rho * panel.cd * a_proj * v_body_mag_m * v_body_mag_m * v_hat_body;
 
                     total_force_body += force;
-                    total_torque_body += lit.centroid.cross(&force);
+                    let arm = lit.centroid - center_of_mass;
+                    total_torque_body += arm.cross(&force);
                     if let Some(surface) = surface.as_deref_mut()
                         && force != Vector3::zeros()
                     {
                         surface.push(SurfaceLoad {
                             panel: index,
-                            point_body: arika::frame::Vec3::from_raw(lit.centroid),
+                            point_body: arika::frame::Vec3::from_raw(arm),
                             force_body: arika::frame::Vec3::from_raw(force),
                         });
                     }
@@ -3030,6 +3046,7 @@ mod tests {
             body_radius: 100.0, // well inside any test orbit
             omega_body: 0.0,    // no co-rotation
             eop: (),
+            mass_properties: None,
         }
     }
 
