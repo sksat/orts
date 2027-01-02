@@ -185,6 +185,14 @@ impl Mission {
         coast_along(from, until, Some(&mut self.track))
     }
 
+    /// Where the craft is at `get`, which the track may have passed or not.
+    fn at(&self, craft: &Craft, get: f64) -> Craft {
+        let before = self.track.iter().rev().find(|past| past.get <= get);
+        let then = coast(before.unwrap_or(craft), get);
+        assert!((then.get - get).abs() < 1e-3, "no state at {get} s");
+        then
+    }
+
     fn check(
         &mut self,
         event: &'static str,
@@ -448,7 +456,8 @@ fn fly() -> Mission {
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
     // The comparison above is of the places where the two ignited. This one is
     // at the same time, like all the others.
-    mission.measure(&coast(&craft, published.get), &published, Aim::No, false);
+    let then = mission.at(&craft, published.get);
+    mission.measure(&then, &published, Aim::No, false);
     mission.compare_aimed(
         &coast(&craft, entry.get),
         &nasa::ENTRY_WITHOUT_MCC5,
