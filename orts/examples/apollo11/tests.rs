@@ -135,7 +135,7 @@ fn translunar_outbound_velocity_decreases() {
 
 #[test]
 fn translunar_system_has_third_body_models() {
-    let system = gravity(KnownBody::Earth, nasa::TLI.get);
+    let system = gravity(&Craft::at(&nasa::TLI));
     let names = system.model_names();
     assert!(names.contains(&"third_body_sun"), "{names:?}");
     assert!(names.contains(&"third_body_moon"), "{names:?}");
@@ -143,12 +143,12 @@ fn translunar_system_has_third_body_models() {
 
 #[test]
 fn translunar_system_has_body_radius() {
-    let system = gravity(KnownBody::Earth, nasa::TLI.get);
+    let system = gravity(&Craft::at(&nasa::TLI));
     assert_eq!(system.body_radius, Some(R_EARTH));
 }
 
 fn acceleration_after_tli(name: &str) -> f64 {
-    gravity(KnownBody::Earth, nasa::TLI.get)
+    gravity(&Craft::at(&nasa::TLI))
         .acceleration_breakdown(0.0, &after_tli())
         .into_iter()
         .find(|(n, _)| *n == name)

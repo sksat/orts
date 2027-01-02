@@ -14,8 +14,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 - 伝播の途中で、地球から月へのように中心天体を切り替えられるようになった。`orbital::BodyCentricState` は
   状態を中心天体と時刻と一緒に持ち、`relative_to` が別の天体から測った状態を返す。
   `orbital::central_body::SphereCrossing` は、天体を囲む球に軌道が入るところ、または出るところで
-  積分を止める root event で、球の半径は `sphere_of_influence` で求められる。切り替えた後の力の組み立てと
-  積分の開始は、呼び出し側が行う。アポロ 11 の example が、月への往復にこれを使う
+  積分を止める root event で、球の半径は `sphere_of_influence` で求められる。`third_bodies` は、
+  重力を考える天体を全て受け取り、中心でないものを第三体として返すので、切り替えの前後で重力が
+  現れたり消えたりしない。新しい中心での積分の開始は、呼び出し側が行う。アポロ 11 の example が、月への往復にこれを使う
 - `SpacecraftDynamics::load_breakdown` が、各モデルが機体をどこでどの向きに押しているかも返すように
   なった。`LoadBreakdown::forces` はモデルごとの力 (body frame, N)、`LoadBreakdown::surface_loads` は
   `PanelDrag` と `PanelSrp` のパネルごとの力と作用点である。自作の `Model` は、

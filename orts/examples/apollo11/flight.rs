@@ -1,19 +1,20 @@
 //! Coasting, burning, and solving for a burn that arrives somewhere.
 
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use arika::body::KnownBody;
 use arika::earth::{J2, J3, J4, MU as MU_EARTH, R as R_EARTH};
-use arika::ephemeris::AnalyticalEphemeris;
+use arika::ephemeris::{AnalyticalEphemeris, BodyEphemeris};
 use arika::epoch::Epoch;
 use arika::frame::Gcrs;
 use arika::moon::MU as MU_MOON;
 use nalgebra::{DMatrix, DVector, UnitQuaternion, UnitVector3, Vector3};
 use orts::model::{ExternalLoads, HasFrame, HasOrbit, Model};
-use orts::orbital::central_body::SphereCrossing;
+use orts::orbital::central_body::{SphereCrossing, third_bodies};
 use orts::orbital::gravity::PointMass;
 use orts::orbital::{OrbitalState, OrbitalSystem};
-use orts::perturbations::{ThirdBodyGravity, ZonalGravity};
+use orts::perturbations::ZonalGravity;
 use utsuroi::{Crossing, Dop853, RootEvent, RootSearch, RootSet, RootSlot, Tolerances};
 
 use crate::frames::{Craft, angle_difference, ephemeris_epoch};
@@ -41,39 +42,31 @@ pub fn output_interval(get: f64) -> f64 {
     }
 }
 
-/// The gravitational parameter of `body` [km³/s²], and what acts besides its
-/// point mass.
-pub fn forces<S>(body: KnownBody) -> (f64, Vec<Box<dyn Model<S>>>)
+/// The gravitational parameter of the body that `from` is relative to [km³/s²], and
+/// what acts besides its point mass, from there on.
+pub fn forces<S>(from: &Craft) -> (f64, Vec<Box<dyn Model<S>>>)
 where
     S: HasFrame<Frame = Gcrs> + HasOrbit,
 {
-    match body {
-        KnownBody::Earth => (
-            MU_EARTH,
-            vec![
-                Box::new(ZonalGravity::new(MU_EARTH, R_EARTH, J2, Some(J3), Some(J4))),
-                Box::new(ThirdBodyGravity::sun()),
-                Box::new(ThirdBodyGravity::moon()),
-            ],
-        ),
-        _ => (
-            MU_MOON,
-            vec![
-                Box::new(ThirdBodyGravity::earth_from_moon()),
-                Box::new(
-                    ThirdBodyGravity::sun_from_body(body).expect("the Moon has a solar ephemeris"),
-                ),
-            ],
-        ),
+    const BODIES: [KnownBody; 3] = [KnownBody::Earth, KnownBody::Sun, KnownBody::Moon];
+    let ephemeris: Arc<dyn BodyEphemeris> = Arc::new(AnalyticalEphemeris);
+    let others = third_bodies(&from.body_centric(), &BODIES, &ephemeris)
+        .expect("each of them has an ephemeris");
+    let mut models: Vec<Box<dyn Model<S>>> = Vec::new();
+    if from.body == KnownBody::Earth {
+        let zonal = ZonalGravity::new(MU_EARTH, R_EARTH, J2, Some(J3), Some(J4));
+        models.push(Box::new(zonal));
     }
+    models.extend(others.into_iter().map(|body| Box::new(body) as _));
+    (from.body.properties().mu, models)
 }
 
-/// Gravity around `body` from ground elapsed time `start` on.
-pub fn gravity(body: KnownBody, start: f64) -> OrbitalSystem<Gcrs> {
-    let (mu, models) = forces(body);
+/// Gravity from where `from` is on.
+pub fn gravity(from: &Craft) -> OrbitalSystem<Gcrs> {
+    let (mu, models) = forces(from);
     let point_mass = OrbitalSystem::new(mu, Box::new(PointMass))
-        .with_epoch(ephemeris_epoch(start))
-        .with_body_radius(body.properties().radius);
+        .with_epoch(ephemeris_epoch(from.get))
+        .with_body_radius(from.body.properties().radius);
     models
         .into_iter()
         .fold(point_mass, OrbitalSystem::with_model)
@@ -260,7 +253,7 @@ fn coast_or(
         });
         let mut events: Vec<&dyn RootEvent<_>> = vec![&change];
         events.extend(rise.as_ref().map(|rise| rise as &dyn RootEvent<_>));
-        let system = gravity(body, craft.get);
+        let system = gravity(&craft);
         let (next, happened) = integrate(&craft, until, &system, track.as_deref_mut(), &events);
         craft = next;
         match happened {
@@ -289,7 +282,7 @@ pub fn fire(
     duration: f64,
     track: Option<&mut Track>,
 ) -> Craft {
-    let system = gravity(from.body, from.get).with_model(thrust);
+    let system = gravity(from).with_model(thrust);
     integrate(from, from.get + duration, &system, track, &[]).0
 }
 

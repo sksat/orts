@@ -8,20 +8,23 @@
 //!
 //! A change of central body ends one propagation and starts the next one: stop
 //! at the crossing, take the state relative to the other body, and integrate it
-//! from there with a new stepper and with that body's forces.
+//! from there with a new stepper and with that body's forces. [`third_bodies`]
+//! gives the gravity of all the others, whichever body is the central one.
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use arika::body::KnownBody;
 use arika::earth::transform::EphemerisFrameBridge;
 use arika::ephemeris::{BodyEphemeris, EphemerisUnavailable};
 use arika::epoch::Epoch;
-use arika::frame::{Gcrs, SimpleEci};
+use arika::frame::{Gcrs, SimpleEci, Vec3};
 use nalgebra::Vector3;
 use utsuroi::{Crossing, RootEvent};
 
 use crate::OrbitalState;
 use crate::model::{HasFrame, HasOrbit};
+use crate::perturbations::ThirdBodyGravity;
 
 /// Radius \[km\] of the sphere of influence of a body that orbits another one
 /// with the semi-major axis `semi_major_axis` \[km\]: `a (μ / μ_primary)^(2/5)`.
@@ -98,6 +101,71 @@ impl<F: FixedAxes> BodyCentricState<F> {
                 self.state.velocity() - axes.transform(&velocity).into_inner(),
             ),
         })
+    }
+}
+
+/// The gravity of `bodies` besides that of the central body, as point masses, for a
+/// propagation that starts from `from`.
+///
+/// Give the same `bodies` whichever of them is the central one. Then a change of
+/// central body does not add or drop the gravity of any: the one that was the central
+/// body becomes one of these.
+///
+/// Give the system they go into the epoch of `from` too, by its `with_epoch`, and
+/// start at the time 0. Without an epoch a [`ThirdBodyGravity`] does not pull at all.
+///
+/// Fails where the ephemeris has no position of one of them at the epoch of `from`.
+/// Where the ephemeris ends later on, the acceleration is NaN, and an adaptive stepper
+/// stops with an error.
+///
+/// # Panics
+///
+/// Where `bodies` names one twice, or not the central body. The gravity of the latter
+/// would appear only once another body is the central one.
+pub fn third_bodies<F: FixedAxes>(
+    from: &BodyCentricState<F>,
+    bodies: &[KnownBody],
+    ephemeris: &Arc<dyn BodyEphemeris>,
+) -> Result<Vec<ThirdBodyGravity>, EphemerisUnavailable> {
+    let central_body = from.central_body;
+    assert!(
+        bodies.contains(&central_body),
+        "{central_body:?} is the central body, but not among {bodies:?}"
+    );
+    for (i, body) in bodies.iter().enumerate() {
+        assert!(!bodies[..i].contains(body), "{body:?} is there twice");
+    }
+    let others = bodies.iter().filter(|&&body| body != central_body);
+    others
+        .map(|&body| {
+            ephemeris.position(body, central_body, &from.epoch.to_tdb())?;
+            let ephemeris = Arc::clone(ephemeris);
+            Ok(ThirdBodyGravity::custom(
+                third_body_name(body),
+                body.properties().mu,
+                move |epoch| {
+                    ephemeris
+                        .position(body, central_body, epoch)
+                        .unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN))
+                },
+            ))
+        })
+        .collect()
+}
+
+/// As the constructors of [`ThirdBodyGravity`] name theirs.
+fn third_body_name(body: KnownBody) -> &'static str {
+    match body {
+        KnownBody::Sun => "third_body_sun",
+        KnownBody::Mercury => "third_body_mercury",
+        KnownBody::Venus => "third_body_venus",
+        KnownBody::Earth => "third_body_earth",
+        KnownBody::Moon => "third_body_moon",
+        KnownBody::Mars => "third_body_mars",
+        KnownBody::Jupiter => "third_body_jupiter",
+        KnownBody::Saturn => "third_body_saturn",
+        KnownBody::Uranus => "third_body_uranus",
+        KnownBody::Neptune => "third_body_neptune",
     }
 }
 
@@ -213,13 +281,14 @@ mod tests {
     use std::ops::ControlFlow;
 
     use super::*;
+    use crate::orbital::OrbitalSystem;
+    use crate::orbital::gravity::PointMass;
     use arika::ephemeris::AnalyticalEphemeris;
     use arika::epoch::Tdb;
-    use arika::frame::Vec3;
     use nalgebra::vector;
     use utsuroi::{
-        Dop853, DynamicalSystem, IntegrationError, RootOutcome, RootSearch, RootSet, RootSlot,
-        Tolerances,
+        AdaptiveStepper853, Dop853, DynamicalSystem, IntegrationError, RootOutcome, RootSearch,
+        RootSet, RootSlot, Tolerances,
     };
 
     /// A body whose state relative to another one is known at one epoch, moving
@@ -525,6 +594,128 @@ mod tests {
         assert!(
             matches!(end, Err(IntegrationError::NonFiniteRootValue { .. })),
             "{end:?}"
+        );
+    }
+
+    /// The Sun, Earth and the Moon on 2022-11-21, and Orion, relative to Earth: by JPL
+    /// Horizons, as in [`published`].
+    struct NearOrion;
+
+    impl NearOrion {
+        fn from_earth(body: KnownBody) -> Option<Vector3<f64>> {
+            match body {
+                KnownBody::Earth => Some(Vector3::zeros()),
+                KnownBody::Moon => Some(published()[0].0.position),
+                KnownBody::Sun => Some(vector![
+                    -7.760990804917160E+07,
+                    -1.154189216452329E+08,
+                    -5.003251556549419E+07
+                ]),
+                _ => None,
+            }
+        }
+    }
+
+    impl BodyEphemeris for NearOrion {
+        fn position(
+            &self,
+            body: KnownBody,
+            central_body: KnownBody,
+            epoch: &Epoch<Tdb>,
+        ) -> Result<Vec3<Gcrs>, EphemerisUnavailable> {
+            let days = epoch.jd() - 2459904.5;
+            match (Self::from_earth(body), Self::from_earth(central_body)) {
+                (Some(body), Some(central)) if days.abs() < 1.0 => {
+                    Ok(Vec3::from_raw(body - central))
+                }
+                _ => Err(EphemerisUnavailable { body, central_body }),
+            }
+        }
+    }
+
+    const SYSTEM: [KnownBody; 3] = [KnownBody::Sun, KnownBody::Earth, KnownBody::Moon];
+
+    fn gravity_around(from: &BodyCentricState<Gcrs>) -> OrbitalSystem<Gcrs> {
+        let ephemeris: Arc<dyn BodyEphemeris> = Arc::new(NearOrion);
+        let mu = from.central_body().properties().mu;
+        let system = OrbitalSystem::new(mu, Box::new(PointMass)).with_epoch(from.epoch());
+        third_bodies(from, &SYSTEM, &ephemeris)
+            .unwrap()
+            .into_iter()
+            .fold(system, OrbitalSystem::with_model)
+    }
+
+    /// Against the pull of the three bodies on Orion less their pull on the central
+    /// body, added up here.
+    #[test]
+    fn the_same_bodies_pull_whichever_is_the_central_one() {
+        let pull = |on: Vector3<f64>, except: Option<KnownBody>| -> Vector3<f64> {
+            SYSTEM
+                .into_iter()
+                .filter(|&body| Some(body) != except)
+                .map(|body| {
+                    let towards = NearOrion::from_earth(body).unwrap() - on;
+                    towards * (body.properties().mu / towards.norm().powi(3))
+                })
+                .sum()
+        };
+        let [(_, earth, moon), _] = published();
+        let orion = *earth.state().position();
+        for from in [&earth, &moon] {
+            let central = from.central_body();
+            let of_central = pull(NearOrion::from_earth(central).unwrap(), Some(central));
+            let expected = pull(orion, None) - of_central;
+            let got = gravity_around(from).derivatives(0.0, from.state());
+            let off = (got.velocity() - expected).norm() / expected.norm();
+            assert!(off < 1e-8, "around {central:?}: {off:.1e}");
+        }
+    }
+
+    #[test]
+    fn gravity_ends_a_propagation_where_the_ephemeris_does() {
+        let [(_, earth, _), _] = published();
+        let system = gravity_around(&earth);
+        let tolerances = Tolerances {
+            atol: 1e-9,
+            rtol: 1e-9,
+        };
+        let mut stepper = Dop853.stepper(&system, earth.state().clone(), 0.0, 10.0, tolerances);
+        let run = |stepper: &mut AdaptiveStepper853<'_, _>, t| {
+            stepper.advance_to(t, |_, _| {}, |_, _| ControlFlow::<()>::Continue(()))
+        };
+        assert!(run(&mut stepper, 80_000.0).is_ok());
+        assert!(run(&mut stepper, 100_000.0).is_err());
+    }
+
+    #[test]
+    fn a_third_body_the_ephemeris_does_not_have_is_an_error() {
+        let [(_, earth, _), _] = published();
+        let ephemeris: Arc<dyn BodyEphemeris> = Arc::new(NearOrion);
+        let bodies = third_bodies(&earth, &[KnownBody::Earth, KnownBody::Mars], &ephemeris);
+        let expected = EphemerisUnavailable {
+            body: KnownBody::Mars,
+            central_body: KnownBody::Earth,
+        };
+        assert_eq!(bodies.err(), Some(expected));
+    }
+
+    #[test]
+    #[should_panic(expected = "not among")]
+    fn the_central_body_has_to_be_one_of_the_bodies() {
+        let [(_, _, moon), _] = published();
+        let ephemeris: Arc<dyn BodyEphemeris> = Arc::new(NearOrion);
+        let _ = third_bodies(&moon, &[KnownBody::Sun, KnownBody::Earth], &ephemeris);
+    }
+
+    #[test]
+    #[should_panic(expected = "twice")]
+    fn a_body_pulls_once() {
+        let [(_, earth, _), _] = published();
+        let ephemeris: Arc<dyn BodyEphemeris> = Arc::new(NearOrion);
+        let _ = third_bodies(
+            &earth,
+            &[KnownBody::Earth, KnownBody::Sun, KnownBody::Sun],
+            &ephemeris,
         );
     }
 
