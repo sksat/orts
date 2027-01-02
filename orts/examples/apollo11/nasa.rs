@@ -627,9 +627,10 @@ pub mod rcs {
     /// [s]. About what such an engine has. Only the propellant depends on it,
     /// which is not looked at.
     pub const SPECIFIC_IMPULSE: f64 = 280.0;
-    /// [s]
+    /// The shortest pulse [s], and its impulse [N·s]: the area under the curve of
+    /// the thrust in the Apollo Operations Handbook, Volume 1, Figure 2.5-9.
     pub const SHORTEST_PULSE: f64 = 0.014;
-    pub const LONGEST_PULSE: f64 = 0.1;
+    pub const SHORTEST_IMPULSE: f64 = 5.4;
 }
 
 /// The roll of the second night [s]: from when the crew reported it to when the
@@ -638,6 +639,11 @@ pub mod rcs {
 pub const NIGHT_ROLL: [f64; 2] = [get(36, 1, 2.0), get(48, 10, 13.0)];
 /// [deg]
 pub const NIGHT_ROLL_WITHIN: f64 = 10.0;
+/// When the crew had the autopilot hold the attitude before it, for the rates to
+/// get down [s], and the gimbal angles then, roll, pitch and yaw [deg]: 35:20:13
+/// and 35:18:18 (*Apollo Flight Journal*).
+pub const SLOW_ROLL_WAIT: f64 = get(35, 20, 13.0);
+pub const SLOW_ROLL_FROM: [f64; 3] = [45.11, 90.21, 359.84];
 /// Seconds between two pulses of the jets that the report takes to fit the
 /// torque of the Moon's gravity on the docked spacecraft, for which it has twice
 /// the actual one (MR section 8.6.4).
