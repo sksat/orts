@@ -218,9 +218,9 @@ class Roll:
     shown = 7200.0
 
     def __init__(self, motions, moon):
-        self.motion = motions["roll_pulse_left"]
+        self.motion = motions["roll_most"]
         self.traces = [(motion[0], REACH * noses(motion), colour) for motion, colour in
-                       [(motions["roll_settled"], BLUE), (self.motion, ORANGE)]]
+                       [(motions["roll_least"], BLUE), (self.motion, ORANGE)]]
         self.start = self.motion[0][0]
         self.end = self.start + self.shown
         # From ahead and the side, with the Sun behind the left shoulder.
@@ -228,14 +228,17 @@ class Roll:
         aside = np.cross(ECLIPTIC_NORTH, sun)
         level = 0.75 * sun + 0.66 * aside
         self.look = -(0.62 * level / np.linalg.norm(level) + 0.78 * ECLIPTIC_NORTH)
-        self.circle = self._circle(np.cross(ECLIPTIC_NORTH, aside), aside)
+        self.held = rotation(self.motion[2][0])[:, 0]
+        self.circle = self._circle(self.held)
 
     @staticmethod
-    def _circle(a, b):
+    def _circle(middle):
+        a = np.cross(middle, [1.0, 0.0, 0.0])
+        a /= np.linalg.norm(a)
         around = np.linspace(0, 2 * np.pi, 73)[:, None]
-        edge = np.cos(around) * a + np.sin(around) * b / np.linalg.norm(b)
+        edge = np.cos(around) * a + np.sin(around) * np.cross(middle, a)
         ten = np.radians(10.0)
-        return REACH * (np.cos(ten) * ECLIPTIC_NORTH + np.sin(ten) * edge)
+        return REACH * (np.cos(ten) * middle + np.sin(ten) * edge)
 
     def draw(self, stage, t):
         position, attitude = at(self.motion, t)
@@ -247,14 +250,14 @@ class Roll:
             past = trace[times <= t]
             if len(past) > 1:
                 lines.append((past, dict(colour=colour, radius=0.06)))
-        off = angle(attitude[:, 0], ECLIPTIC_NORTH)
+        off = angle(attitude[:, 0], self.held)
         return stage.draw(
             t, position, attitude, self.look, ECLIPTIC_NORTH, near_moon=False,
             center_of_mass=metres(1038.4), fires=False, lines=lines, distance=60.0, middle=13.0,
             texts=[f"{self.title}\nGET {clock(t / 3600)}   {self.shown / self.seconds:.0f}x",
-                   f"Nose {off:.1f} deg from the ecliptic north, where it started\n"
+                   f"Nose {off:.1f} deg from where it started, near the north of the ecliptic\n"
                    "Dashed: 10 deg, which the ground saw it stay well within\n"
-                   "Orange: as drawn, with one pulse left in the rates.  Blue: with the rates settled"])
+                   "Orange, as drawn: the most that the unknown rates before the roll make.  Blue: the least"])
 
 
 class Rest:

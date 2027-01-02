@@ -90,6 +90,9 @@ def load_attitudes():
         if not name.startswith("roll"):
             position = position - np.column_stack([np.interp(t, moon[:, 0], c) for c in moon.T[1:]])
         motions[name] = (t, position, attitude)
+    missing = {"loi1", "roll_least", "roll_most", "rest"} - set(motions)
+    if missing:
+        _outdated(ATTITUDE_RRD_PATH, f"does not have {', '.join(sorted(missing))}")
     return motions, (moon[:, 0], moon[:, 1:])
 
 
