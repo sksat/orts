@@ -9,6 +9,7 @@
 //! Body axes are the spacecraft's: x forward, y to the crew's right, z down to
 //! their feet. Positions are from where the gimbal axes cross.
 
+use arika::frame::Gcrs;
 use nalgebra::{Matrix3, UnitQuaternion, Vector2, Vector3};
 use orts::attitude::{AttitudeState, CoupledGravityGradient};
 use orts::orbital::gravity::PointMass;
@@ -109,7 +110,7 @@ fn reach(from: &Slopes, to: &Slopes, time: f64) -> Slopes {
 }
 
 /// From the units and the axes of the mission report.
-fn mass_properties(row: &MassRow) -> (f64, MassProperties) {
+pub fn mass_properties(row: &MassRow) -> (f64, MassProperties) {
     let [x, y, z] = row.center_of_mass;
     let [xx, yy, zz] = row.moments;
     let [xy, xz, yz] = row.products;
@@ -119,6 +120,21 @@ fn mass_properties(row: &MassRow) -> (f64, MassProperties) {
             center_of_mass: Vector3::new(x - sps::GIMBAL_STATION, y, z),
             inertia: Matrix3::new(xx, -xy, -xz, -xy, yy, -yz, -xz, -yz, zz),
         },
+    )
+}
+
+/// The spacecraft, without its engines, from where `from` is.
+pub fn spacecraft(
+    from: &Craft,
+    mass_properties: &MassPropertiesTable,
+) -> SpacecraftDynamics<PointMass, Gcrs> {
+    let (mu, models) = forces(from.body);
+    models.into_iter().fold(
+        SpacecraftDynamics::new(mu, PointMass, mass_properties.clone())
+            .with_epoch(ephemeris_epoch(from.get))
+            .with_body_radius(from.body.properties().radius)
+            .with_model(CoupledGravityGradient::new(mu, mass_properties.clone())),
+        |dynamics, model| dynamics.with_model(model),
     )
 }
 
@@ -172,15 +188,7 @@ pub fn fire(
     let mut trim = slopes(&center_of_mass);
     let mut slope = trim;
 
-    let (mu, models) = forces(from.body);
-    let mut dynamics = models.into_iter().fold(
-        SpacecraftDynamics::new(mu, PointMass, table.clone())
-            .with_epoch(ephemeris_epoch(from.get))
-            .with_body_radius(from.body.properties().radius)
-            .with_model(CoupledGravityGradient::new(mu, table.clone())),
-        |dynamics, model| dynamics.with_model(model),
-    );
-    dynamics = dynamics
+    let mut dynamics = spacecraft(from, &table)
         // The tanks are not empty at cut-off; the clock ends the burn.
         .with_propellant(PropellantPool::new(cutoff / 2.0))
         .with_propulsion(engine_along(&slope));

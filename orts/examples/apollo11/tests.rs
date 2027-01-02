@@ -14,6 +14,18 @@ fn the_flight_agrees_with_nasa() {
     let off: Vec<_> = mission.checks.iter().filter(|c| !c.passes()).collect();
     assert!(off.is_empty(), "{off:#?}");
 
+    report_coasts(&mission.coasts);
+    let Coasts {
+        roll: [settled, pulse_left],
+        between_pulses: [half, all],
+        swing,
+    } = mission.coasts;
+    assert!(settled < pulse_left && pulse_left < nasa::NIGHT_ROLL_WITHIN);
+    // The report infers them from twice the torque that acts.
+    let [_, inferred] = nasa::BETWEEN_PULSES;
+    assert!(inferred < half && half < all && all < 4.0 * inferred);
+    assert!(swing < 45.0);
+
     // The track is what the recording shows: one flight, without gaps or jumps.
     let track = &mission.track;
     assert_eq!(track[0].get, nasa::ascent()[0].get);
