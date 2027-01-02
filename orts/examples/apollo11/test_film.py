@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 import spacecraft_model as craft
 from camera_policy import CUT_HOURS
-from film import caption, frame_times
+from film import caption, frame_times, frame_times_around
 from plot_common import states_at
 
 AT = craft.EVENTS
@@ -26,6 +26,17 @@ def test_film_runs_forward_from_end_to_end_in_three_minutes():
     assert len(times) == 180 * 30
     assert (times[0], times[-1]) == (START, END)
     assert np.all(np.diff(times) > 0)
+
+
+@pytest.mark.parametrize("fps", [5, 30])
+def test_single_frames_are_those_of_the_film_where_it_has_them(fps):
+    times = frame_times(START, END, fps)
+    for shown in [START, AT["docking"], 27.318, 80.399, 98.2, 150.0, END]:
+        assert frame_times_around(shown, times) is times, shown
+    for skipped in [80.4, 110.0]:
+        left_out = frame_times_around(skipped, times)
+        assert left_out[-1] == skipped
+        assert np.diff(left_out).max() < 10 * SECOND
 
 
 @pytest.mark.parametrize("event", AT)

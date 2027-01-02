@@ -38,7 +38,7 @@ from plot_common import (EPOCH_UTC, OUTPUT_DIR, R_EARTH, R_MOON,
 from body_orientation import earth_to_gcrs, moon_to_gcrs
 from camera_policy import (CameraSchedule, build_camera_schedule,
                            build_trajectory_context)
-from film import caption, frame_times
+from film import caption, frame_times, frame_times_around
 from spacecraft_model import SpacecraftLayer, in_sunlight
 
 pv.global_theme.background = "black"
@@ -476,16 +476,16 @@ def combine_videos():
     print(f"  Saved {out.name}")
 
 
-def render_single_frame(d, earth_tex_path, moon_tex_path, get_h):
-    """Render the last of the states as the spacecraft sees it, for debugging."""
-    print(f"Rendering single frame at GET {get_h:.1f}h...")
+def render_single_frame(d, earth_tex_path, moon_tex_path, get_h, fps):
+    """Render the state nearest to `get_h` as the spacecraft sees it, for debugging."""
     s = 1000.0
     er, mr = R_EARTH / s, R_MOON / s
 
     ctx = build_trajectory_context(d)
-    schedule = build_camera_schedule(ctx)
+    schedule = build_camera_schedule(ctx, fps)
 
-    fi = len(schedule) - 1
+    fi = np.argmin(np.abs(ctx.t_hours - get_h))
+    print(f"Rendering the frame at GET {ctx.t_hours[fi]:.3f}h...")
     cam = schedule[fi]
 
     e_mesh, e_tex = make_textured_sphere((0, 0, 0), er, earth_tex_path, 100, 200)
@@ -540,14 +540,13 @@ if __name__ == "__main__":
     fps = 5 if draft else 30
     times = frame_times(*d["t_h"][[0, -1]], fps)
     if frame_get is not None:
-        # The film may skip this time. Half an hour for the camera to settle.
         frame_get = min(max(frame_get, times[0]), times[-1])
-        times = np.linspace(max(frame_get - 0.5, times[0]), frame_get, 300)
+        times = frame_times_around(frame_get, times)
     film = compute_derived(states_at(sat, times * 3600), moon)
     print(f"Frames: {len(times)}, FPS: {fps}, Duration: {len(times) / fps:.0f}s")
 
     if frame_get is not None:
-        render_single_frame(film, earth_tex, moon_tex, frame_get)
+        render_single_frame(film, earth_tex, moon_tex, frame_get, fps)
     else:
         render_static_views(d, earth_tex, moon_tex)
         render_overview_animation(film, d, earth_tex, moon_tex, fps)

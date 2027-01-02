@@ -42,6 +42,17 @@ def frame_times(start, end, fps):
         for since, until, seconds, _ in _SCENES])
 
 
+def frame_times_around(t_hours, times):
+    """Times for a camera schedule that has a frame at, or next to, `t_hours`.
+
+    Those of the film where it shows that moment, so that the camera is the same.
+    Where the film leaves it out, half an hour for the camera to settle.
+    """
+    if any(since <= t_hours < until for since, until, *_ in _SCENES):
+        return times
+    return np.linspace(t_hours - 0.5, t_hours, 300)
+
+
 def caption(t_hours):
     """What is going on at a ground elapsed time [h]."""
     return [text for since, _, _, text in _SCENES if since <= t_hours][-1]
