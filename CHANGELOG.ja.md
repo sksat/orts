@@ -11,6 +11,11 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `orts` (Rust, crates.io)
 
 #### Added
+- 伝播の途中で、地球から月へのように中心天体を切り替えられるようになった。`orbital::BodyCentricState` は
+  状態を中心天体と時刻と一緒に持ち、`relative_to` が別の天体から測った状態を返す。
+  `orbital::central_body::SphereCrossing` は、天体を囲む球に軌道が入るところ、または出るところで
+  積分を止める root event で、球の半径は `sphere_of_influence` で求められる。切り替えた後の力の組み立てと
+  積分の開始は、呼び出し側が行う。アポロ 11 の example が、月への往復にこれを使う
 - `SpacecraftDynamics::load_breakdown` が、各モデルが機体をどこでどの向きに押しているかも返すように
   なった。`LoadBreakdown::forces` はモデルごとの力 (body frame, N)、`LoadBreakdown::surface_loads` は
   `PanelDrag` と `PanelSrp` のパネルごとの力と作用点である。自作の `Model` は、
@@ -1301,6 +1306,9 @@ orts は マルチパッケージ workspace (crates.io Rust crate + npm package)
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `ephemeris::BodyEphemeris` は、ある天体の別の天体に対する位置と速度を返す。`ephemeris::AnalyticalEphemeris`
+  は、この crate の級数による実装で、太陽・月と水星から土星までを扱う。ほかの暦を使うには、これを自分で
+  実装する。必要なのは `position` だけで、速度はそこから求まる
 - `tle::parse_all` は、TLE の catalog に入っている element set を全部、順に読む。CelesTrak の group
   の取得 (`GROUP=stations&FORMAT=3LE` や `FORMAT=2LE`) が返す形に対応し、2 つの形が混ざってもよい。
   各 element set は `tle::parse` と同じく読み、行が欠けたものや末尾で途切れたものは、その番号の

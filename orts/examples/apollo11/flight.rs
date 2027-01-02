@@ -4,11 +4,13 @@ use std::ops::ControlFlow;
 
 use arika::body::KnownBody;
 use arika::earth::{J2, J3, J4, MU as MU_EARTH, R as R_EARTH};
+use arika::ephemeris::AnalyticalEphemeris;
 use arika::epoch::Epoch;
 use arika::frame::Gcrs;
 use arika::moon::MU as MU_MOON;
 use nalgebra::{DMatrix, DVector, UnitQuaternion, UnitVector3, Vector3};
 use orts::model::{ExternalLoads, HasFrame, HasOrbit, Model};
+use orts::orbital::central_body::SphereCrossing;
 use orts::orbital::gravity::PointMass;
 use orts::orbital::{OrbitalState, OrbitalSystem};
 use orts::perturbations::{ThirdBodyGravity, ZonalGravity};
@@ -194,20 +196,15 @@ fn integrate(
     until: f64,
     system: &OrbitalSystem<Gcrs>,
     mut track: Option<&mut Track>,
-    events: &[Until],
+    events: &[&dyn RootEvent<OrbitalState<Gcrs>>],
 ) -> (Craft, Option<usize>) {
     let mut stepper = Dop853.stepper(system, from.state.clone(), 0.0, 1.0, TOLERANCES);
     if track.is_some() {
         stepper = stepper.sample_every(output_interval(from.get));
     }
-    let rises: Vec<_> = events
-        .iter()
-        .map(|&quantity| Rise { from, quantity })
-        .collect();
-    let rises: Vec<&dyn RootEvent<_>> = rises.iter().map(|rise| rise as _).collect();
-    let mut slots = vec![RootSlot::new(); rises.len()];
+    let mut slots = vec![RootSlot::new(); events.len()];
     let mut roots =
-        RootSet::new(&rises, &mut slots, RootSearch::default()).expect("one slot per event");
+        RootSet::new(events, &mut slots, RootSearch::default()).expect("one slot per event");
     stepper
         .advance_to_roots(
             until - from.get,
@@ -236,25 +233,40 @@ fn coast_or(
     event: Option<Until>,
     mut track: Option<&mut Track>,
 ) -> (Craft, bool) {
-    let out_of_reach = |craft: &Craft| craft.distance_to_moon() - SPHERE_OF_INFLUENCE;
-    let in_reach = |craft: &Craft| -out_of_reach(craft);
+    let ephemeris = &AnalyticalEphemeris;
+    let moon_distance = from.relative_to(KnownBody::Moon).state.position().norm();
+    let mut body = match moon_distance < SPHERE_OF_INFLUENCE {
+        true => KnownBody::Moon,
+        false => KnownBody::Earth,
+    };
     let mut craft = from.clone();
     while craft.get < until {
-        let body = match out_of_reach(&craft) < 0.0 {
-            true => KnownBody::Moon,
-            false => KnownBody::Earth,
-        };
         craft = craft.relative_to(body);
-        let change: Until = match body {
-            KnownBody::Moon => &out_of_reach,
-            _ => &in_reach,
+        let start = craft.body_centric();
+        let (change, other) = match body {
+            KnownBody::Moon => (
+                SphereCrossing::leaving(&start, KnownBody::Moon, SPHERE_OF_INFLUENCE, ephemeris),
+                KnownBody::Earth,
+            ),
+            _ => (
+                SphereCrossing::entering(&start, KnownBody::Moon, SPHERE_OF_INFLUENCE, ephemeris),
+                KnownBody::Moon,
+            ),
         };
-        let events: Vec<_> = [Some(change), event].into_iter().flatten().collect();
+        let change = change.expect("the Moon has an ephemeris");
+        let rise = event.map(|quantity| Rise {
+            from: &craft,
+            quantity,
+        });
+        let mut events: Vec<&dyn RootEvent<_>> = vec![&change];
+        events.extend(rise.as_ref().map(|rise| rise as &dyn RootEvent<_>));
         let system = gravity(body, craft.get);
         let (next, happened) = integrate(&craft, until, &system, track.as_deref_mut(), &events);
         craft = next;
-        if happened == Some(1) {
-            return (craft, true);
+        match happened {
+            Some(0) => body = other,
+            Some(_) => return (craft, true),
+            None => {}
         }
     }
     (craft, false)
