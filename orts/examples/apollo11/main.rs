@@ -446,6 +446,9 @@ fn fly() -> Mission {
     let delta_v = burn.aim(&craft, &[(midcourse, 30.0), (entry.clone(), 1.0)]);
     mission.compare_burn("TEI", &burn, &craft, delta_v, 5.0, [9.0, 60.0, 25.0]);
     let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    // The comparison above is of the places where the two ignited. This one is
+    // at the same time, like all the others.
+    mission.measure(&coast(&craft, published.get), &published, Aim::No, false);
     mission.compare_aimed(
         &coast(&craft, entry.get),
         &nasa::ENTRY_WITHOUT_MCC5,
@@ -492,7 +495,9 @@ fn report_misses(misses: &[Miss]) {
         let note = match miss.aim {
             Aim::Yes => "  aimed at".to_string(),
             Aim::Loose => "  aimed at loosely".to_string(),
-            Aim::No if miss.early.abs() > 1.0 => format!("  {:.0} s early", miss.early),
+            Aim::No if miss.early.abs() > 1.0 => {
+                format!("  place for place, {:.0} s early", miss.early)
+            }
             Aim::No => String::new(),
         };
         println!(
