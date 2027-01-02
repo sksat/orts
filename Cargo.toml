@@ -100,8 +100,8 @@ ts-rs = { version = "12", features = ["serde-json-impl"] }
 # either (48 needs 1.95), so its security fixes never wait for a newer Rust. The
 # floor is `.12` so the lockfile cannot resolve below the fix.
 # https://docs.wasmtime.dev/stability-release.html
-wasmtime-wasi = { version = "~48.0.12", default-features = false }
-wasmtime = { version = "~48.0.12", default-features = false, features = [
+wasmtime-wasi = { version = "~52.0.0", default-features = false }
+wasmtime = { version = "~52.0.0", default-features = false, features = [
     "runtime",
     "cranelift",
     "pulley",
