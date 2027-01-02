@@ -12,7 +12,7 @@ import spacecraft_model
 def test_exhaust_is_as_opaque_as_stated(opacity):
     """Along a line of sight through the axis, halfway down the exhaust."""
     seen_through = 1.0
-    for shell in spacecraft_model._flame(20.0, (4.0, 8.0), "#ffffff", "#ffffff", opacity):
+    for shell in spacecraft_model.flame_shells(20.0, (4.0, 8.0), "#ffffff", "#ffffff", opacity):
         _, cells = shell.ray_trace((-10.01, -50.0, 0.03), (-10.01, 50.0, 0.03))
         for cell in cells:
             # The ray passes at the corners nearest the nozzle, the most opaque.

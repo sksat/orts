@@ -19,6 +19,7 @@ fn the_flight_agrees_with_nasa() {
         roll: [settled, pulse_left],
         between_pulses: [half, all],
         swing,
+        ..
     } = mission.coasts;
     assert!(settled < pulse_left && pulse_left < nasa::NIGHT_ROLL_WITHIN);
     // The report infers them from twice the torque that acts.

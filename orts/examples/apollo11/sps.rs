@@ -20,7 +20,7 @@ use orts::spacecraft::{
 };
 use utsuroi::{Integrator, Rk4};
 
-use crate::flight::{Profile, Track, forces, output_interval};
+use crate::flight::{Motion, Profile, Track, forces, output_interval};
 use crate::frames::{Craft, ephemeris_epoch};
 use crate::nasa::{MassRow, Sps, sps};
 
@@ -71,6 +71,8 @@ pub struct Firing {
     /// Times from ignition [s], and the pitch and yaw that the crew's indicator
     /// shows for the engine from then on [deg].
     gimbal: Vec<(f64, [f64; 2])>,
+    /// About once a second.
+    pub motion: Motion,
 }
 
 impl Firing {
@@ -212,6 +214,8 @@ pub fn fire(
     let mut steering = Vector3::zeros();
     let mut gained = Vector3::zeros();
     let mut gimbal = vec![(0.0, indicated(&slope))];
+    let mut motion = vec![(from.clone(), attitude)];
+    let per_second = (1.0 / period).round() as usize;
     for command in 0..commands {
         let [start, end] = [command, command + 1].map(time);
         let plant = &state.plant;
@@ -255,6 +259,10 @@ pub fn fire(
         gained += (before + acceleration(&state.plant, &halfway)) * ((end - start) / 2.0);
         wanted = UnitQuaternion::from_scaled_axis(steering * (end - start)) * wanted;
 
+        if (command + 1) % per_second == 0 || command + 1 == commands {
+            let plant = &state.plant;
+            motion.push((from.later(end, &plant.orbit), plant.attitude.orientation()));
+        }
         if let Some(track) = &mut track
             && ((command + 1) % per_output == 0 || command + 1 == commands)
         {
@@ -266,6 +274,7 @@ pub fn fire(
         attitude,
         delta_v: gained,
         gimbal,
+        motion,
     }
 }
 

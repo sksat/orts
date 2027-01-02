@@ -166,6 +166,8 @@ impl Model<OrbitalState<Gcrs>> for Thrust {
 
 /// What was flown, every [`output_interval`] and at the end of each step.
 pub type Track = Vec<Craft>;
+/// The same, with the attitude: from body axes to GCRS.
+pub type Motion = Vec<(Craft, UnitQuaternion<f64>)>;
 
 /// A quantity that ends a coast where it rises through zero.
 type Until<'a> = &'a dyn Fn(&Craft) -> f64;

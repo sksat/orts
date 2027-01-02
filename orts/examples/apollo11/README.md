@@ -15,6 +15,9 @@ https://github.com/user-attachments/assets/152e5430-4fca-469c-8064-d03c4b287eae
 > 軌道（左）と、宇宙船のすぐ後ろから見た景色（右）の 3 分半のアニメーション。
 > 打ち上げ (各段と脱出塔の分離) → 地球周回 → TLI → S-IVB からの分離とドッキング → 月遷移 → LOI → 月周回 (着陸船の切り離しと上昇段の回収) → TEI → 司令船と機械船の分離 → 突入直前。
 
+シミュレーションで計算した姿勢は、別の 43 秒の動画で見せる。
+LOI-1 の噴射、2 日目の夜のゆっくりした回転、月周回中に jet を切った機体の振れ、の 3 場面。
+
 ## シミュレーション (Rust)
 
 発射台から突入直前 (高度 122 km) までを、途中で状態を置き直さずに 1 本の軌道として計算し、NASA が公表した各時点の状態と比べる。
@@ -142,7 +145,7 @@ TEI では、公表された突入位置に着くように ΔV の向きを求�
 
 ```sh
 # シミュレーション実行（RRD 出力）
-# `rerun` feature が必要。これがないと apollo11.rrd を書き出さず、
+# `rerun` feature が必要。これがないと apollo11.rrd と apollo11_attitude.rrd を書き出さず、
 # 下の可視化セクションが入力を得られない。
 cargo run --example apollo11 -p orts --features rerun
 
@@ -159,6 +162,7 @@ uv sync
 uv run python plot_3d_pyvista.py --high        # 本番レンダリング (6300 frames, 30fps)
 uv run python plot_3d_pyvista.py --low --draft  # 高速プレビュー (1050 frames, 5fps)
 uv run python plot_3d_pyvista.py --low --frame 90  # 単一フレームデバッグ (GET 90h)
+uv run python attitude_film.py                 # 計算した姿勢の動画 (1290 frames, 30fps)
 ```
 
 ### 宇宙船のモデル
@@ -174,7 +178,8 @@ NASA の 3D Resources にも Saturn V のモデルはあるが、全長が実物
 |---|---|
 | 分離・ドッキングの時刻、打ち上げ中の機体の向き (推力の向き)、日光の向き、地球や月の影に入る時刻 | 部品が離れる距離と速さ、反転にかける時間、軌道投入後の宇宙船の向き、噴炎、空の色、Saturn V の第 2 段と第 3 段の間の塗装のうち写真に写っていない 1/4 周 |
 
-動画の軌道投入後の姿勢は、SPS の噴射中も含めて `spacecraft_model.py` が見やすいように決めていて、シミュレーションの姿勢は使っていない。
+全行程の動画の軌道投入後の姿勢は、SPS の噴射中も含めて `spacecraft_model.py` が見やすいように決めていて、シミュレーションの姿勢は使っていない。
+シミュレーションの姿勢は `attitude_film.py` が描く。
 切り離した部品の軌道は計算していない。
 
 ### 時間配分

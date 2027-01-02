@@ -22,6 +22,7 @@ SCRIPT_DIR = Path(__file__).parent
 CACHE_DIR = SCRIPT_DIR / ".cache"
 OUTPUT_DIR = SCRIPT_DIR
 RRD_PATH = SCRIPT_DIR / "apollo11.rrd"
+ATTITUDE_RRD_PATH = SCRIPT_DIR / "apollo11_attitude.rrd"
 
 # Texture URLs per quality level.
 # "low" uses cached 2K JPGs (fast rendering, no download needed if cached).
@@ -42,24 +43,19 @@ TEXTURE_URLS = {
 DEFAULT_QUALITY = "high"
 
 
-def _outdated(what):
-    print(f"{RRD_PATH.name} {what}. Write it again:\n"
+def _outdated(path, what):
+    print(f"{path.name} {what}. Write it again:\n"
           "  cargo run --example apollo11 -p orts --features rerun", file=sys.stderr)
     sys.exit(1)
 
 
-def load_data(most=None):
-    """Load trajectory CSV from RRD via orts CLI.
-
-    `most` limits how many states of the spacecraft come back, for plots that
-    grow heavy with each. Between 1200 of them it moves 30 degrees in lunar
-    orbit, so the videos take all.
-    """
+def _csv_lines(path):
+    """A recording as CSV, by the orts CLI. Its time has to be from the launch."""
     # Run from workspace root so cargo finds the correct Cargo.toml
     workspace_root = SCRIPT_DIR.parents[2]  # orts/examples/apollo11 → orts
     result = subprocess.run(
         ["cargo", "run", "--bin", "orts", "-q", "--",
-         "convert", str(RRD_PATH), "--format", "csv"],
+         "convert", str(path), "--format", "csv"],
         capture_output=True, text=True,
         cwd=str(workspace_root),
     )
@@ -69,7 +65,42 @@ def load_data(most=None):
     lines = result.stdout.strip().split("\n")
     epochs = [float(line.split("=")[1]) for line in lines if line.startswith("# epoch_jd =")]
     if not epochs or abs(epochs[0] - EPOCH_JD) * 86400 > 1:
-        _outdated(f"does not count time from {EPOCH_UTC} UTC")
+        _outdated(path, f"does not count time from {EPOCH_UTC} UTC")
+    return lines
+
+
+def load_attitudes():
+    """The motions in the recording of the attitudes: for each, its times [s],
+    positions [km, GCRS] from the body it flies around, and quaternions (w, x, y, z)
+    from body axes to GCRS."""
+    rows = {}
+    names = []
+    for line in _csv_lines(ATTITUDE_RRD_PATH):
+        if line.startswith("# entity,"):
+            names = [cell.split("[")[0] for cell in line[2:].split(",")]
+        elif line and not line.startswith("#"):
+            row = dict(zip(names, line.split(",")))
+            columns = ["t", "x", "y", "z"] + (["qw", "qx", "qy", "qz"] if row["qw"] else [])
+            rows.setdefault(row["entity"].split("/")[-1], []).append([float(row[c]) for c in columns])
+    moon = np.array(rows.pop("moon"))
+    motions = {}
+    for name, motion in rows.items():
+        motion = np.array(motion)
+        t, position, attitude = motion[:, 0], motion[:, 1:4], motion[:, 4:]
+        if not name.startswith("roll"):
+            position = position - np.column_stack([np.interp(t, moon[:, 0], c) for c in moon.T[1:]])
+        motions[name] = (t, position, attitude)
+    return motions
+
+
+def load_data(most=None):
+    """Load trajectory CSV from RRD via orts CLI.
+
+    `most` limits how many states of the spacecraft come back, for plots that
+    grow heavy with each. Between 1200 of them it moves 30 degrees in lunar
+    orbit, so the videos take all.
+    """
+    lines = _csv_lines(RRD_PATH)
     sat_rows, moon_rows = [], []
     for line in lines:
         if line.startswith("#") or not line:
@@ -83,7 +114,7 @@ def load_data(most=None):
     sat = np.array(sat_rows)
     moon = np.array(moon_rows)
     if sat[0, 0] > 60:
-        _outdated("does not have the launch")
+        _outdated(RRD_PATH, "does not have the launch")
     if most is not None and len(sat) > most:
         sat = sat[np.linspace(0, len(sat) - 1, most).astype(int)]
     return sat, moon
@@ -226,17 +257,15 @@ def download_cached(url, name):
     return str(path)
 
 
-def get_textures(quality=None):
-    """Download and return (earth_tex_path, moon_tex_path) for the given quality.
+def get_textures(quality=None, bodies=("earth", "moon")):
+    """Download the textures of `bodies` and return their paths, in that order.
 
     Args:
         quality: "low" (2K, fast) or "high" (8K/16K, slow). Defaults to DEFAULT_QUALITY.
     """
     q = quality or DEFAULT_QUALITY
     urls = TEXTURE_URLS[q]
-    earth = download_cached(urls["earth"][0], urls["earth"][1])
-    moon = download_cached(urls["moon"][0], urls["moon"][1])
-    return earth, moon
+    return tuple(download_cached(*urls[body]) for body in bodies)
 
 
 def parse_quality_arg():

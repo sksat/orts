@@ -238,7 +238,7 @@ _DESCENT_STAGE = ("group31", "group73", "group74", "group75", "pCyl", "pCube3", 
                   "polySurfa1")
 
 
-def _load():
+def load_parts():
     """Each part's (mesh, look) in metres, about the point that `PARTS` places."""
     parts = {name: [] for name in PARTS}
 
@@ -277,14 +277,14 @@ _PLACE = (1.2, -0.9)  # right and up of the picture's centre
 _AXIS = np.array([0.78, 0.22, 0.58]) / np.linalg.norm([0.78, 0.22, 0.58])
 
 
-def _axes(x, y):
+def axes_from(x, y):
     """The rotation with `x` as its first axis and the second towards `y`."""
     z = np.cross(x, y)
     z = z / np.linalg.norm(z)
     return np.column_stack([x, np.cross(z, x), z])
 
 
-def _transform(rotation, position):
+def transform(rotation, position):
     matrix = np.eye(4)
     matrix[:3, :3], matrix[:3, 3] = rotation, position
     return matrix
@@ -295,7 +295,7 @@ def _turn(degrees):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
-def _flame(length, radii, edge, core, opacity):
+def flame_shells(length, radii, edge, core, opacity):
     """Cones along -x from the origin that fade to their end, one in another, so
     that the flame is thin at its edge. The innermost one comes first."""
     shells = 10
@@ -312,6 +312,35 @@ def _flame(length, radii, edge, core, opacity):
             255 * (1 - (1 - opacity * (1 - along)) ** (1 / (2 * shells))),
         ]).round().astype(np.uint8)
         yield flame
+
+
+def textured_actors(pieces):
+    """An actor for each (mesh, look) of a part."""
+    actors = []
+    for mesh, look in pieces:
+        actor = pv.Actor(mapper=pv.DataSetMapper(mesh))
+        actor.mapper.scalar_visibility = False
+        if isinstance(look, pv.Texture):
+            actor.texture = look
+            actor.prop.color = "white"
+        else:
+            actor.prop.color = look
+        actor.prop.ambient, actor.prop.diffuse = 0.5, 0.75
+        actors.append(actor)
+    return actors
+
+
+def flame_actors(*args):
+    """Actors of `flame_shells`, which shine by themselves."""
+    actors = []
+    for flame in flame_shells(*args):
+        actor = pv.Actor(mapper=pv.DataSetMapper(flame))
+        actor.mapper.dataset.set_active_scalars("colour")
+        actor.mapper.color_mode = "direct"
+        actor.mapper.scalar_visibility = True
+        actor.prop.lighting = False
+        actors.append(actor)
+    return actors
 
 
 class SpacecraftLayer:
@@ -336,31 +365,16 @@ class SpacecraftLayer:
         self._sun = vtk.vtkLight()
         self._sun.SetPositional(False)
         self._renderer.AddLight(self._sun)
-        self._actors = {name: self._add(pieces) for name, pieces in _load().items()}
+        self._actors = {name: self._add(pieces) for name, pieces in load_parts().items()}
         for k, (*_, length, radii, edge, core, opacity) in enumerate(_FLAMES):
-            actors = self._actors[f"flame {k}"] = []
-            for flame in _flame(length, radii, edge, core, opacity):
-                actor = pv.Actor(mapper=pv.DataSetMapper(flame))
-                actor.mapper.dataset.set_active_scalars("colour")
-                actor.mapper.color_mode = "direct"
-                actor.mapper.scalar_visibility = True
-                actor.prop.lighting = False
+            self._actors[f"flame {k}"] = flame_actors(length, radii, edge, core, opacity)
+            for actor in self._actors[f"flame {k}"]:
                 self._renderer.AddActor(actor)
-                actors.append(actor)
 
     def _add(self, pieces):
-        actors = []
-        for mesh, look in pieces:
-            actor = pv.Actor(mapper=pv.DataSetMapper(mesh))
-            actor.mapper.scalar_visibility = False
-            if isinstance(look, pv.Texture):
-                actor.texture = look
-                actor.prop.color = "white"
-            else:
-                actor.prop.color = look
-            actor.prop.ambient, actor.prop.diffuse = 0.5, 0.75
+        actors = textured_actors(pieces)
+        for actor in actors:
             self._renderer.AddActor(actor)
-            actors.append(actor)
         return actors
 
     def update(self, t_hours, camera, sun, sunlit, nose=None):
@@ -377,27 +391,27 @@ class SpacecraftLayer:
         middle, length = _between(_FRAMING, t_hours)
         scale = _LENGTH / length
         if nose is None:
-            axes = _axes(_AXIS, np.array([0.0, 1.0, 0.0]))
+            axes = axes_from(_AXIS, np.array([0.0, 1.0, 0.0]))
         else:
-            axes = _axes(view @ nose, np.array([0.0, 0.0, 1.0]))
-        picture = _transform(scale * axes, 0.0)
+            axes = axes_from(view @ nose, np.array([0.0, 0.0, 1.0]))
+        picture = transform(scale * axes, 0.0)
         picture[:3, 3] = (*_PLACE, -_DISTANCE) - picture[:3, 0] * middle
 
         for name in PARTS:
             placed = placement(name, t_hours)
-            self._place(name, placed and picture @ _transform(_turn(placed[1]), (placed[0], 0, 0)))
+            self._place(name, placed and picture @ transform(_turn(placed[1]), (placed[0], 0, 0)))
         for k in range(4):
             away = max(0.0, t_hours - _SEPARATION) / _SECOND
             outwards = np.radians(45 + 90 * k)
             # Forward and out, at the 5 mph that the springs gave them.
             position = (_S_IVB + 0.8 * away, 1.5 * away * np.cos(outwards), 1.5 * away * np.sin(outwards))
-            self._place(f"panel {k}", picture @ _transform(_turn(2.0 * away), position)
+            self._place(f"panel {k}", picture @ transform(_turn(2.0 * away), position)
                         if t_hours < _PANELS_GONE else None)
 
         for k, (since, until, part, nozzles, *_) in enumerate(_FLAMES):
             placed = placement(part, t_hours)
             burns = placed is not None and since <= t_hours < until
-            self._place(f"flame {k}", picture @ _transform(np.eye(3), (placed[0] + saturn_v.position(nozzles), 0, 0))
+            self._place(f"flame {k}", picture @ transform(np.eye(3), (placed[0] + saturn_v.position(nozzles), 0, 0))
                         if burns else None)
 
         self._sun.SetPosition(*(view @ sun))
