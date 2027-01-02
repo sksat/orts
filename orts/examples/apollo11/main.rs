@@ -29,6 +29,11 @@
 //!   3.6 km lower than published, and after 28 revolutions the craft is
 //!   6 minutes ahead. So TEI ignites above the published longitude rather than
 //!   at the published time.
+//! - Drag and the pressure of sunlight, whose areas and drag coefficient would be
+//!   guesses. Tried with NRLMSISE-00 and the solar activity of those days, they
+//!   move no position by more than 3 km and no number by more than an eighth of
+//!   what is allowed, even at three times the guess: the vent and the midcourse
+//!   corrections, which are solved for, take them up.
 //! - The climb to orbit, and lift, without which the flight from the entry
 //!   interface to the splashdown cannot be reproduced.
 //!
