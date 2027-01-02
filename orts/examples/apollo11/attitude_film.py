@@ -283,7 +283,7 @@ class Rest:
         position, attitude = at(self.motion, t)
         to_earth = self.to_earth(t, position)
         # Where the Moon is in the way of Earth just as it can be of the Sun.
-        in_touch = in_sunlight(position, to_earth, [(np.zeros(3), R_MOON)])
+        in_view = in_sunlight(position, to_earth, [(np.zeros(3), R_MOON)])
         nose = attitude[:, 0]
         ahead = np.linspace(0, 13.0, 14)[:, None]
         down = np.linspace(4.0, 8.5, 8)[:, None]
@@ -292,13 +292,12 @@ class Rest:
             center_of_mass=metres(1081.5), fires=False, distance=22.0, view_angle=60.0,
             lines=[(ahead * self.held, dict(colour=GREY, radius=0.03, dashed=True)),
                    ([(0, 0, 0), 13.0 * nose], dict(colour=ORANGE, radius=0.03)),
-                   (down * to_earth, dict(colour=BLUE if in_touch else GREY, radius=0.05,
-                                          dashed=not in_touch))],
+                   (down * to_earth, dict(colour=BLUE if in_view else GREY, radius=0.05,
+                                          dashed=not in_view))],
             texts=[f"{self.title}\nGET {clock(t / 3600)}   {self.shown / self.seconds:.0f}x",
                    f"Nose {angle(nose, self.held):.0f} deg from where it is held (dashed); "
                    "the jets fire at 10 deg about an axis\n"
-                   "Earth is straight down: " + ("in radio contact" if in_touch else
-                                                 "behind the Moon, no contact")])
+                   "Earth is straight down: " + ("in view" if in_view else "behind the Moon")])
 
 
 def main():

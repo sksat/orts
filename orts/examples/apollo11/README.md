@@ -15,7 +15,7 @@ https://github.com/user-attachments/assets/152e5430-4fca-469c-8064-d03c4b287eae
 > 軌道（左）と、宇宙船のすぐ後ろから見た景色（右）の 3 分半のアニメーション。
 > 打ち上げ (各段と脱出塔の分離) → 地球周回 → TLI → S-IVB からの分離とドッキング → 月遷移 → LOI → 月周回 (着陸船の切り離しと上昇段の回収) → TEI → 司令船と機械船の分離 → 突入直前。
 
-https://github.com/user-attachments/assets/d09235fb-c57d-4a78-9f15-7d9b264e8569
+https://github.com/user-attachments/assets/39faf4af-55cb-44be-bce0-244b86f710a5
 
 > シミュレーションで計算した姿勢を描く 43 秒の動画。
 > LOI-1 の噴射 → 2 日目の夜のゆっくりした回転 → 就寝中の月周回。
