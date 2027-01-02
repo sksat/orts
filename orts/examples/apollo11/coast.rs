@@ -883,13 +883,17 @@ mod tests {
         let mut drift = Drift::new(&orbit, &after(LOI2), nose_down(&orbit, 0.0));
         let quads = [A, C];
         let mut autopilot = drift.autopilot(&platform, 0.5, &quads);
-        let mut desired = drift.gimbals(&platform);
-        desired[1] += 20.0;
-        autopilot.roll_from(desired, 0.0);
         let switches = Switches {
             quads: &quads,
             axes: [false, true, false],
         };
+        let mut desired = drift.gimbals(&platform);
+        desired[1] += 20.0;
+        autopilot.roll_from(desired, 0.0);
+        // It takes 1.1 s to find the rates.
+        drift.steer(&mut autopilot, &platform, &switches, 1.1, |_, fired| {
+            assert_eq!(fired, [false; 3]);
+        });
         let before = drift.state.plant.mass;
         let cycles = 10;
         let mut fired = 0;

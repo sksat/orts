@@ -29,9 +29,23 @@ const TORQUE: f64 = 700.0 * 0.3048 * 4.448_221_615;
 /// How much of the time it works out for a change of rate it fires, so as not to
 /// overshoot: in the scaling of J/M.
 const SHARE: f64 = 0.8;
-/// Gains of the filter that estimates the rates (GAIN1, and GAIN2 as 1/s).
-const GAIN_ANGLE: f64 = 0.064;
-const GAIN_RATE: f64 = 0.016;
+/// Gains of the filter that estimates the rates (GAIN1, and GAIN2 as 1/s). When it
+/// is turned on, the filter starts with the last ones, and goes on to the next
+/// every cycle. It fires only once it has come to the first.
+#[expect(clippy::approx_constant, reason = "0.3180 is not 1/π")]
+const GAINS: [(f64, f64); 11] = [
+    (0.0640, 0.016),
+    (0.3180, 0.454),
+    (0.3452, 0.545),
+    (0.3774, 0.666),
+    (0.4161, 0.832),
+    (0.4634, 1.069),
+    (0.5223, 1.422),
+    (0.5970, 1.985),
+    (0.6933, 2.955),
+    (0.8151, 4.817),
+    (0.9342, 8.683),
+];
 
 /// The autopilot, holding an attitude or rolling on from it.
 #[derive(Debug, Clone)]
@@ -48,6 +62,9 @@ pub struct Autopilot {
     roll_rate: f64,
     /// Angular acceleration by one jet [deg/s²], as it takes it to be.
     per_jet: [f64; 3],
+    /// Which of the [`GAINS`] is next, after the last one where it has only been
+    /// turned on (ATTKALMN).
+    gain: usize,
     /// The last angles it read [deg] (RHO).
     angles: [f64; 3],
     /// What it takes the rates for [deg/s] (ADOT), and by how much the angles are
@@ -69,8 +86,8 @@ pub struct Pulse {
 }
 
 impl Autopilot {
-    /// Hold the attitude where the gimbals are at `angles` [deg], of a spacecraft
-    /// with these moments of inertia [kg·m²].
+    /// Turned on to hold the attitude where the gimbals are at `angles` [deg], of a
+    /// spacecraft with these moments of inertia [kg·m²].
     ///
     /// The computer has one number for pitch and yaw. It knows them from the
     /// masses that the crew keys in.
@@ -84,6 +101,7 @@ impl Autopilot {
             desired: angles,
             roll_rate: 0.0,
             per_jet: [roll, across, across].map(|moment| (TORQUE / moment).to_degrees()),
+            gain: GAINS.len(),
             angles,
             rates: [0.0; 3],
             ahead: [0.0; 3],
@@ -102,18 +120,29 @@ impl Autopilot {
     /// One cycle, for the gimbal angles [deg]: what to fire about each axis.
     pub fn cycle(&mut self, angles: [f64; 3]) -> [Option<Pulse>; 3] {
         let angles = angles.map(read);
+        if self.gain == GAINS.len() {
+            self.gain -= 1;
+            self.angles = angles;
+            return [None; 3];
+        }
         let turned =
             self.about_jets([0, 1, 2].map(|i| angle_difference(angles[i], self.angles[i])));
         self.angles = angles;
         self.desired[0] += self.roll_rate * CYCLE;
         let off = self.about_jets([0, 1, 2].map(|i| angle_difference(angles[i], self.desired[i])));
+        let (angle_gain, rate_gain) = GAINS[self.gain];
+        let starting = self.gain > 0;
+        self.gain = self.gain.saturating_sub(1);
         let mut pulses = [None; 3];
         for axis in 0..3 {
-            self.ahead[axis] *= 1.0 - GAIN_ANGLE;
+            self.ahead[axis] *= 1.0 - angle_gain;
             self.ahead[axis] += turned[axis] - self.rates[axis] * CYCLE;
             self.rates[axis] +=
-                GAIN_RATE * self.ahead[axis] + self.per_jet[axis] * self.fired[axis];
+                rate_gain * self.ahead[axis] + self.per_jet[axis] * self.fired[axis];
 
+            if starting {
+                continue;
+            }
             let desired = if axis == 0 { self.roll_rate } else { 0.0 };
             let rate = self.rates[axis] - desired;
             if let Some(reach) = rate_to_reach(off[axis], rate, self.deadband) {
@@ -216,9 +245,43 @@ mod tests {
     const ALL: [Quad; 4] = [A, B, C, D];
 
     /// Of a spacecraft that a jet turns by 0.1°/s², about the body's axes.
-    fn holding(deadband: f64, quads: &[Quad]) -> Autopilot {
+    fn turned_on(deadband: f64, quads: &[Quad]) -> Autopilot {
         let moment = TORQUE / 0.1_f64.to_radians();
         Autopilot::new([QUAD_ROTATION, 0.0, 0.0], deadband, quads, [moment; 3])
+    }
+
+    /// The same, when it has been on for a while.
+    fn holding(deadband: f64, quads: &[Quad]) -> Autopilot {
+        Autopilot {
+            gain: 0,
+            ..turned_on(deadband, quads)
+        }
+    }
+
+    /// KALUPDT: "initialization of attitude rates using Kalman filter takes 1.1
+    /// sec". The estimates are worked out by hand, for a turn by one step a cycle.
+    #[test]
+    fn it_finds_the_rate_before_it_fires() {
+        let mut autopilot = turned_on(0.5, &ALL);
+        autopilot.desired[0] -= 90.0;
+        let start = autopilot.angles[0];
+        let mut cycle = |n: u32| {
+            let pulses = autopilot.cycle([start + f64::from(n) * ANGLE_STEP, 0.0, 0.0]);
+            (autopilot.rates[0] / ANGLE_STEP, pulses[0])
+        };
+        assert_eq!(cycle(0), (0.0, None));
+        // 8.683 · 1, and then 4.817 · ((1 − 0.8151) · 1 + 1 − 0.8683) more.
+        for (n, expected) in [(1, 8.683), (2, 10.2081)] {
+            let (rate, pulse) = cycle(n);
+            assert!((rate - expected).abs() < 1e-3, "{rate} steps/s");
+            assert_eq!(pulse, None);
+        }
+        for n in 3..=10 {
+            assert_eq!(cycle(n).1, None);
+        }
+        let (rate, pulse) = cycle(11);
+        assert!((rate - 10.0).abs() < 0.2, "{rate} steps/s");
+        assert!(pulse.is_some());
     }
 
     /// At the corners of the regions that the source draws, and to both sides of
