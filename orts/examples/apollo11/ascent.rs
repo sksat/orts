@@ -132,8 +132,9 @@ pub fn orbit_miss(craft: &Craft, target: &Craft) -> ([f64; 5], f64) {
 /// How the guidance steers, and when it cuts the third stage off.
 #[derive(Debug, Clone)]
 pub struct Ascent {
-    /// Pitch and yaw when the guidance takes over and at the time of the real
-    /// cut-off [deg]. They change at constant rates.
+    /// Pitch and yaw that the guidance asks for first, and at the cut-off
+    /// [deg]. The vehicle turns to the first ones at the rate it did in flight;
+    /// from there on the two change at constant rates.
     pitch: [f64; 2],
     yaw: [f64; 2],
     /// Ground elapsed time [s].
@@ -168,16 +169,15 @@ impl Ascent {
             [ignited, mass],
             [self.cutoff, mass - flow * (self.cutoff - ignited)],
         ]);
-        let guided = |angle: [f64; 2]| {
-            [
-                [saturn_v::GUIDANCE_START, angle[0]],
-                [saturn_v::S_IVB_CUTOFF, angle[1]],
-            ]
+        let guide = |table: &mut Vec<[f64; 2]>, angle: [f64; 2]| {
+            let [start, held] = table[table.len() - 1];
+            let turned = start + (angle[0] - held).abs() / saturn_v::GUIDANCE_TURN_RATE;
+            table.extend([[turned, angle[0]], [self.cutoff, angle[1]]]);
         };
         let mut pitch = saturn_v::PITCH.to_vec();
-        pitch.extend(guided(self.pitch));
+        guide(&mut pitch, self.pitch);
         let mut yaw = vec![[saturn_v::GUIDANCE_START, 0.0]];
-        yaw.extend(guided(self.yaw));
+        guide(&mut yaw, self.yaw);
         [thrust, masses, pitch, yaw]
     }
 
@@ -246,6 +246,25 @@ mod tests {
         assert_eq!(Line::of(&table, 15.0).at(10.0), 7.0);
         assert_eq!(Line::of(&table, -5.0).at(-10.0), 1.0);
         assert_eq!(Line::of(&table, 25.0).at(30.0), 7.0);
+    }
+
+    /// The solved attitude against the one the real guidance asked for, which
+    /// the solution does not know of.
+    #[test]
+    fn the_guidance_pitches_as_the_real_one() {
+        let [_, _, pitch, yaw] = Ascent::solve().tables();
+        for &[time, flown] in saturn_v::GUIDANCE_PITCH {
+            let solved = Line::of(&pitch, time).at(time);
+            println!("{time} s: {solved:.1} deg, flown {flown} deg");
+            assert!((solved - flown).abs() < 4.0, "{time} s: {solved}, {flown}");
+        }
+        for table in [pitch, yaw] {
+            for pair in table.windows(2) {
+                let [from, to] = [pair[0], pair[1]];
+                let most = saturn_v::GUIDANCE_TURN_RATE * (to[0] - from[0]) + 1e-9;
+                assert!((to[1] - from[1]).abs() <= most, "{from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

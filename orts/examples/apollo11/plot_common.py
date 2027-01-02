@@ -144,12 +144,22 @@ def compute_derived(sat, moon):
     )
 
 
+def _earth_pole():
+    """Precession has moved the pole of 1969 along x only, to this order. Nutation,
+    0.005° at most, is left out."""
+    x = np.radians(2004.191903 / 3600) * (EPOCH_JD - 2451545.0) / 36525.0
+    return np.array([x, 0.0, np.sqrt(1.0 - x * x)])
+
+
+EARTH_POLE = _earth_pole()  # In GCRS.
+
+
 def earth_radius_below(position):
-    """Earth's radius [km] in the direction of (..., 3) positions: 5 km less at the
-    launch pad than at the equator."""
+    """Earth's radius [km] in the direction of (..., 3) GCRS positions: 5 km less at
+    the launch pad than at the equator."""
     position = np.asarray(position)
-    sine = position[..., 2] / np.linalg.norm(position, axis=-1)
-    return R_EARTH * (1 - FLATTENING * sine**2)
+    sine = position @ EARTH_POLE / np.linalg.norm(position, axis=-1)
+    return R_EARTH / np.sqrt(1 + ((1 - FLATTENING) ** -2 - 1) * sine**2)
 
 
 def sun_direction_eci(t_hours):

@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import launch_view
-from plot_common import load_data, states_at
+from plot_common import earth_radius_below, load_data, states_at
 
 
 @pytest.fixture(scope="module")
@@ -26,6 +26,11 @@ def test_the_vehicle_points_where_nasa_says(sat):
     pad = sat[0, 1:4] / np.linalg.norm(sat[0, 1:4])
     np.testing.assert_allclose(
         angle(launch_view.nose_directions(sat, at), pad), program, atol=1.5)
+
+
+def test_the_pad_is_as_high_as_nasa_says(sat):
+    pad = sat[0, 1:4]
+    assert np.linalg.norm(pad) - earth_radius_below(pad) == pytest.approx(0.059, abs=0.005)
 
 
 def test_the_climb_begins_at_the_pad_and_goes_to_the_right(sat):

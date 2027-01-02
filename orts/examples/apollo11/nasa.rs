@@ -432,7 +432,7 @@ pub mod saturn_v {
     ];
 
     /// [kg] (Tables 20-1, 20-3 and 20-9). During the second stage's burn it
-    /// falls in proportion to the impulse.
+    /// falls in proportion to the impulse, given wherever the thrust has a corner.
     pub const MASS: &[[f64; 2]] = &[
         [0.30, 2_899_008.0],
         [135.20, 1_110_189.0],
@@ -441,13 +441,16 @@ pub mod saturn_v {
         // The first stage drops off.
         [162.30, 658_547.0],
         [166.2, 657_459.0],
+        [168.5, 655_041.0],
         // The interstage, and the escape tower.
         [192.3, 625_739.0],
         [192.3, 621_757.0],
         [197.9, 614_862.0],
         [197.9, 610_820.0],
         [460.62, 287_360.0],
+        [461.04, 286_896.0],
         [498.0, 250_669.0],
+        [544.0, 216_840.0],
         [548.22, 213_888.0],
         [549.0, 213_757.0],
         // The second stage drops off.
@@ -476,6 +479,19 @@ pub mod saturn_v {
     ];
     /// The guidance takes over from the program [s].
     pub const GUIDANCE_START: f64 = 204.07;
+    /// How fast the vehicle turned to what the guidance first asked for
+    /// [deg/s]: figure 10-4.
+    pub const GUIDANCE_TURN_RATE: f64 = 1.0;
+    /// What the guidance asked for, read off figure 10-4 to about 1 deg [deg].
+    /// Only compared with.
+    #[cfg(test)]
+    pub const GUIDANCE_PITCH: &[[f64; 2]] = &[
+        [212.0, 61.0],
+        [300.0, 70.0],
+        [400.0, 82.0],
+        [500.0, 91.5],
+        [600.0, 102.5],
+    ];
 
     /// The third stage reaches full thrust [s].
     pub const S_IVB_MAINSTAGE: f64 = 554.7;
