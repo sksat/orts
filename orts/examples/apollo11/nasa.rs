@@ -8,8 +8,12 @@
 //!
 //! - **MR**: *Apollo 11 Mission Report*, NASA SP-238 / MSC-00171.
 //!   Table 7-II (states), 7-III, 7-V and 7-VI (what each manoeuvre resulted
-//!   in), 7-VII (entry interface).
+//!   in), 7-VII (entry interface), 8.6-II (the service propulsion engine's
+//!   burns), A-I (mass properties).
 //!   <https://ntrs.nasa.gov/citations/19710015566>
+//! - **DB**: *CSM/LM Spacecraft Operational Data Book*, volume I, revision 3,
+//!   SNA-8-D-027 (how the service propulsion engine is mounted).
+//!   <https://www.ibiblio.org/apollo/Documents/CSM_Data_Book_Part_I_Rev_3_Partial.pdf>
 //! - **ABN**: *Apollo by the Numbers*, NASA SP-4029 (orbit insertion, masses).
 //!   <https://www.nasa.gov/wp-content/uploads/2023/04/sp-4029.pdf>
 //! - **FER**: *Saturn V Launch Vehicle Flight Evaluation Report AS-506*,
@@ -41,6 +45,8 @@ const ENTRY_ALTITUDE: f64 = 400_000.0 * FOOT;
 /// Lunar altitudes are measured from the radius of landing site 2: 937.05
 /// nautical miles for the targeted point (MR Table 5-IV). [km]
 pub const LANDING_SITE_RADIUS: f64 = 937.05 * NMI;
+/// Selenographic latitude and longitude of the landing [deg] (MR Table 5-IV).
+pub const LANDING_SITE: [f64; 2] = [0.647, 23.505];
 
 /// Position and inertial velocity at one instant, as MR Table 7-II lists them.
 #[derive(Debug, Clone, Copy)]
@@ -291,6 +297,8 @@ pub struct Manoeuvre {
     pub pad: [f64; 3],
     /// Mass at ignition and at cut-off [kg] (ABN "Selected Mission Weights").
     pub mass: [f64; 2],
+    /// What the service propulsion engine did, where it was the one to fire.
+    pub sps: Option<Sps>,
 }
 
 /// From ft/s and lb.
@@ -307,43 +315,184 @@ const fn burn(
         delta_v: delta_v * FPS,
         pad: [pad[0] * FPS, pad[1] * FPS, pad[2] * FPS],
         mass: [mass[0] * POUND, mass[1] * POUND],
+        sps: None,
     }
 }
 
-pub const SEPARATION: Manoeuvre = burn(
+/// The same of the service propulsion engine.
+const fn sps_burn(
+    reference: KnownBody,
+    duration: f64,
+    delta_v: f64,
+    pad: [f64; 3],
+    sps: Sps,
+) -> Manoeuvre {
+    let [ignition, cutoff] = sps.mass_properties;
+    Manoeuvre {
+        mass: [ignition.mass, cutoff.mass],
+        sps: Some(sps),
+        ..burn(reference, duration, delta_v, pad, [0.0; 2])
+    }
+}
+
+pub const SEPARATION: Manoeuvre = sps_burn(
     KnownBody::Earth,
     2.93,
     19.7,
     [5.1, 0.0, 19.0],
-    [96_566.6, 96_418.2],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_566.6,
+                [1_038.1, 2.7, 4.3],
+                [56_902.0, 531_918.0, 534_766.0],
+                [-7_670.0, -9_219.0, 3_270.0],
+            ),
+            mass_row(
+                96_418.2,
+                [1_038.3, 2.7, 4.2],
+                [56_770.0, 531_482.0, 534_354.0],
+                [-7_711.0, -9_170.0, 3_305.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.93, -0.15],
+            steady: None,
+            cutoff: [1.28, -0.19],
+        },
+        delta_v: inertial([-9.76, 14.94, 8.56]),
+        attitude: None,
+    },
 );
-pub const MCC2: Manoeuvre = burn(
+pub const MCC2: Manoeuvre = sps_burn(
     KnownBody::Earth,
     3.13,
     20.9,
     [11.8, -0.3, 17.7],
-    [96_418.2, 96_204.2],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_418.2,
+                [1_038.3, 2.7, 4.2],
+                [56_770.0, 531_482.0, 534_354.0],
+                [-7_711.0, -9_170.0, 3_305.0],
+            ),
+            mass_row(
+                96_204.2,
+                [1_038.4, 2.7, 4.2],
+                [56_667.0, 531_148.0, 534_113.0],
+                [-7_709.0, -9_147.0, 3_274.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.97, -0.15],
+            steady: None,
+            cutoff: [1.19, -0.19],
+        },
+        delta_v: inertial([-14.19, 13.17, 7.56]),
+        attitude: None,
+    },
 );
-pub const LOI1: Manoeuvre = burn(
+pub const LOI1: Manoeuvre = sps_burn(
     KnownBody::Moon,
     357.53,
     2_917.5,
     [-2_889.7, -394.4, -68.6],
-    [96_061.6, 72_037.6],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                96_061.6,
+                [1_038.6, 2.7, 4.2],
+                [56_564.0, 530_636.0, 533_613.0],
+                [-7_785.0, -9_063.0, 3_310.0],
+            ),
+            mass_row(
+                72_037.6,
+                [1_079.1, 1.7, 2.9],
+                [44_117.0, 412_855.0, 419_920.0],
+                [-5_737.0, -5_166.0, 382.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [0.97, -0.15],
+            steady: Some([1.23, -0.06]),
+            cutoff: [2.03, -0.57],
+        },
+        delta_v: inertial([327.12, 2_361.28, 1_681.85]),
+        attitude: Some(PlatformAngles {
+            platform: LANDING,
+            angles: [358.0, 226.0, 347.0],
+        }),
+    },
 );
-pub const LOI2: Manoeuvre = burn(
+pub const LOI2: Manoeuvre = sps_burn(
     KnownBody::Moon,
     16.88,
     158.8,
     [-140.8, 0.0, -74.3],
-    [72_019.9, 70_905.9],
+    Sps {
+        docked: true,
+        mass_properties: [
+            mass_row(
+                72_019.9,
+                [1_079.2, 1.8, 2.9],
+                [44_102.0, 412_733.0, 419_798.0],
+                [-5_745.0, -5_160.0, 366.0],
+            ),
+            mass_row(
+                70_905.9,
+                [1_081.5, 1.6, 2.9],
+                [43_539.0, 407_341.0, 413_864.0],
+                [-5_403.0, -5_208.0, 316.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [1.65, -0.69],
+            steady: Some([1.90, -0.32]),
+            cutoff: [1.81, -0.44],
+        },
+        delta_v: inertial([92.53, 118.18, 51.61]),
+        attitude: Some(PlatformAngles {
+            platform: LANDING,
+            angles: [0.0, 196.0, 359.0],
+        }),
+    },
 );
-pub const TEI: Manoeuvre = burn(
+pub const TEI: Manoeuvre = sps_burn(
     KnownBody::Moon,
     151.41,
     3_279.0,
     [3_201.1, 681.8, -265.0],
-    [36_965.7, 26_792.7],
+    Sps {
+        docked: false,
+        mass_properties: [
+            mass_row(
+                36_965.7,
+                [943.8, 3.0, 5.3],
+                [20_681.0, 56_775.0, 63_303.0],
+                [-1_979.0, 709.0, 336.0],
+            ),
+            mass_row(
+                26_792.7,
+                [961.4, -0.1, 6.8],
+                [15_495.0, 49_843.0, 51_454.0],
+                [-824.0, 180.0, -232.0],
+            ),
+        ],
+        gimbal: Gimbal {
+            initial: [-0.55, 0.69],
+            steady: Some([-0.12, 0.48]),
+            cutoff: [-0.33, -0.94],
+        },
+        delta_v: inertial([932.77, -2_556.06, -1_835.66]),
+        attitude: Some(PlatformAngles {
+            platform: LUNAR_LIFTOFF,
+            angles: [181.0, 54.0, 14.0],
+        }),
+    },
 );
 /// The thrusters fired this one. Its propellant is not in the weights table;
 /// 4.8 ft/s takes about 0.05 % of the mass.
@@ -354,6 +503,101 @@ pub const MCC5: Manoeuvre = burn(
     [-4.8, 0.0, 0.1],
     [26_025.0, 26_011.0],
 );
+
+/// A burn of the service propulsion engine.
+#[derive(Debug, Clone, Copy)]
+pub struct Sps {
+    /// Whether the lunar module was in front.
+    pub docked: bool,
+    /// At ignition and at cut-off (MR Table A-I).
+    pub mass_properties: [MassRow; 2],
+    pub gimbal: Gimbal,
+    /// Velocity change by the engine [km/s], in the axes of the mean equator and
+    /// equinox of 1970.0 (MR Table 8.6-II).
+    ///
+    /// The table has it with the opposite sign: as printed, LOI-1 would speed the
+    /// spacecraft up. It fits the change of what was still to be gained.
+    pub delta_v: [f64; 3],
+    /// Read up to the crew for the time of ignition (PAD).
+    pub attitude: Option<PlatformAngles>,
+}
+
+/// Mass and where it is, in the spacecraft's axes and stations.
+#[derive(Debug, Clone, Copy)]
+pub struct MassRow {
+    /// [kg]
+    pub mass: f64,
+    /// Station along x [m], and how far to y and z.
+    pub center_of_mass: [f64; 3],
+    /// Moments of inertia about x, y and z [kg·m²].
+    pub moments: [f64; 3],
+    /// Products of inertia `∫xy dm`, `∫xz dm` and `∫yz dm` [kg·m²].
+    pub products: [f64; 3],
+}
+
+/// From lb, in and slug·ft².
+const fn mass_row(
+    mass: f64,
+    center_of_mass: [f64; 3],
+    moments: [f64; 3],
+    products: [f64; 3],
+) -> MassRow {
+    MassRow {
+        mass: mass * POUND,
+        center_of_mass: scaled(center_of_mass, INCH),
+        moments: scaled(moments, SLUG_FT2),
+        products: scaled(products, SLUG_FT2),
+    }
+}
+
+const fn scaled(of: [f64; 3], unit: f64) -> [f64; 3] {
+    [of[0] * unit, of[1] * unit, of[2] * unit]
+}
+
+/// From the change in what was still to be gained [ft/s].
+const fn inertial(to_be_gained: [f64; 3]) -> [f64; 3] {
+    scaled(to_be_gained, -FPS)
+}
+
+/// Pitch and yaw of the engine in its gimbals, as the crew's indicator shows
+/// them [deg] (MR Table 8.6-II).
+#[derive(Debug, Clone, Copy)]
+pub struct Gimbal {
+    pub initial: [f64; 2],
+    /// `None` where the burn ended within seconds, and so the number belongs to
+    /// some moment of the start.
+    /// `None` where the burn ended within seconds, before the engine settled for
+    /// long.
+    pub steady: Option<[f64; 2]>,
+    pub cutoff: [f64; 2],
+}
+
+/// An attitude as the angles of the guidance platform's gimbals.
+#[derive(Debug, Clone, Copy)]
+pub struct PlatformAngles {
+    /// Ground elapsed time [s] at which the platform is along the local
+    /// vertical of the landing site.
+    pub platform: f64,
+    /// Roll, pitch and yaw [deg].
+    pub angles: [f64; 3],
+}
+
+/// The lunar module's landing and lift-off (MR Table 5-I and section 3).
+pub const LANDING: f64 = get(102, 45, 39.9);
+pub const LUNAR_LIFTOFF: f64 = get(124, 22, 0.8);
+
+/// How the service propulsion engine is mounted (DB section 4.4.5).
+pub mod sps {
+    /// Station where the gimbal axes cross [m].
+    pub const GIMBAL_STATION: f64 = 833.2 * super::INCH;
+    /// Pitch and yaw of the thrust when the indicator shows zero [deg].
+    pub const MOUNTED_PITCH: f64 = -2.15;
+    pub const MOUNTED_YAW: f64 = 0.95;
+    /// How far the actuators reach to each side of that [deg].
+    pub const GIMBAL_LIMIT: f64 = 4.5;
+    /// How fast they move [rad/s].
+    pub const GIMBAL_RATE: f64 = 0.15;
+}
 
 /// Apocynthion and pericynthion altitude after each insertion burn [km] (MR
 /// Table 7-V).
@@ -366,6 +610,10 @@ pub const ORBIT_AFTER_LOI2: [f64; 2] = [66.1 * NMI, 54.5 * NMI];
 pub const SPS_RATED_THRUST: f64 = 20_500.0 * 4.448_221_615;
 /// [kg]
 const POUND: f64 = 0.453_592_37;
+/// [m]
+const INCH: f64 = 0.0254;
+/// [kg·m²]
+const SLUG_FT2: f64 = 1.355_817_948_331_400_4;
 
 /// The S-IVB stage's second burn.
 pub mod s_ivb {

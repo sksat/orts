@@ -3,7 +3,9 @@
 //! One continuous trajectory through every burn of the flight, held against the
 //! states that NASA published for it. Gravity is that of Earth (with J2 to J4),
 //! the Moon and the Sun, integrated around whichever of Earth and Moon is near.
-//! Burns last as long as they did, and the mass falls as it did.
+//! Burns last as long as they did, and the mass falls as it did. In those of the
+//! service propulsion engine, the attitude is integrated with the trajectory: the
+//! thrust is where the spacecraft and the engine in its gimbals point.
 //!
 //! What is put in and what comes out:
 //!
@@ -11,7 +13,9 @@
 //!   measured in flight, and the attitude until the guidance takes over after
 //!   204 s. Then the time and length of each burn, and for three burns
 //!   (separation from the S-IVB, LOI-1, LOI-2) the direction read up to the crew
-//!   and the velocity change achieved.
+//!   and the velocity change achieved. For the service propulsion engine, how it
+//!   is mounted, and the spacecraft's centre of mass and inertia at ignition and
+//!   at cut-off.
 //! - **Solved for**: the burns where errors have to be taken out, as the flight
 //!   did. The guidance of the climb leads to the orbit, though not to a place in
 //!   it. TLI and the venting before it lead to the state ahead of the
@@ -19,7 +23,8 @@
 //!   alone would have led and, with less weight, to the position at MCC-5, and
 //!   MCC-5 to the position of the actual entry.
 //! - **Compared**: everything else, such as the climb on the first stage, the size
-//!   of the burns solved for, the velocity on arrival, and the lunar orbits.
+//!   of the burns solved for, the velocity on arrival, the lunar orbits, and the
+//!   attitude and the engine's gimbal angles in the burns.
 //!
 //! Flying the published burns alone cannot work: 0.3 m/s in the speed after
 //! TLI move the closest approach to the Moon by 190 km, and the published states
@@ -48,6 +53,7 @@ mod ascent;
 mod flight;
 mod frames;
 mod nasa;
+mod sps;
 #[cfg(test)]
 mod tests;
 
@@ -196,6 +202,42 @@ mod allowed {
     pub const MCC5_IGNITION: Tolerances = up_to([0.03, 0.1, 460.0], [4.5, 0.05, 0.07]);
     pub const MODULE_SEPARATION: Tolerances = up_to([0.07, 0.4, 3.0], [0.6, 0.02, 0.05]);
     pub const ENTRY_INTERFACE: Tolerances = up_to(SOLVED, [0.6, 0.02, 0.08]);
+
+    /// How far a burn of the service propulsion engine may be from the flight's
+    /// [deg].
+    pub struct Engine {
+        /// Roll, pitch and yaw at ignition. They were read up in whole degrees.
+        pub attitude: [f64; 3],
+        /// Between the two velocity changes.
+        pub thrust: f64,
+    }
+    pub const SEPARATION: Engine = Engine {
+        attitude: [f64::NAN; 3],
+        thrust: 1.8,
+    };
+    pub const MCC2: Engine = Engine {
+        attitude: [f64::NAN; 3],
+        thrust: 6.4,
+    };
+    pub const LOI1: Engine = Engine {
+        attitude: [0.6; 3],
+        thrust: 0.2,
+    };
+    /// The burn is asked for along the local horizontal, and the craft is 1.8°
+    /// further round the Moon than it was.
+    pub const LOI2: Engine = Engine {
+        attitude: [0.6, 2.4, 0.6],
+        thrust: 3.4,
+    };
+    /// Solved for, as MCC-2 is: the direction makes up for where the craft is.
+    pub const TEI: Engine = Engine {
+        attitude: [2.2, 1.6, 4.6],
+        thrust: 4.0,
+    };
+    /// Pitch and yaw of the engine. The thrust may be 0.5° off the engine's axis,
+    /// and the centre of mass 2 in to the side of where it was taken to be, which
+    /// makes 0.6°, and 1° without the lunar module (DB section 4.4.5).
+    pub const GIMBAL: f64 = 0.6;
 }
 
 /// The flight, and how it compares.
@@ -331,6 +373,69 @@ impl Mission {
         }
     }
 
+    /// Fire the service propulsion engine, and compare what it did with what the
+    /// flight's did.
+    fn fire_sps(
+        &mut self,
+        event: &'static str,
+        burn: &nasa::Manoeuvre,
+        from: &Craft,
+        delta_v: nalgebra::Vector3<f64>,
+        allowed: allowed::Engine,
+    ) -> Craft {
+        let published = burn.sps.expect("the engine fires this burn");
+        let firing = burn
+            .fire_sps(from, delta_v, Some(&mut self.track))
+            .expect("the engine fires this burn");
+
+        if let Some(nasa::PlatformAngles { platform, angles }) = published.attitude {
+            let orbit = coast(&Craft::at(&nasa::LOI2_IGNITION), platform);
+            let platform = frames::platform(&orbit);
+            let simulated = frames::platform_angles(&firing.attitude, &platform);
+            let quantities = ["roll at ignition", "pitch at ignition", "yaw at ignition"];
+            for (i, quantity) in quantities.into_iter().enumerate() {
+                let pair = [simulated[i].rem_euclid(360.0), angles[i]];
+                self.check(event, quantity, pair, "deg", Some(allowed.attitude[i]));
+            }
+        }
+
+        let flown = nalgebra::Vector3::from(published.delta_v);
+        let off = frames::axes_of_1970(&firing.delta_v).angle(&flown);
+        let pair = [off.to_degrees(), 0.0];
+        self.check(
+            event,
+            "thrust off the flight's",
+            pair,
+            "deg",
+            Some(allowed.thrust),
+        );
+
+        let quantities = [
+            ("engine pitch, ignition", "engine yaw, ignition"),
+            ("engine pitch, settled", "engine yaw, settled"),
+            ("engine pitch, cut-off", "engine yaw, cut-off"),
+        ];
+        let nasa::Gimbal {
+            initial,
+            steady,
+            cutoff,
+        } = published.gimbal;
+        let times = [0.0, sps::SETTLED, f64::INFINITY];
+        for (((pitch, yaw), flown), time) in quantities
+            .into_iter()
+            .zip([Some(initial), steady, Some(cutoff)])
+            .zip(times)
+        {
+            let Some(flown) = flown else { continue };
+            let simulated = firing.gimbal_at(time);
+            for (i, quantity) in [pitch, yaw].into_iter().enumerate() {
+                let pair = [simulated[i], flown[i]];
+                self.check(event, quantity, pair, "deg", Some(allowed::GIMBAL));
+            }
+        }
+        firing.craft
+    }
+
     fn compare_orbit(
         &mut self,
         event: &'static str,
@@ -458,7 +563,7 @@ fn fly() -> Mission {
     mission.measure(&craft, &nasa::SEPARATION_IGNITION, Aim::Yes, true);
     let burn = nasa::SEPARATION;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    let craft = mission.fire_sps("separation", &burn, &craft, delta_v, allowed::SEPARATION);
     mission.compare_pericynthion(
         "separation",
         &craft,
@@ -474,7 +579,7 @@ fn fly() -> Mission {
     let target = Craft::at(&nasa::LOI1_IGNITION);
     let delta_v = burn.aim(&craft, &[(target, 1.0)]);
     mission.compare_burn("MCC-2", &burn, &craft, delta_v, 0.1, [0.5; 3]);
-    let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    let craft = mission.fire_sps("MCC-2", &burn, &craft, delta_v, allowed::MCC2);
     mission.compare_pericynthion("MCC-2", &craft, &nasa::PERICYNTHION_AFTER_MCC2, [4.0, 12.0]);
 
     // Lunar orbit insertion, in two burns.
@@ -487,7 +592,7 @@ fn fly() -> Mission {
     );
     let burn = nasa::LOI1;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    let craft = mission.fire_sps("LOI-1", &burn, &craft, delta_v, allowed::LOI1);
     mission.compare(&craft, &nasa::LOI1_CUTOFF, allowed::LOI1_CUTOFF);
     mission.compare_orbit("LOI-1", &craft, nasa::ORBIT_AFTER_LOI1, 3.0);
 
@@ -495,7 +600,7 @@ fn fly() -> Mission {
     mission.compare(&craft, &nasa::LOI2_IGNITION, allowed::LOI2_IGNITION);
     let burn = nasa::LOI2;
     let delta_v = burn.as_read_to_the_crew(&craft);
-    let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    let craft = mission.fire_sps("LOI-2", &burn, &craft, delta_v, allowed::LOI2);
     mission.compare_orbit("LOI-2", &craft, nasa::ORBIT_AFTER_LOI2, 7.5);
 
     // Trans-Earth injection, to where NASA says it would have led by itself.
@@ -512,7 +617,7 @@ fn fly() -> Mission {
     let midcourse = Craft::at(&nasa::MCC5_IGNITION);
     let delta_v = burn.aim(&craft, &[(midcourse, 30.0), (entry.clone(), 1.0)]);
     mission.compare_burn("TEI", &burn, &craft, delta_v, 5.0, [9.0, 60.0, 25.0]);
-    let craft = burn.fire(&craft, delta_v, Some(&mut mission.track));
+    let craft = mission.fire_sps("TEI", &burn, &craft, delta_v, allowed::TEI);
     // The comparison above is of the places where the two ignited. This one is
     // at the same time, like all the others.
     let then = mission.at(&craft, published.get);

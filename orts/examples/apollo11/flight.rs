@@ -8,7 +8,7 @@ use arika::epoch::Epoch;
 use arika::frame::Gcrs;
 use arika::moon::MU as MU_MOON;
 use nalgebra::{DMatrix, DVector, UnitQuaternion, UnitVector3, Vector3};
-use orts::model::{ExternalLoads, Model};
+use orts::model::{ExternalLoads, HasFrame, HasOrbit, Model};
 use orts::orbital::gravity::PointMass;
 use orts::orbital::{OrbitalState, OrbitalSystem};
 use orts::perturbations::{ThirdBodyGravity, ZonalGravity};
@@ -16,6 +16,7 @@ use utsuroi::{Crossing, Dop853, RootEvent, RootSearch, RootSet, RootSlot, Tolera
 
 use crate::frames::{Craft, angle_difference, ephemeris_epoch};
 use crate::nasa::{LANDING_SITE_RADIUS, Manoeuvre, ORBIT_INSERTION, SPS_RATED_THRUST};
+use crate::sps::{self, Firing};
 
 /// Distance from the Moon at which the centre of integration changes [km]: the
 /// radius of its sphere of influence.
@@ -38,24 +39,42 @@ pub fn output_interval(get: f64) -> f64 {
     }
 }
 
+/// The gravitational parameter of `body` [km³/s²], and what acts besides its
+/// point mass.
+pub fn forces<S>(body: KnownBody) -> (f64, Vec<Box<dyn Model<S>>>)
+where
+    S: HasFrame<Frame = Gcrs> + HasOrbit,
+{
+    match body {
+        KnownBody::Earth => (
+            MU_EARTH,
+            vec![
+                Box::new(ZonalGravity::new(MU_EARTH, R_EARTH, J2, Some(J3), Some(J4))),
+                Box::new(ThirdBodyGravity::sun()),
+                Box::new(ThirdBodyGravity::moon()),
+            ],
+        ),
+        _ => (
+            MU_MOON,
+            vec![
+                Box::new(ThirdBodyGravity::earth_from_moon()),
+                Box::new(
+                    ThirdBodyGravity::sun_from_body(body).expect("the Moon has a solar ephemeris"),
+                ),
+            ],
+        ),
+    }
+}
+
 /// Gravity around `body` from ground elapsed time `start` on.
 pub fn gravity(body: KnownBody, start: f64) -> OrbitalSystem<Gcrs> {
-    let point_mass = |mu| {
-        OrbitalSystem::new(mu, Box::new(PointMass))
-            .with_epoch(ephemeris_epoch(start))
-            .with_body_radius(body.properties().radius)
-    };
-    match body {
-        KnownBody::Earth => point_mass(MU_EARTH)
-            .with_model(ZonalGravity::new(MU_EARTH, R_EARTH, J2, Some(J3), Some(J4)))
-            .with_model(ThirdBodyGravity::sun())
-            .with_model(ThirdBodyGravity::moon()),
-        _ => point_mass(MU_MOON)
-            .with_model(ThirdBodyGravity::earth_from_moon())
-            .with_model(
-                ThirdBodyGravity::sun_from_body(body).expect("the Moon has a solar ephemeris"),
-            ),
-    }
+    let (mu, models) = forces(body);
+    let point_mass = OrbitalSystem::new(mu, Box::new(PointMass))
+        .with_epoch(ephemeris_epoch(start))
+        .with_body_radius(body.properties().radius);
+    models
+        .into_iter()
+        .fold(point_mass, OrbitalSystem::with_model)
 }
 
 /// Forward, opposite the orbit normal, and down: the axes the crew's burn data
@@ -106,6 +125,13 @@ impl Profile {
         let burnt_per_second = (1.0 - 1.0 / self.mass_ratio) / self.duration;
         let exhaust_speed = self.delta_v / self.mass_ratio.ln();
         exhaust_speed * burnt_per_second / (1.0 - burnt_per_second * t)
+    }
+
+    /// Thrust [N] and exhaust speed [m/s] on a mass at ignition [kg].
+    pub fn thrust(&self, mass: f64) -> (f64, f64) {
+        let exhaust_speed = self.delta_v * 1e3 / self.mass_ratio.ln();
+        let flow = mass * (1.0 - 1.0 / self.mass_ratio) / self.duration;
+        (exhaust_speed * flow, exhaust_speed)
     }
 }
 
@@ -262,8 +288,29 @@ impl Manoeuvre {
         }
     }
 
+    /// Fire the service propulsion engine for a velocity change of `delta_v`
+    /// [km/s] in GCRS axes. `None` for a burn of the thrusters.
+    pub fn fire_sps(
+        &self,
+        from: &Craft,
+        delta_v: Vector3<f64>,
+        track: Option<&mut Track>,
+    ) -> Option<Firing> {
+        let profile = self.profile(delta_v.norm());
+        let engine = self.sps.as_ref()?;
+        Some(sps::fire(from, engine, &profile, delta_v, track))
+    }
+
     /// Fire with a velocity change of `delta_v` [km/s] in GCRS axes.
-    pub fn fire(&self, from: &Craft, delta_v: Vector3<f64>, track: Option<&mut Track>) -> Craft {
+    pub fn fire(
+        &self,
+        from: &Craft,
+        delta_v: Vector3<f64>,
+        mut track: Option<&mut Track>,
+    ) -> Craft {
+        if let Some(firing) = self.fire_sps(from, delta_v, track.as_deref_mut()) {
+            return firing.craft;
+        }
         let thrust = Thrust::Fixed {
             profile: self.profile(delta_v.norm()),
             direction: delta_v.normalize(),
