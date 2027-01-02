@@ -8,8 +8,10 @@
 //! what it fired itself. Attitude and rate together then decide whether to fire.
 //!
 //! It works in the axes through the jets, which are turned from the body's about
-//! x by [`QUAD_ROTATION`]. Left out are its rounding to 15 bits, other than of the
-//! angles it reads, and what it does for translation and for the hand controller.
+//! x by [`QUAD_ROTATION`]. Left out is what it does for translation and for the hand
+//! controller. Of its rounding, only that to whole [`ANGLE_STEP`]s is here, which
+//! decides when it fires. The tests hold it to what the program itself did when
+//! `comanche/record.sh` ran it on an emulator of the computer.
 //!
 //! [Comanche 055]: https://github.com/virtualagc/virtualagc/tree/master/Comanche055
 
@@ -22,7 +24,7 @@ pub const CYCLE: f64 = 0.1;
 /// The shortest and the longest that it fires in a cycle [s].
 const SHORTEST: f64 = 0.014;
 const LONGEST: f64 = CYCLE;
-/// A step of the angles that it reads [deg].
+/// A step of the angles that it reads, and of the attitude errors [deg].
 const ANGLE_STEP: f64 = 360.0 / 32_768.0;
 /// What it takes the torque of a jet for [N·m]: 700 ft·lbf.
 const TORQUE: f64 = 700.0 * 0.3048 * 4.448_221_615;
@@ -55,8 +57,9 @@ pub struct Autopilot {
     /// The quads it fires. Where it does without one of a pair, it makes do with
     /// the other one's jet.
     pub quads: Vec<Quad>,
-    /// Angles of the gimbals to hold [deg], roll, pitch and yaw (THETADX).
-    desired: [f64; 3],
+    /// Angles of the gimbals to hold [deg], roll, pitch and yaw (THETADX). Without
+    /// any given, those where it first knows the rates (GRABANG).
+    desired: Option<[f64; 3]>,
     /// How fast the desired roll moves on [deg/s] (WBODY, and DELCDUX for a
     /// cycle).
     roll_rate: f64,
@@ -68,13 +71,29 @@ pub struct Autopilot {
     /// The last angles it read [deg] (RHO).
     angles: [f64; 3],
     /// What it takes the rates for [deg/s] (ADOT), and by how much the angles are
-    /// ahead of them [deg] (DRHO).
+    /// ahead of them (DRHO).
     rates: [f64; 3],
-    ahead: [f64; 3],
+    ahead: [Steps; 3],
     /// The time that one jet still has to fire [s], negative for the other way
     /// (TAU), and had to in the last cycle (DFT).
     left: [f64; 3],
     fired: [f64; 3],
+}
+
+/// A sum in [`ANGLE_STEP`]s, in the two words that the computer has for it. The rates
+/// only get to see the whole steps. The words may differ in sign.
+#[derive(Debug, Clone, Copy, Default)]
+struct Steps {
+    whole: f64,
+    rest: f64,
+}
+
+impl Steps {
+    fn add(&mut self, steps: f64) {
+        let rest = self.rest + steps.fract();
+        self.whole += steps.trunc() + rest.trunc();
+        self.rest = rest.fract();
+    }
 }
 
 /// What to fire in a cycle about an axis.
@@ -86,7 +105,7 @@ pub struct Pulse {
 }
 
 impl Autopilot {
-    /// Turned on to hold the attitude where the gimbals are at `angles` [deg], of a
+    /// Turned on where the gimbals are at `angles` [deg], to hold the attitude of a
     /// spacecraft with these moments of inertia [kg·m²].
     ///
     /// The computer has one number for pitch and yaw. It knows them from the
@@ -98,13 +117,13 @@ impl Autopilot {
         Self {
             deadband,
             quads: quads.to_vec(),
-            desired: angles,
+            desired: None,
             roll_rate: 0.0,
             per_jet: [roll, across, across].map(|moment| (TORQUE / moment).to_degrees()),
             gain: GAINS.len(),
             angles,
             rates: [0.0; 3],
-            ahead: [0.0; 3],
+            ahead: [Steps::default(); 3],
             left: [0.0; 3],
             fired: [0.0; 3],
         }
@@ -113,7 +132,7 @@ impl Autopilot {
     /// Roll at `rate` [deg/s] from `angles` [deg] on, whether the spacecraft is
     /// there or not.
     pub fn roll_from(&mut self, angles: [f64; 3], rate: f64) {
-        self.desired = angles;
+        self.desired = Some(angles);
         self.roll_rate = rate;
     }
 
@@ -125,32 +144,48 @@ impl Autopilot {
             self.angles = angles;
             return [None; 3];
         }
+        if let Some(desired) = &mut self.desired {
+            desired[0] += self.roll_rate * CYCLE;
+        }
+        let starting = self.gain > 0;
+        self.find_rates(angles);
+        if starting {
+            return [None; 3];
+        }
+        let desired = *self.desired.get_or_insert(angles);
+        let off = self.about_jets([0, 1, 2].map(|i| angle_difference(angles[i], desired[i])));
+        self.decide(off.map(|off| (off / ANGLE_STEP) as i32))
+    }
+
+    /// The filter for the rates, from the angles that it has read (RATEFILT).
+    fn find_rates(&mut self, angles: [f64; 3]) {
         let turned =
             self.about_jets([0, 1, 2].map(|i| angle_difference(angles[i], self.angles[i])));
         self.angles = angles;
-        self.desired[0] += self.roll_rate * CYCLE;
-        let off = self.about_jets([0, 1, 2].map(|i| angle_difference(angles[i], self.desired[i])));
         let (angle_gain, rate_gain) = GAINS[self.gain];
-        let starting = self.gain > 0;
         self.gain = self.gain.saturating_sub(1);
-        let mut pulses = [None; 3];
         for axis in 0..3 {
-            self.ahead[axis] *= 1.0 - angle_gain;
-            self.ahead[axis] += turned[axis] - self.rates[axis] * CYCLE;
+            let ahead = &mut self.ahead[axis];
+            ahead.add(-angle_gain * ahead.whole);
+            ahead.add(-self.rates[axis] * CYCLE / ANGLE_STEP);
+            ahead.add(turned[axis] / ANGLE_STEP);
             self.rates[axis] +=
-                rate_gain * self.ahead[axis] + self.per_jet[axis] * self.fired[axis];
+                rate_gain * ahead.whole * ANGLE_STEP + self.per_jet[axis] * self.fired[axis];
+        }
+    }
 
-            if starting {
-                continue;
-            }
+    /// What to fire where the attitude is `off` by so many [`ANGLE_STEP`]s (JETS,
+    /// and the jet selection).
+    fn decide(&mut self, off: [i32; 3]) -> [Option<Pulse>; 3] {
+        let deadband = (self.deadband / ANGLE_STEP).round() as i32;
+        [0, 1, 2].map(|axis| {
             let desired = if axis == 0 { self.roll_rate } else { 0.0 };
             let rate = self.rates[axis] - desired;
-            if let Some(reach) = rate_to_reach(off[axis], rate, self.deadband) {
+            if let Some(reach) = rate_to_reach(off[axis], rate, deadband) {
                 self.left[axis] = SHARE * (reach - rate) / self.per_jet[axis];
             }
-            pulses[axis] = self.fire(axis);
-        }
-        pulses
+            self.fire(axis)
+        })
     }
 
     /// Small turns of the gimbals as turns about the axes through the jets
@@ -200,42 +235,48 @@ fn read(angle: f64) -> f64 {
     (angle / ANGLE_STEP).round() * ANGLE_STEP
 }
 
-/// The rate error [deg/s] to fire for at an attitude error [deg] and a rate error,
+/// The rate error [deg/s] to fire for at an attitude error and a rate error [deg/s],
 /// or `None` to leave things as they are: "phase plane switching logic" in
-/// AUTOMATIC MANEUVERS, whose regions are named here.
-fn rate_to_reach(attitude: f64, rate: f64, deadband: f64) -> Option<f64> {
+/// AUTOMATIC MANEUVERS, whose regions are named here. The attitude error and the
+/// deadband are in [`ANGLE_STEP`]s.
+fn rate_to_reach(attitude: i32, rate: f64, deadband: i32) -> Option<f64> {
     /// WL, and the half width H of the zone around it.
     const LIMIT: f64 = 0.4;
     const HALF_WIDTH: f64 = 0.1;
     /// SLOPE and SLOPE2 [1/s].
     const SLOPE: f64 = 0.6;
     const SLOPE_OUTSIDE: f64 = 0.8;
-    /// AF: by how much the deadband is wider where there is no rate [deg].
-    const FLAT: f64 = 4.0 / 16_384.0 * 180.0;
+    /// AF: by how much the deadband is wider where there is no rate, 0.044°.
+    const FLAT: i32 = 4;
+    /// WLH/SLOP: how far inside the deadband the slope gets to LIMIT + HALF_WIDTH.
+    const INSIDE: i32 = ((LIMIT + HALF_WIDTH) / SLOPE / ANGLE_STEP + 0.5) as i32;
 
     // The lower half of the plane is the upper one turned by half a turn.
     if rate < 0.0 {
         return rate_to_reach(-attitude, -rate, deadband).map(|rate| -rate);
     }
     let edge = deadband + FLAT;
+    let back = |steps: i32| SLOPE_OUTSIDE * f64::from(steps) * ANGLE_STEP;
+    // The attitude that the slope is at.
+    let slope = (rate / SLOPE / ANGLE_STEP) as i32;
     if attitude > edge {
         // R20 and R21.
-        return Some((-SLOPE_OUTSIDE * (attitude - edge)).max(-LIMIT));
+        return Some((-back(attitude - edge)).max(-LIMIT));
     }
-    if attitude > deadband - (LIMIT + HALF_WIDTH) / SLOPE {
+    if attitude > deadband - INSIDE {
         // R18, or else R23.
-        return (rate >= SLOPE * (deadband - attitude)).then_some(0.0);
+        return (slope + attitude >= deadband).then_some(0.0);
     }
     if rate > LIMIT + HALF_WIDTH {
         // R22 from above.
         return Some(LIMIT);
     }
-    if rate >= -SLOPE * (attitude + edge) || rate >= LIMIT - HALF_WIDTH {
+    if slope + attitude >= -edge || rate >= LIMIT - HALF_WIDTH {
         // R23.
         return None;
     }
     // R24, or else R22 from below.
-    Some((-SLOPE_OUTSIDE * (attitude + edge)).min(LIMIT))
+    Some((-back(attitude + edge)).min(LIMIT))
 }
 
 #[cfg(test)]
@@ -248,6 +289,141 @@ mod tests {
 
     const ALL: [Quad; 4] = [A, B, C, D];
 
+    /// What the autopilot of Comanche 055 itself did, recorded by
+    /// `comanche/record.sh`. See `comanche/fly.c` for what the columns are.
+    struct Recording {
+        name: &'static str,
+        /// The autopilot of this file, with the same task.
+        autopilot: Autopilot,
+        cycles: Vec<Recorded>,
+    }
+
+    struct Recorded {
+        /// Of the gimbals [deg].
+        angles: [f64; 3],
+        /// [deg/s]
+        rates: [f64; 3],
+        /// [`ANGLE_STEP`]s
+        off: [i32; 3],
+        /// [s], as if by one jet
+        fired: [f64; 3],
+    }
+
+    fn recordings() -> Vec<Recording> {
+        macro_rules! recordings {
+            ($($name:literal),*) => {
+                [$(($name, include_str!(concat!("comanche/", $name, ".csv")))),*]
+            };
+        }
+        recordings!["on", "hold", "wide", "roll", "late"]
+            .map(|(name, csv)| recording(name, csv))
+            .into()
+    }
+
+    fn recording(name: &'static str, csv: &str) -> Recording {
+        let number = |text: &str| -> f64 { text.parse().expect("a number") };
+        let mut lines = csv.lines();
+        let task: Vec<&str> = lines.next().expect("the task").split(',').collect();
+        let quads: Vec<Quad> = [A, B, C, D]
+            .into_iter()
+            .zip(task[2].chars().skip(1))
+            .filter_map(|(quad, on)| (on == '1').then_some(quad))
+            .collect();
+        let [roll, across] = [number(task[9]), number(task[10])];
+        let mut rows = lines.map(|line| line.split(',').map(number).collect::<Vec<_>>());
+        let before = rows.next().expect("the angles before");
+        let before = [0, 1, 2].map(|i| before[i] * ANGLE_STEP);
+
+        let mut autopilot = Autopilot::new(before, number(task[1]), &quads, [roll, across, across]);
+        // Turned on, it reads the angles once before the first cycle recorded here.
+        autopilot.cycle(before);
+        if task[0] != "on" {
+            autopilot.gain = 0;
+            let [roll, pitch, yaw] = before;
+            autopilot.roll_from([roll + number(task[12]), pitch, yaw], number(task[11]));
+        }
+        let cycles: Vec<_> = rows
+            .map(|row| Recorded {
+                angles: [0, 1, 2].map(|i| row[i] * ANGLE_STEP),
+                rates: [3, 4, 5].map(|i| row[i] * 450.0 / 2_f64.powi(28)),
+                off: [6, 7, 8].map(|i| row[i] as i32),
+                fired: [9, 10, 11].map(|i| row[i] / 1600.0),
+            })
+            .collect();
+        let seconds = number(task[13]);
+        assert_eq!(cycles.len(), (seconds / CYCLE).round() as usize, "{name}");
+        Recording {
+            name,
+            autopilot,
+            cycles,
+        }
+    }
+
+    /// From the rates and the errors that the program itself worked out, in every
+    /// cycle. It counts time in 0.6 ms, and rounds the moments of inertia too.
+    #[test]
+    fn it_fires_for_what_the_program_fired_for() {
+        for Recording {
+            name,
+            mut autopilot,
+            cycles,
+        } in recordings()
+        {
+            let starting = autopilot.gain;
+            for (n, cycle) in cycles.iter().enumerate().skip(starting) {
+                autopilot.rates = cycle.rates;
+                autopilot.decide(cycle.off);
+                for (ours, theirs) in autopilot.fired.iter().zip(cycle.fired) {
+                    let off = ours - theirs;
+                    assert!(off.abs() < 1.5e-3, "{name}, {n}: {ours} s, not {theirs} s");
+                }
+            }
+        }
+    }
+
+    /// From the angles that the program read, and what it fired.
+    #[test]
+    fn it_takes_the_rates_for_what_the_program_did() {
+        for Recording {
+            name,
+            mut autopilot,
+            cycles,
+        } in recordings()
+        {
+            for (n, cycle) in cycles.iter().enumerate() {
+                autopilot.find_rates(cycle.angles);
+                autopilot.fired = cycle.fired;
+                for (ours, theirs) in autopilot.rates.iter().zip(cycle.rates) {
+                    let off = ours - theirs;
+                    assert!(off.abs() < 3e-3, "{name}, {n}: {ours}°/s, not {theirs}°/s");
+                }
+            }
+        }
+    }
+
+    /// From nothing but the angles. Near the lines of the phase plane a step of them
+    /// is enough for it to fire some cycles earlier or later than the program, so
+    /// this compares what has been fired until each.
+    #[test]
+    fn it_fires_as_much_as_the_program() {
+        for Recording {
+            name,
+            mut autopilot,
+            cycles,
+        } in recordings()
+        {
+            let mut ahead = [0.0; 3];
+            for (n, cycle) in cycles.iter().enumerate() {
+                autopilot.cycle(cycle.angles);
+                for axis in 0..3 {
+                    ahead[axis] += autopilot.fired[axis] - cycle.fired[axis];
+                }
+                let most = ahead.iter().fold(0.0_f64, |most, off| most.max(off.abs()));
+                assert!(most < 0.25, "{name}, {n}: {ahead:?} s ahead");
+            }
+        }
+    }
+
     /// Of a spacecraft that a jet turns by 0.1°/s², about the body's axes.
     fn turned_on(deadband: f64, quads: &[Quad]) -> Autopilot {
         let moment = TORQUE / 0.1_f64.to_radians();
@@ -256,10 +432,10 @@ mod tests {
 
     /// The same, when it has been on for a while.
     fn holding(deadband: f64, quads: &[Quad]) -> Autopilot {
-        Autopilot {
-            gain: 0,
-            ..turned_on(deadband, quads)
-        }
+        let mut autopilot = turned_on(deadband, quads);
+        autopilot.gain = 0;
+        autopilot.roll_from(autopilot.angles, 0.0);
+        autopilot
     }
 
     /// KALUPDT: "initialization of attitude rates using Kalman filter takes 1.1
@@ -267,15 +443,16 @@ mod tests {
     #[test]
     fn it_finds_the_rate_before_it_fires() {
         let mut autopilot = turned_on(0.5, &ALL);
-        autopilot.desired[0] -= 90.0;
         let start = autopilot.angles[0];
+        autopilot.roll_from([start - 90.0, 0.0, 0.0], 0.0);
         let mut cycle = |n: u32| {
             let pulses = autopilot.cycle([start + f64::from(n) * ANGLE_STEP, 0.0, 0.0]);
             (autopilot.rates[0] / ANGLE_STEP, pulses[0])
         };
         assert_eq!(cycle(0), (0.0, None));
-        // 8.683 · 1, and then 4.817 · ((1 − 0.8151) · 1 + 1 − 0.8683) more.
-        for (n, expected) in [(1, 8.683), (2, 10.2081)] {
+        // 8.683 · 1, and then 4.817 · 1 more: of the one step that it was ahead,
+        // 0.8151 come off the rest and not off the whole.
+        for (n, expected) in [(1, 8.683), (2, 13.5)] {
             let (rate, pulse) = cycle(n);
             assert!((rate - expected).abs() < 1e-3, "{rate} steps/s");
             assert_eq!(pulse, None);
@@ -307,39 +484,41 @@ mod tests {
     }
 
     /// At the corners of the regions that the source draws, and to both sides of
-    /// its lines. The deadband ends at 0.5° + 0.044°.
+    /// its lines, in steps of 0.011°. The deadband of 0.5° ends at 46, and 4 further
+    /// out where there is no rate.
     #[test]
     fn the_phase_plane_is_that_of_the_source() {
         for (attitude, rate, reach) in [
-            (0.0, 0.0, None),
+            (0, 0.0, None),
             // Left alone within the deadband, more so the slower it turns.
-            (0.54, 0.0, Some(0.0)),
-            (0.49, 0.001, None),
-            (0.3, 0.119, None),
-            (0.3, 0.121, Some(0.0)),
-            (-0.3, 0.45, None),
+            (46, 0.0, Some(0.0)),
+            (45, 0.001, None),
+            (27, 0.119, None),
+            (27, 0.127, Some(0.0)),
+            (-27, 0.45, None),
             // Brought back in, at 0.4°/s at most.
-            (0.6, 0.0, Some(-0.8 * (0.6 - 0.5 - 4.0 / 16_384.0 * 180.0))),
-            (1.2, 0.0, Some(-0.4)),
-            (3.0, 0.3, Some(-0.4)),
+            (55, 0.0, Some(-0.8 * 5.0 * ANGLE_STEP)),
+            (109, 0.0, Some(-0.4)),
+            (273, 0.3, Some(-0.4)),
             // Turning back already.
-            (-0.6, 0.04, None),
-            (-3.0, 0.29, Some(0.4)),
-            (-3.0, 0.31, None),
-            (-3.0, 0.49, None),
-            (-3.0, 0.51, Some(0.4)),
+            (-55, 0.03, Some(0.8 * 5.0 * ANGLE_STEP)),
+            (-55, 0.04, None),
+            (-273, 0.29, Some(0.4)),
+            (-273, 0.31, None),
+            (-273, 0.49, None),
+            (-273, 0.51, Some(0.4)),
         ] {
             let close = |a: Option<f64>, b: Option<f64>| match (a, b) {
                 (Some(a), Some(b)) => (a - b).abs() < 1e-12,
                 (a, b) => a == b,
             };
-            let got = rate_to_reach(attitude, rate, 0.5);
+            let got = rate_to_reach(attitude, rate, 46);
             assert!(
                 close(got, reach),
                 "({attitude}, {rate}): {got:?}, not {reach:?}"
             );
-            if (attitude, rate) != (0.54, 0.0) {
-                let got = rate_to_reach(-attitude, -rate, 0.5);
+            if (attitude, rate) != (46, 0.0) {
+                let got = rate_to_reach(-attitude, -rate, 46);
                 let reach = reach.map(|rate| -rate);
                 assert!(
                     close(got, reach),
@@ -381,10 +560,11 @@ mod tests {
 
     #[test]
     fn it_fires_no_shorter_than_it_can() {
-        // Just outside, as it reads the angle.
-        let mut autopilot = holding(0.505, &ALL);
-        let off = [QUAD_ROTATION + 0.55, 0.0, 0.0];
+        // At the edge of the deadband, and hardly on its way out.
+        let mut autopilot = holding(0.5, &ALL);
+        let off = [QUAD_ROTATION + 0.52, 0.0, 0.0];
         autopilot.angles = off.map(read);
+        autopilot.rates[0] = 0.001;
         let [roll, ..] = autopilot.cycle(off);
         assert_eq!(roll.expect("it is outside").time, SHORTEST);
         assert_eq!(autopilot.left[0], 0.0);
