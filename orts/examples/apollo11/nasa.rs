@@ -12,8 +12,12 @@
 //!   burns), A-I (mass properties).
 //!   <https://ntrs.nasa.gov/citations/19710015566>
 //! - **DB**: *CSM/LM Spacecraft Operational Data Book*, volume I, revision 3,
-//!   SNA-8-D-027 (how the service propulsion engine is mounted).
+//!   SNA-8-D-027 (how the service propulsion engine is mounted, the service
+//!   module's jets).
 //!   <https://www.ibiblio.org/apollo/Documents/CSM_Data_Book_Part_I_Rev_3_Partial.pdf>
+//! - **GSOP**: *Guidance System Operations Plan for Manned CM Earth Orbital and
+//!   Lunar Missions Using Program Colossus*, section 3, MIT R-577 (the digital
+//!   autopilot). <https://ibiblio.org/apollo/NARA-SW/R-577-sec3-rev3.pdf>
 //! - **ABN**: *Apollo by the Numbers*, NASA SP-4029 (orbit insertion, masses).
 //!   <https://www.nasa.gov/wp-content/uploads/2023/04/sp-4029.pdf>
 //! - **FER**: *Saturn V Launch Vehicle Flight Evaluation Report AS-506*,
@@ -598,6 +602,46 @@ pub mod sps {
     /// How fast they move [rad/s].
     pub const GIMBAL_RATE: f64 = 0.15;
 }
+
+/// The service module's jets (DB section 4.4.4.1.3), and how the digital
+/// autopilot fires them (GSOP section 3.2.4).
+pub mod rcs {
+    use super::INCH;
+    /// [N]
+    pub const THRUST: f64 = 102.8 * 4.448_221_615;
+    /// Away from the spacecraft [deg].
+    pub const CANT: f64 = 10.0;
+    /// Of the four groups of jets from the body axes, clockwise as seen from
+    /// ahead [deg].
+    pub const QUAD_ROTATION: f64 = 7.25;
+    /// From the centre line [m].
+    pub const RADIUS: f64 = 83.56 * INCH;
+    /// From the middle of the group to a roll jet [m].
+    pub const ROLL_JET_ASIDE: f64 = 3.125 * INCH;
+    /// Stations of the jets that push clockwise as the crew sees it, the other
+    /// way, forward and aft [m].
+    pub const CLOCKWISE_STATION: f64 = 958.03 * INCH;
+    pub const COUNTERCLOCKWISE_STATION: f64 = 959.91 * INCH;
+    pub const FORWARD_STATION: f64 = 952.22 * INCH;
+    pub const AFT_STATION: f64 = 965.72 * INCH;
+    /// [s]. About what such an engine has. Only the propellant depends on it,
+    /// which is not looked at.
+    pub const SPECIFIC_IMPULSE: f64 = 280.0;
+    /// [s]
+    pub const SHORTEST_PULSE: f64 = 0.014;
+    pub const LONGEST_PULSE: f64 = 0.1;
+}
+
+/// The roll of the second night [s]: from when the crew reported it to when the
+/// ground said that the spacecraft had been "remaining well within a circle of
+/// 10 degrees radius throughout the night" (*Apollo Flight Journal*).
+pub const NIGHT_ROLL: [f64; 2] = [get(36, 1, 2.0), get(48, 10, 13.0)];
+/// [deg]
+pub const NIGHT_ROLL_WITHIN: f64 = 10.0;
+/// Seconds between two pulses of the jets that the report takes to fit the
+/// torque of the Moon's gravity on the docked spacecraft, for which it has twice
+/// the actual one (MR section 8.6.4).
+pub const BETWEEN_PULSES: [f64; 2] = [15.0, 18.0];
 
 /// Apocynthion and pericynthion altitude after each insertion burn [km] (MR
 /// Table 7-V).

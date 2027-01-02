@@ -5,7 +5,8 @@
 //! the Moon and the Sun, integrated around whichever of Earth and Moon is near.
 //! Burns last as long as they did, and the mass falls as it did. In those of the
 //! service propulsion engine, the attitude is integrated with the trajectory: the
-//! thrust is where the spacecraft and the engine in its gimbals point.
+//! thrust is where the spacecraft and the engine in its gimbals point. Two
+//! stretches between the burns are flown once more with the attitude.
 //!
 //! What is put in and what comes out:
 //!
@@ -50,6 +51,7 @@
 //! Test: `cargo test --example apollo11 -p orts`
 
 mod ascent;
+mod coast;
 mod flight;
 mod frames;
 mod nasa;
@@ -68,6 +70,7 @@ use orts::record::recording::{Recording, SimMetadata};
 use orts::record::timeline::TimePoint;
 
 use ascent::Ascent;
+use coast::Coasts;
 use flight::{
     Profile, Thrust, Track, apsides, coast, coast_along, fire, output_interval, pericynthion,
     solve, time_above_longitude,
@@ -246,6 +249,7 @@ struct Mission {
     track: Track,
     checks: Vec<Check>,
     misses: Vec<Miss>,
+    coasts: Coasts,
 }
 
 impl Mission {
@@ -581,6 +585,8 @@ fn fly() -> Mission {
     mission.compare_burn("MCC-2", &burn, &craft, delta_v, 0.1, [0.5; 3]);
     let craft = mission.fire_sps("MCC-2", &burn, &craft, delta_v, allowed::MCC2);
     mission.compare_pericynthion("MCC-2", &craft, &nasa::PERICYNTHION_AFTER_MCC2, [4.0, 12.0]);
+    let [_, docked] = burn.sps.expect("it fires MCC-2").mass_properties;
+    mission.coasts.roll_overnight(&craft, &docked);
 
     // Lunar orbit insertion, in two burns.
     let craft = mission.coast(&craft, nasa::LOI1_IGNITION.get);
@@ -602,6 +608,8 @@ fn fly() -> Mission {
     let delta_v = burn.as_read_to_the_crew(&craft);
     let craft = mission.fire_sps("LOI-2", &burn, &craft, delta_v, allowed::LOI2);
     mission.compare_orbit("LOI-2", &craft, nasa::ORBIT_AFTER_LOI2, 7.5);
+    let [_, docked] = burn.sps.expect("it fires LOI-2").mass_properties;
+    mission.coasts.orbit_moon(&craft, &docked);
 
     // Trans-Earth injection, to where NASA says it would have led by itself.
     let published = nasa::TEI_IGNITION;
@@ -711,6 +719,30 @@ fn report(checks: &[Check]) {
     }
 }
 
+/// What the attitude did between the burns.
+fn report_coasts(coasts: &Coasts) {
+    let [settled, pulse_left] = coasts.roll;
+    let [half, all] = coasts.between_pulses;
+    let [shortest, longest] = nasa::BETWEEN_PULSES;
+    println!();
+    println!("Attitude between the burns");
+    println!(
+        "slow roll overnight: the nose strays {settled:.1} to {pulse_left:.1} deg \
+         (the ground saw less than {} deg)",
+        nasa::NIGHT_ROLL_WITHIN
+    );
+    println!(
+        "docked in lunar orbit, held against the stars: while 35 to 55 deg from straight \
+         down or up, a pulse every {half:.0} to {all:.0} s on average \
+         (the report infers {shortest} to {longest} s)"
+    );
+    println!(
+        "docked in lunar orbit, let go with the lunar module down: it swings up to \
+         {:.0} deg and back",
+        coasts.swing
+    );
+}
+
 /// The states to record: about one per [`output_interval`], and the last one.
 fn thinned(track: &Track) -> Vec<&Craft> {
     let mut kept: Vec<&Craft> = Vec::new();
@@ -763,6 +795,7 @@ fn main() {
     let mission = fly();
     report_misses(&mission.misses);
     report(&mission.checks);
+    report_coasts(&mission.coasts);
     let recording = record(&mission.track);
     assert!(
         mission.checks.iter().all(Check::passes),
