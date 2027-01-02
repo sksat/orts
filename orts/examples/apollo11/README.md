@@ -10,7 +10,7 @@ Apollo 11 ミッション全行程の軌道シミュレーションと 3D 可視
 
 ## 動画
 
-https://github.com/user-attachments/assets/934821d7-e906-4322-af99-6dc98bff6bcb
+https://github.com/user-attachments/assets/13b859b9-c136-48ca-a072-f2b5d67178a3
 
 > 軌道（左）と、宇宙船のすぐ後ろから見た景色（右）の 3 分半のアニメーション。
 > 打ち上げ (各段と脱出塔の分離) → 地球周回 → TLI → S-IVB からの分離とドッキング → 月遷移 → LOI → 月周回 (着陸船の切り離しと上昇段の回収) → TEI → 司令船と機械船の分離 → 突入直前。
