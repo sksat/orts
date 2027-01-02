@@ -3,7 +3,7 @@
 # dependencies = [
 #     "pyvista>=0.47",
 #     "numpy>=1.24",
-#     "pillow>=10.0",
+#     "pillow>=10.1",
 #     "imageio[ffmpeg]>=2.31",
 #     "trimesh>=4.0",
 #     "dracopy>=1.4",

@@ -111,12 +111,16 @@ uv run python plot_3d_pyvista.py --low --frame 90  # 単一フレームデバッ
 
 ### 宇宙船のモデル
 
-`spacecraft_model.py` は NASA の [3D Resources](https://science.nasa.gov/3d-resources/) の 3 つのモデル ([Apollo Soyuz](https://science.nasa.gov/3d-resources/apollo-soyuz/)、[Apollo Lunar Module](https://science.nasa.gov/3d-resources/apollo-lunar-module/)、[Saturn V](https://science.nasa.gov/3d-resources/saturn-v/)) を初回に download し、部品に分けて描く。
+`spacecraft_model.py` は NASA の [3D Resources](https://science.nasa.gov/3d-resources/) の 2 つのモデル ([Apollo Soyuz](https://science.nasa.gov/3d-resources/apollo-soyuz/)、[Apollo Lunar Module](https://science.nasa.gov/3d-resources/apollo-lunar-module/)) を初回に download し、部品に分けて描く。
 司令船と機械船だけのモデルは公開されていないので、Apollo Soyuz の Apollo 側を使う。
+
+Saturn V は `saturn_v.py` が組み立てる。
+寸法は [飛行マニュアル](https://www.ibiblio.org/apollo/Documents/Saturn_V_Flight_Manual_SA_504.pdf)、塗装は Apollo 11 の搬出時と発射時の写真 ([1](https://images.nasa.gov/details/624109main_1969-05-20-2_full)、[2](https://images.nasa.gov/details/6900553)) による。
+NASA の 3D Resources にも Saturn V のモデルはあるが、全長が実物より約 10 m 短く、第 1 段に実物に無い紺色の帯がある。
 
 | 実際のとおり | 見せるために決めたもの |
 |---|---|
-| 分離・ドッキングの時刻、打ち上げ中の機体の向き (推力の向き)、日光の向き、地球や月の影に入る時刻 | 部品が離れる距離と速さ、反転にかける時間、軌道投入後の宇宙船の向き、噴炎、空の色 |
+| 分離・ドッキングの時刻、打ち上げ中の機体の向き (推力の向き)、日光の向き、地球や月の影に入る時刻 | 部品が離れる距離と速さ、反転にかける時間、軌道投入後の宇宙船の向き、噴炎、空の色、Saturn V の第 2 段と第 3 段の間の塗装のうち写真に写っていない 1/4 周 |
 
 シミュレーションが計算するのは司令船の軌道だけで、軌道投入後の姿勢と、切り離した部品の軌道は含まない。
 
