@@ -18,7 +18,7 @@ fn load_fixtures() -> Vec<Fixture> {
         .map(|f| Fixture {
             body: f["body"].as_str().unwrap().to_string(),
             label: f["label"].as_str().unwrap().to_string(),
-            jd: f["jd"].as_f64().unwrap(),
+            epoch: utc_to_tdb(f["epoch"].as_str().unwrap()),
             q: {
                 let arr = f["quaternion_wxyz"].as_array().unwrap();
                 [
@@ -32,10 +32,16 @@ fn load_fixtures() -> Vec<Fixture> {
         .collect()
 }
 
+/// The generator gives Orekit its epochs in UTC. Its `jd` counts UTC days too,
+/// so reading that as TDB would turn a planet for another 64 to 69 seconds.
+fn utc_to_tdb(epoch: &str) -> Epoch<Tdb> {
+    Epoch::from_iso8601(&format!("{epoch}Z")).unwrap().to_tdb()
+}
+
 struct Fixture {
     body: String,
     label: String,
-    jd: f64,
+    epoch: Epoch<Tdb>,
     q: [f64; 4], // [w, x, y, z]
 }
 
@@ -51,26 +57,15 @@ fn quaternion_angle_deg(a: &UnitQuaternion<f64>, b: &UnitQuaternion<f64>) -> f64
 fn orekit_cross_validation() {
     let fixtures = load_fixtures();
 
-    // Tolerance: rotation angle difference in degrees.
-    //
-    // Tightened from the historical 2.0° / 0.5° to track actual measured
-    // values. Our IAU 2009 WGCCRE Earth pole model differs from Orekit's
-    // IERS-based full chain (which applies precession/nutation + polar
-    // motion), so ~0.27° Earth residual is expected. Moon (with libration
-    // corrections) and Sun share the same IAU 2009 source as Orekit and
-    // match to ~0.01°. Mars has a ~0.26° residual against Orekit's reference
-    // rotation model.
+    // Rotation angle difference in degrees. Both follow the IAU 2009 elements.
     let tolerance_deg = |body: &str| -> f64 {
         match body {
-            // IAU 2009 base Earth pole vs Orekit IERS-based full chain.
-            // Measured: 0.2682° across all fixtures.
-            "earth" => 0.30,
-            // IAU 2009 Mars pole drift vs Orekit reference.
-            // Measured: 0.2607° across all fixtures.
-            "mars" => 0.30,
-            // Moon (libration-corrected) and Sun match closely.
-            // Measured: Moon 0.0098°, Sun 0.0105°.
-            _ => 0.02,
+            // In 1969 UTC was not yet whole seconds from TAI. Measured: 0.0102.
+            "earth" => 0.02,
+            // Without the periodic terms of the pole. Measured: 0.0031.
+            "jupiter" => 0.005,
+            // Measured: 0.0000.
+            _ => 0.001,
         }
     };
 
@@ -78,10 +73,7 @@ fn orekit_cross_validation() {
     let mut fail_count = 0;
 
     for f in &fixtures {
-        // Orekit's body rotation is parameterized by TDB per IAU WGCCRE 2009.
-        // Interpret fixture JDs as TDB JDs directly.
-        let epoch = Epoch::<Tdb>::from_jd_tdb(f.jd);
-        let our_q = match rotation::body_orientation(&f.body, &epoch) {
+        let our_q = match rotation::body_orientation(&f.body, &f.epoch) {
             Some(q) => q,
             None => {
                 eprintln!("  SKIP {}: {} (no model)", f.body, f.label);
@@ -125,8 +117,8 @@ fn orekit_cross_validation() {
     // If the fixture file shrinks (e.g., generator silently drops epochs),
     // this catches the regression.
     assert!(
-        pass_count >= 19,
-        "expected at least 19 fixtures, only {pass_count} passed"
+        pass_count >= 27,
+        "expected at least 27 fixtures, only {pass_count} passed"
     );
 }
 
@@ -139,12 +131,7 @@ fn orekit_pole_direction() {
     for f in data["fixtures"].as_array().unwrap() {
         let body = f["body"].as_str().unwrap();
         let label = f["label"].as_str().unwrap();
-        let jd = f["jd"].as_f64().unwrap();
-
-        // Skip Earth (different model) and bodies without pole data
-        if body == "earth" {
-            continue;
-        }
+        let epoch = utc_to_tdb(f["epoch"].as_str().unwrap());
 
         let orekit_pole: Vec<f64> = f["pole_eci"]
             .as_array()
@@ -154,7 +141,6 @@ fn orekit_pole_direction() {
             .collect();
         let orekit_pole = Vector3::new(orekit_pole[0], orekit_pole[1], orekit_pole[2]);
 
-        let epoch = Epoch::<Tdb>::from_jd_tdb(jd);
         let our_q = match rotation::body_orientation(body, &epoch) {
             Some(q) => q,
             None => continue,
@@ -163,8 +149,8 @@ fn orekit_pole_direction() {
 
         let angle = our_pole.angle(&orekit_pole).to_degrees();
         assert!(
-            angle < 0.5,
-            "{body} @ {label}: pole direction differs by {angle:.4}° (expected < 0.5°)"
+            angle < 0.005,
+            "{body} @ {label}: pole direction differs by {angle:.4}° (expected < 0.005°)"
         );
     }
 }

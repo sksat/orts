@@ -14,6 +14,10 @@ section is subdivided by package.
 ### `orts` (Rust, crates.io)
 
 #### Added
+- `perturbations::ZonalGravity::of_body` gives the J2 pull of Mars, Jupiter, Saturn
+  or the Moon in `Gcrs`, about the body's own pole. `ZonalGravity::new` takes
+  Earth's pole there, which is 26° from Jupiter's, so switch to `of_body` if you
+  used it for another body.
 - A propagation can change the body it goes around, such as from Earth to the
   Moon. `orbital::BodyCentricState` holds a state with its central body and
   epoch, and `relative_to` gives it relative to another body.
@@ -1753,6 +1757,9 @@ section is subdivided by package.
 ### `arika` (Rust, crates.io)
 
 #### Added
+- `rotation::body_orientation` and `rotation::model_for_body` know Jupiter and
+  Saturn, as `planets::rotation::JUPITER` and `SATURN` (IAU 2009). Jupiter is within
+  0.005° of Orekit, and Saturn within 0.001°.
 - `horizons::HorizonsEphemeris` is a `BodyEphemeris` out of JPL Horizons tables, one
   for each body. The tables may have different bodies at their origins, such as the
   Moon from Earth and Earth from the Sun, and it then has each from each. A table

@@ -7,7 +7,7 @@
 Uses Orekit's IAUPole implementation as an independent oracle to validate
 our Rust IAU rotation model in the arika crate.
 
-For each body (Moon, Mars, Earth, Sun) at multiple epochs, computes:
+For each body (Moon, Mars, Earth, Sun, Jupiter, Saturn) at multiple epochs, computes:
   - North pole direction (RA, Dec) in degrees
   - Prime meridian angle W in degrees
   - Body-fixed → ECI quaternion [w, x, y, z]
@@ -65,6 +65,8 @@ BODIES = {
     "mars": CelestialBodyFactory.getMars,
     "earth": CelestialBodyFactory.getEarth,
     "sun": CelestialBodyFactory.getSun,
+    "jupiter": CelestialBodyFactory.getJupiter,
+    "saturn": CelestialBodyFactory.getSaturn,
 }
 
 
